@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, MapPin, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, DoorOpen, LogOut, MapPin, Plus, QrCode, ShieldAlert } from 'lucide-react';
+import { QrActionModal } from '@/components/qr/QrActionModal';
 import { GlassBadge, GlassButton, GlassCard, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { SafetyLocation } from '@/types';
 import { formatRelativeTime, formatTimeClock } from '@/utils/format';
-import { canManageSafetyAlert } from '@/utils/rbac';
+import { hasPermission } from '@/utils/rbac';
 
 const LOCATIONS: SafetyLocation[] = [
   'Ana Kapı',
@@ -18,11 +19,29 @@ const LOCATIONS: SafetyLocation[] = [
 const HOLD_DURATION_MS = 2000;
 
 export const SafetyPage: React.FC = () => {
-  const { state, currentUser, triggerSafetyAlert, updateSafetyAlert } = useApp();
+  const {
+    state,
+    currentUser,
+    triggerSafetyAlert,
+    updateSafetyAlert,
+    createVisitor,
+    checkoutVisitor,
+  } = useApp();
+
+  const [tab, setTab] = useState<'emergency' | 'visitors'>('emergency');
   const [selectedLocation, setSelectedLocation] = useState<SafetyLocation>('Ana Kapı');
   const [note, setNote] = useState('');
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0);
+
+  // Visitor log form (strictly KVKK compliant: zero T.C. / sensitive student data)
+  const [vName, setVName] = useState('');
+  const [vTarget, setVTarget] = useState('');
+  const [vReason, setVReason] = useState('İdari Görüşme');
+  const [qrVisitor, setQrVisitor] = useState<{ open: boolean; id?: string; label: string }>({
+    open: false,
+    label: '',
+  });
 
   const rafRef = useRef<number | null>(null);
   const startRef = useRef<number>(0);
@@ -30,7 +49,9 @@ export const SafetyPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const canManage = canManageSafetyAlert(currentUser);
+  const canManage =
+    hasPermission(currentUser, 'safety_manage', state.rolePermissions) ||
+    (currentUser.role === 'staff' && currentUser.staffType === 'guvenlik');
   const activeAlerts = state.safetyAlerts.filter((a) => a.status !== 'Çözüldü');
   const historyAlerts = state.safetyAlerts.filter((a) => a.status === 'Çözüldü');
 
@@ -63,7 +84,6 @@ export const SafetyPage: React.FC = () => {
       }
       rafRef.current = requestAnimationFrame(tick);
     };
-
     rafRef.current = requestAnimationFrame(tick);
   };
 
@@ -73,186 +93,267 @@ export const SafetyPage: React.FC = () => {
     };
   }, []);
 
+  const handleAddVisitor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vName.trim() || !vTarget.trim()) return;
+    await createVisitor({ fullName: vName, visitingPerson: vTarget, reason: vReason });
+    setVName('');
+    setVTarget('');
+  };
+
   return (
     <div className="space-y-5">
-      {/* Trigger Panel */}
-      <GlassCard highlighted className="border-2 border-[#CCFF00]">
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <GlassBadge variant="lime">Yüksek Kontrast • Hızlı Müdahale</GlassBadge>
-            </div>
-            <h2 className="text-base sm:text-lg font-extrabold">
-              Acil Güvenlik ve Destek Çağrısı
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Yanlışlıkla tetiklemeyi önlemek için konumu seçip aşağıdaki butona{' '}
-              <strong className="text-[var(--text-primary)]">2 saniye basılı tutun</strong>.
-            </p>
-          </div>
-          <ShieldAlert className="w-7 h-7 text-[#CCFF00] shrink-0" />
-        </div>
+      <div className="inline-flex p-1 rounded-2xl glass-pill">
+        <button
+          type="button"
+          onClick={() => setTab('emergency')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+            tab === 'emergency' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
+          }`}
+        >
+          Acil Güvenlik Çağrısı
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('visitors')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+            tab === 'visitors' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
+          }`}
+        >
+          Ana Kapı Ziyaretçi Kaydı ({state.visitors.filter((v) => !v.checkOutAt).length})
+        </button>
+      </div>
 
-        {/* Location Grid */}
-        <div className="mb-4">
-          <p className={labelClass}>Olay / Müdahale Konumu</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {LOCATIONS.map((loc) => {
-              const active = selectedLocation === loc;
-              return (
-                <button
-                  key={loc}
-                  type="button"
-                  onClick={() => setSelectedLocation(loc)}
-                  className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl text-xs font-semibold border transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
-                      : 'glass-pill text-[var(--text-primary)] hover:border-[#CCFF00]'
+      {tab === 'emergency' ? (
+        <>
+          <GlassCard highlighted className="border-2 border-[#CCFF00]">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <GlassBadge variant="lime" className="mb-1.5">
+                  Canlı Push • Yüksek Kontrast
+                </GlassBadge>
+                <h2 className="text-base sm:text-lg font-extrabold">
+                  Acil Güvenlik ve Destek Çağrısı
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  Konumu seçip aşağıdaki butona{' '}
+                  <strong className="text-[var(--text-primary)]">2 saniye basılı tutun</strong>.
+                </p>
+              </div>
+              <ShieldAlert className="w-7 h-7 text-[var(--accent-ink)] shrink-0" />
+            </div>
+
+            <div className="mb-4">
+              <p className={labelClass}>Olay / Müdahale Konumu</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {LOCATIONS.map((loc) => (
+                  <button
+                    key={loc}
+                    type="button"
+                    onClick={() => setSelectedLocation(loc)}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl text-xs font-semibold border cursor-pointer ${
+                      selectedLocation === loc
+                        ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
+                        : 'glass-pill text-[var(--text-primary)] hover:border-[#CCFF00]'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{loc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mb-5">
+              <label className={labelClass}>Kısa Açıklama (Opsiyonel)</label>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Örn: Bahçe kapısında acil destek..."
+                className={inputClass}
+              />
+            </div>
+
+            <div className="flex flex-col items-center">
+              <button
+                type="button"
+                onPointerDown={startHold}
+                onPointerUp={cancelHold}
+                onPointerLeave={cancelHold}
+                onPointerCancel={cancelHold}
+                onContextMenu={(e) => e.preventDefault()}
+                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#CCFF00] bg-[var(--bg-primary)] text-[var(--text-primary)] font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer"
+              >
+                <div className="absolute inset-y-0 left-0 bg-[#CCFF00]" style={{ width: `${progress}%` }} />
+                <span
+                  className={`relative z-10 flex items-center justify-center gap-2.5 px-4 ${
+                    progress > 48 ? 'text-[#0A0A0A]' : 'text-[var(--text-primary)]'
                   }`}
                 >
-                  <MapPin className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{loc}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  <AlertTriangle className="w-5 h-5" />
+                  {holding ? `Gönderiliyor... %${Math.round(progress)}` : `2 Saniye Basılı Tut • ${selectedLocation}`}
+                </span>
+              </button>
+            </div>
+          </GlassCard>
 
-        <div className="mb-5">
-          <label className={labelClass}>Kısa Açıklama (Opsiyonel)</label>
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Örn: Bahçe kapısında izinsiz giriş / acil sağlık desteği..."
-            className={inputClass}
-          />
-        </div>
-
-        {/* 2-Second Hold-to-Trigger Button */}
-        <div className="flex flex-col items-center">
-          <button
-            type="button"
-            onPointerDown={startHold}
-            onPointerUp={cancelHold}
-            onPointerLeave={cancelHold}
-            onPointerCancel={cancelHold}
-            onContextMenu={(e) => e.preventDefault()}
-            className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#CCFF00] bg-[var(--bg-primary)] text-[var(--text-primary)] font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer active:scale-[0.99] transition-transform"
-          >
-            {/* Electric Lime Progress Fill */}
-            <div
-              className="absolute inset-y-0 left-0 bg-[#CCFF00] transition-none"
-              style={{ width: `${progress}%` }}
-            />
-            <span
-              className={`relative z-10 flex items-center justify-center gap-2.5 px-4 ${
-                progress > 48 ? 'text-[#0A0A0A]' : 'text-[var(--text-primary)]'
-              }`}
-            >
-              <AlertTriangle className="w-5 h-5" />
-              {holding
-                ? `Gönderiliyor... %${Math.round(progress)}`
-                : `2 Saniye Basılı Tut • ${selectedLocation}`}
-            </span>
-          </button>
-          <p className="text-[11px] text-[var(--text-muted)] mt-2 text-center">
-            Tetiklendiğinde Okul Müdürü, Müdür Yardımcıları ve Güvenlik ekranlarında kalıcı uyarı
-            bandı açılır.
-          </p>
-        </div>
-      </GlassCard>
-
-      {/* Active Alerts */}
-      {activeAlerts.length > 0 && (
-        <div className="space-y-3">
-          <h3 className="text-sm font-bold uppercase tracking-wider">Aktif Çağrılar</h3>
-          {activeAlerts.map((alert) => (
-            <GlassCard key={alert.id} highlighted className="border-2 border-[#CCFF00]">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                    <GlassBadge variant="lime">{alert.status}</GlassBadge>
-                    <GlassBadge variant="inverted">{alert.location}</GlassBadge>
-                    <span className="text-xs text-[var(--text-secondary)]">
-                      {formatTimeClock(alert.createdAt)} ({formatRelativeTime(alert.createdAt)})
-                    </span>
-                  </div>
-                  <p className="text-sm font-bold">
-                    Bildiren: {alert.triggeredByName} ({alert.triggeredByTitle})
-                  </p>
-                  {alert.note && (
-                    <p className="text-xs text-[var(--text-secondary)] mt-1">{alert.note}</p>
-                  )}
-                </div>
-
-                {canManage && (
-                  <div className="flex flex-wrap gap-2">
-                    {alert.status === 'Aktif' && (
-                      <GlassButton
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => updateSafetyAlert(alert.id, 'Müdahale Ediliyor')}
-                      >
-                        Müdahale Ediliyor
-                      </GlassButton>
+          {activeAlerts.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold uppercase tracking-wider">Aktif Çağrılar</h3>
+              {activeAlerts.map((alert) => (
+                <GlassCard key={alert.id} highlighted className="border-2 border-[#CCFF00]">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                        <GlassBadge variant="lime">{alert.status}</GlassBadge>
+                        <GlassBadge variant="inverted">{alert.location}</GlassBadge>
+                        <span className="text-xs text-[var(--text-secondary)]">
+                          {formatTimeClock(alert.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold">Bildiren: {alert.triggeredByName}</p>
+                      {alert.note && <p className="text-xs text-[var(--text-secondary)] mt-1">{alert.note}</p>}
+                    </div>
+                    {canManage && (
+                      <div className="flex flex-wrap gap-2">
+                        {alert.status === 'Aktif' && (
+                          <GlassButton size="sm" variant="secondary" onClick={() => updateSafetyAlert(alert.id, 'Müdahale Ediliyor')}>
+                            Müdahale Ediliyor
+                          </GlassButton>
+                        )}
+                        <GlassButton size="sm" variant="primary" onClick={() => updateSafetyAlert(alert.id, 'Çözüldü', `${currentUser.name} tarafından kapatıldı.`)}>
+                          Çözüldü Kapat
+                        </GlassButton>
+                      </div>
                     )}
-                    <GlassButton
-                      size="sm"
-                      variant="primary"
-                      onClick={() =>
-                        updateSafetyAlert(
-                          alert.id,
-                          'Çözüldü',
-                          `${currentUser.name} tarafından kontrol altına alındı.`
-                        )
-                      }
-                    >
-                      Çözüldü Olarak Kapat
-                    </GlassButton>
                   </div>
-                )}
+                </GlassCard>
+              ))}
+            </div>
+          )}
+
+          <GlassCard>
+            <h3 className="text-sm font-bold mb-3">Güvenlik Çağrı Denetim Geçmişi</h3>
+            {historyAlerts.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)]">Henüz kapanmış kayıt bulunmuyor.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {historyAlerts.map((item) => (
+                  <div key={item.id} className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        <span className="text-xs font-bold">{item.location}</span>
+                        <GlassBadge variant="default">Çözüldü</GlassBadge>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Bildiren: {item.triggeredByName} • Müdahale: {item.responderName || 'İdare'}
+                      </p>
+                    </div>
+                    <span className="text-[11px] text-[var(--text-muted)]">{formatRelativeTime(item.createdAt)}</span>
+                  </div>
+                ))}
               </div>
-            </GlassCard>
-          ))}
+            )}
+          </GlassCard>
+        </>
+      ) : (
+        <div className="space-y-4">
+          <GlassCard>
+            <div className="flex items-center gap-2 mb-1">
+              <DoorOpen className="w-4 h-4 text-[var(--accent-ink)]" />
+              <h3 className="text-sm font-bold">Ana Kapı Ziyaretçi Giriş-Çıkış Kaydı</h3>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mb-4">
+              KVKK gereği T.C. kimlik numarası veya hassas öğrenci verisi alınmaz; yalnızca ziyaretçi
+              adı, görüşeceği kişi ve saat kaydedilir.
+            </p>
+            <form onSubmit={handleAddVisitor} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                required
+                value={vName}
+                onChange={(e) => setVName(e.target.value)}
+                placeholder="Ziyaretçi Ad Soyad"
+                className={inputClass}
+              />
+              <input
+                type="text"
+                required
+                value={vTarget}
+                onChange={(e) => setVTarget(e.target.value)}
+                placeholder="Kime Geldi? (Örn: Müdür Yrd.)"
+                className={inputClass}
+              />
+              <input
+                type="text"
+                value={vReason}
+                onChange={(e) => setVReason(e.target.value)}
+                placeholder="Geliş Nedeni"
+                className={inputClass}
+              />
+              <GlassButton type="submit" variant="primary">
+                <Plus className="w-4 h-4" /> Giriş Kaydet
+              </GlassButton>
+            </form>
+          </GlassCard>
+
+          <GlassCard>
+            <h3 className="text-sm font-bold mb-3">Ziyaretçi Listesi</h3>
+            {state.visitors.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)]">Henüz ziyaretçi kaydı bulunmuyor.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {state.visitors.map((v) => (
+                  <div key={v.id} className="p-3.5 rounded-2xl glass-pill flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                        <span className="text-xs font-bold">{v.fullName}</span>
+                        <GlassBadge variant={v.checkOutAt ? 'default' : 'lime'}>
+                          {v.checkOutAt ? 'Çıkış Yaptı' : 'Okulda'}
+                        </GlassBadge>
+                        {v.qrVerified && <GlassBadge variant="outline">QR Onaylı</GlassBadge>}
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Görüşülen: {v.visitingPerson} • {v.reason} • Giriş: {formatTimeClock(v.checkInAt)}
+                        {v.checkOutAt ? ` • Çıkış: ${formatTimeClock(v.checkOutAt)}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!v.qrVerified && (
+                        <GlassButton
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setQrVisitor({ open: true, id: v.id, label: `Ziyaretçi: ${v.fullName}` })
+                          }
+                        >
+                          <QrCode className="w-3.5 h-3.5" /> QR
+                        </GlassButton>
+                      )}
+                      {!v.checkOutAt && (
+                        <GlassButton size="sm" variant="outline" onClick={() => checkoutVisitor(v.id)}>
+                          <LogOut className="w-3.5 h-3.5" /> Çıkış İşaretle
+                        </GlassButton>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
         </div>
       )}
 
-      {/* Audit History */}
-      <GlassCard>
-        <h3 className="text-sm font-bold mb-3">Güvenlik Çağrı Denetim Geçmişi</h3>
-        {historyAlerts.length === 0 ? (
-          <p className="text-xs text-[var(--text-secondary)]">Kapanmış kayıt bulunmuyor.</p>
-        ) : (
-          <div className="space-y-2.5">
-            {historyAlerts.map((item) => (
-              <div
-                key={item.id}
-                className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#CCFF00]" />
-                    <span className="text-xs font-bold">{item.location}</span>
-                    <GlassBadge variant="default">Çözüldü</GlassBadge>
-                  </div>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Bildiren: {item.triggeredByName} • Müdahale: {item.responderName || 'İdare'}
-                  </p>
-                  {item.resolutionNote && (
-                    <p className="text-xs text-[var(--text-primary)] mt-1">
-                      Sonuç: {item.resolutionNote}
-                    </p>
-                  )}
-                </div>
-                <span className="text-[11px] text-[var(--text-muted)] shrink-0">
-                  {formatRelativeTime(item.createdAt)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </GlassCard>
+      <QrActionModal
+        open={qrVisitor.open}
+        onClose={() => setQrVisitor({ open: false, label: '' })}
+        initialMode="generate"
+        kind="visitor_pass"
+        targetId={qrVisitor.id}
+        defaultLabel={qrVisitor.label}
+      />
     </div>
   );
 };

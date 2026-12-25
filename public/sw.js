@@ -1,4 +1,4 @@
-const CACHE_NAME = 'too-pwa-v2';
+const CACHE_NAME = 'too-pwa-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -31,12 +31,61 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Real VAPID Web Push handler (iOS 16.4+ PWA & Android Chrome)
+self.addEventListener('push', (event) => {
+  let data = {
+    title: 'Turgut Özal Ortaokulu',
+    body: 'Yeni bir okul bildiriminiz var.',
+    url: '/',
+    urgent: false,
+  };
+  try {
+    if (event.data) {
+      data = { ...data, ...event.data.json() };
+    }
+  } catch {
+    if (event.data) data.body = event.data.text();
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: data.urgent ? 'too-urgent' : 'too-general',
+      requireInteraction: Boolean(data.urgent),
+      vibrate: data.urgent ? [250, 100, 250, 100, 350] : [120, 60, 120],
+      data: { url: data.url || '/' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Never cache live API or SSE endpoints
+  if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

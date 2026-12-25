@@ -7,6 +7,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   LayoutDashboard,
@@ -15,21 +16,27 @@ import {
   MessageSquare,
   Moon,
   MoreHorizontal,
+  QrCode,
   RefreshCw,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
   Sun,
   Users,
   UsersRound,
+  Wifi,
+  WifiOff,
   Wrench,
   X,
 } from 'lucide-react';
+import { BellStrip } from '@/components/layout/BellStrip';
+import { QrActionModal } from '@/components/qr/QrActionModal';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { GlassBadge, GlassButton } from '@/components/ui/GlassUI';
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { useApp } from '@/context/AppContext';
-import { canManageSafetyAlert, getRoleLabel, isAnnouncementVisibleToUser } from '@/utils/rbac';
+import { getRoleLabel, hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
 interface NavItem {
   path: string;
@@ -41,30 +48,24 @@ interface NavItem {
 
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Genel Bakış',
+  '/exams': 'Sınav Panosu',
   '/announcements': 'Duyurular',
-  '/schedule': 'Ders Programı & Nöbet',
+  '/schedule': 'Ders Programı, Nöbet & DYK',
   '/tasks': 'Arıza & Bakım İş Emirleri',
   '/requests': 'Talep ve Evrak Akışı',
   '/meetings': 'Zümre, Kurul & Toplantılar',
-  '/safety': 'Güvenlik ve Hızlı Çağrı',
+  '/safety': 'Güvenlik & Ziyaretçi Kaydı',
   '/directory': 'Okul İçi Rehber',
   '/messages': 'Mesajlar',
+  '/admin': 'Personel & Yetki Yönetimi',
   '/settings': 'Ayarlar & PWA Merkezi',
 };
-
-const QUICK_SWITCH_IDS = [
-  'u-principal',
-  'u-admin-1',
-  'u-teacher-1',
-  'u-staff-memur-1',
-  'u-staff-hizmetli-1',
-  'u-staff-guvenlik-1',
-];
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     state,
     currentUser,
+    sseConnected,
     preferences,
     resolvedTheme,
     toasts,
@@ -72,7 +73,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     applySwUpdate,
     dismissToast,
     updatePreferences,
-    loginAsUser,
+    openAdminRoleSelector,
     logout,
     updateSafetyAlert,
     setPwaModalOpen,
@@ -84,13 +85,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [collapsed, setCollapsed] = useState<boolean>(preferences.sidebarDefaultCollapsed);
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const [qrVerifyOpen, setQrVerifyOpen] = useState(false);
 
   useEffect(() => {
     setCollapsed(preferences.sidebarDefaultCollapsed);
   }, [preferences.sidebarDefaultCollapsed]);
 
   if (!currentUser) return null;
+
+  const canExams = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
+  const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
+  const canSafetyManage =
+    hasPermission(currentUser, 'safety_manage', state.rolePermissions) ||
+    (currentUser.role === 'staff' && currentUser.staffType === 'guvenlik');
 
   const activeSafetyAlerts = useMemo(
     () => state.safetyAlerts.filter((a) => a.status !== 'Çözüldü'),
@@ -123,6 +130,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const navItems: NavItem[] = [
     { path: '/', label: 'Genel Bakış', shortLabel: 'Özet', icon: LayoutDashboard },
+    ...(canExams
+      ? [{ path: '/exams', label: 'Sınav Panosu', shortLabel: 'Sınav', icon: ClipboardCheck }]
+      : []),
     {
       path: '/announcements',
       label: 'Duyurular',
@@ -130,7 +140,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       icon: Megaphone,
       badge: unreadAnnouncementsCount,
     },
-    { path: '/schedule', label: 'Ders & Nöbet', shortLabel: 'Program', icon: CalendarDays },
+    { path: '/schedule', label: 'Ders, Nöbet & DYK', shortLabel: 'Program', icon: CalendarDays },
     {
       path: '/tasks',
       label: 'İş Emirleri',
@@ -148,17 +158,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     { path: '/meetings', label: 'Toplantılar', shortLabel: 'Toplantı', icon: ClipboardList },
     {
       path: '/safety',
-      label: 'Güvenlik Çağrısı',
+      label: 'Güvenlik & Kapı',
       shortLabel: 'Güvenlik',
       icon: ShieldAlert,
       badge: activeSafetyAlerts.length,
     },
     { path: '/directory', label: 'Okul Rehberi', shortLabel: 'Rehber', icon: Users },
     { path: '/messages', label: 'Mesajlar', shortLabel: 'Mesaj', icon: MessageSquare },
+    ...(canStaffManage
+      ? [{ path: '/admin', label: 'Yetki & Personel', shortLabel: 'Yetki', icon: ShieldCheck }]
+      : []),
     { path: '/settings', label: 'Ayarlar', shortLabel: 'Ayarlar', icon: Settings },
   ];
 
-  const primaryMobileTabs = [navItems[0], navItems[1], navItems[3], navItems[6]];
+  const primaryMobileTabs = [
+    navItems.find((i) => i.path === '/')!,
+    navItems.find((i) => i.path === '/announcements')!,
+    navItems.find((i) => i.path === (canExams ? '/exams' : '/tasks'))!,
+    navItems.find((i) => i.path === '/safety')!,
+  ].filter(Boolean);
+
   const secondaryMobileItems = navItems.filter(
     (item) => !primaryMobileTabs.some((p) => p.path === item.path)
   );
@@ -166,21 +185,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const pageTitle = ROUTE_TITLES[location.pathname] || 'Turgut Özal Ortaokulu';
   const isDark = resolvedTheme === 'dark';
 
-  const handleQuickThemeSwitch = (darkOn: boolean) => {
-    updatePreferences({ theme: darkOn ? 'dark' : 'light' });
-  };
-
   return (
     <div className="min-h-screen app-canvas text-[var(--text-primary)] flex flex-col lg:flex-row overflow-x-clip">
-      {/* DESKTOP FLOATING LIQUID GLASS SIDEBAR (>= 1024px) */}
+      {/* DESKTOP FLOATING LIQUID GLASS SIDEBAR */}
       <motion.aside
         initial={false}
-        animate={{ width: collapsed ? 84 : 264 }}
+        animate={{ width: collapsed ? 84 : 268 }}
         transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-        className="hidden lg:flex flex-col shrink-0 sticky top-0 h-screen p-3 z-30"
+        className="no-print hidden lg:flex flex-col shrink-0 sticky top-0 h-screen p-3 z-30"
       >
         <div className="glass-panel rounded-3xl h-full flex flex-col overflow-hidden">
-          {/* Sidebar Brand Header */}
           <div className="px-3.5 py-4 border-b border-[var(--border-glass)] flex items-center justify-between gap-2">
             <button
               type="button"
@@ -214,7 +228,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </button>
           </div>
 
-          {/* Sidebar Nav Items with Shared LayoutId Pill */}
           <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -262,20 +275,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             })}
           </nav>
 
-          {/* Sidebar User Footer */}
-          <div className="p-2.5 border-t border-[var(--border-glass)]">
-            <button
-              type="button"
-              onClick={() => setRoleMenuOpen((v) => !v)}
-              className={`w-full flex items-center gap-2.5 p-2 rounded-2xl hover:bg-[var(--surface-hover)] transition-colors cursor-pointer ${
-                collapsed ? 'justify-center' : ''
-              }`}
-            >
+          {/* Sidebar Footer */}
+          <div className="p-2.5 border-t border-[var(--border-glass)] space-y-1.5">
+            <div className={`flex items-center gap-2.5 p-2 rounded-2xl ${collapsed ? 'justify-center' : ''}`}>
               <div className="w-9 h-9 rounded-xl bg-[#CCFF00] text-[#0A0A0A] font-bold text-xs flex items-center justify-center shrink-0">
                 {currentUser.avatarInitials}
               </div>
               {!collapsed && (
-                <div className="min-w-0 text-left flex-1">
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-[var(--text-primary)] truncate">
                     {currentUser.name}
                   </p>
@@ -284,16 +291,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </p>
                 </div>
               )}
-            </button>
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={logout}
+                  aria-label="Oturumu Kapat"
+                  className="p-1.5 rounded-xl glass-pill hover:border-[#CCFF00] cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </motion.aside>
 
       {/* MAIN COLUMN */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* STICKY TOP STACK: SAFETY BANNER + LIQUID GLASS HEADER (NEVER OVERLAPS) */}
-        <div className="sticky top-0 z-30">
-          {/* PERSISTENT HIGH-CONTRAST SAFETY ALERT BANNER */}
+        <div className="no-print sticky top-0 z-30">
+          {/* PERSISTENT SAFETY ALERT BANNER */}
           <AnimatePresence>
             {activeSafetyAlerts.length > 0 && (
               <motion.div
@@ -313,25 +329,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       </p>
                       <p className="text-[11px] font-medium opacity-85 truncate">
                         {activeSafetyAlerts[0].triggeredByName} ({activeSafetyAlerts[0].status})
-                        {activeSafetyAlerts[0].note ? ` — ${activeSafetyAlerts[0].note}` : ''}
                       </p>
                     </div>
                   </div>
-
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {canManageSafetyAlert(currentUser) &&
-                      activeSafetyAlerts[0].status === 'Aktif' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateSafetyAlert(activeSafetyAlerts[0].id, 'Müdahale Ediliyor')
-                          }
-                          className="px-3 py-1.5 rounded-xl bg-[#0A0A0A] text-[#FFFFFF] text-xs font-bold cursor-pointer hover:opacity-90"
-                        >
-                          Müdahale Ediliyor
-                        </button>
-                      )}
-                    {canManageSafetyAlert(currentUser) && (
+                    {canSafetyManage && activeSafetyAlerts[0].status === 'Aktif' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSafetyAlert(activeSafetyAlerts[0].id, 'Müdahale Ediliyor')
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-[#0A0A0A] text-[#FFFFFF] text-xs font-bold cursor-pointer"
+                      >
+                        Müdahale Ediliyor
+                      </button>
+                    )}
+                    {canSafetyManage && (
                       <button
                         type="button"
                         onClick={() =>
@@ -341,18 +354,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                             'Durum kontrol altına alındı.'
                           )
                         }
-                        className="px-3 py-1.5 rounded-xl border border-[#0A0A0A] bg-white/80 text-[#0A0A0A] text-xs font-bold cursor-pointer hover:bg-white"
+                        className="px-3 py-1.5 rounded-xl border border-[#0A0A0A] bg-white/80 text-[#0A0A0A] text-xs font-bold cursor-pointer"
                       >
                         Çözüldü
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => navigate('/safety')}
-                      className="px-2.5 py-1.5 rounded-xl border border-[#0A0A0A]/40 text-[#0A0A0A] text-xs font-semibold cursor-pointer hover:bg-black/10"
-                    >
-                      Detay
-                    </button>
                   </div>
                 </div>
               </motion.div>
@@ -372,22 +378,46 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <BrandLogo variant="mark" size="sm" />
                 </button>
                 <div className="min-w-0">
-                  <h1 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-                    {pageTitle}
-                  </h1>
-                  <p className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate">
-                    Turgut Özal Ortaokulu • {currentUser.name} ({getRoleLabel(currentUser.role, currentUser.staffType)})
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
+                      {pageTitle}
+                    </h1>
+                    <span
+                      title={sseConnected ? 'Canlı sunucu bağlantısı aktif' : 'Yeniden bağlanıyor...'}
+                      className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full glass-pill text-[var(--text-secondary)]"
+                    >
+                      {sseConnected ? (
+                        <Wifi className="w-3 h-3 text-[var(--accent-ink)]" />
+                      ) : (
+                        <WifiOff className="w-3 h-3" />
+                      )}
+                      {sseConnected ? 'Canlı Senkron' : 'Bağlanıyor'}
+                    </span>
+                  </div>
+                  <div className="hidden sm:flex items-center gap-2 mt-0.5">
+                    <BellStrip />
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                {/* Quick Theme Liquid Glass Toggle */}
+              <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                {/* Quick QR Verify Button */}
+                <button
+                  type="button"
+                  onClick={() => setQrVerifyOpen(true)}
+                  aria-label="QR Okut / Onayla"
+                  className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-xl glass-pill hover:border-[#CCFF00] text-xs font-semibold cursor-pointer"
+                >
+                  <QrCode className="w-4 h-4 text-[var(--accent-ink)]" />
+                  <span className="hidden md:inline">QR Onay</span>
+                </button>
+
+                {/* Theme Liquid Glass Toggle */}
                 <div className="flex items-center gap-1.5 glass-pill rounded-full px-2 py-1">
                   <Sun className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                   <LiquidGlassToggle
                     checked={isDark}
-                    onChange={handleQuickThemeSwitch}
+                    onChange={(darkOn) => updatePreferences({ theme: darkOn ? 'dark' : 'light' })}
                     size="sm"
                     ariaLabel="Koyu / Açık Tema"
                   />
@@ -399,7 +429,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   type="button"
                   onClick={() => setNotifOpen((v) => !v)}
                   aria-label="Bildirimler"
-                  className="relative w-9 h-9 rounded-xl glass-pill flex items-center justify-center text-[var(--text-primary)] hover:border-[#CCFF00] transition-colors cursor-pointer"
+                  className="relative w-9 h-9 rounded-xl glass-pill flex items-center justify-center text-[var(--text-primary)] hover:border-[#CCFF00] cursor-pointer"
                 >
                   <Bell className="w-4 h-4" />
                   {unreadAnnouncementsCount > 0 && (
@@ -409,23 +439,33 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   )}
                 </button>
 
-                {/* Quick Role Switcher Button (Desktop) */}
-                <button
-                  type="button"
-                  onClick={() => setRoleMenuOpen((v) => !v)}
-                  className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:border-[#CCFF00] text-xs font-semibold cursor-pointer transition-colors"
-                >
-                  <UsersRound className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                  <span>Rol Değiştir</span>
-                </button>
+                {/* SuperAdmin Role Perspective Switcher */}
+                {currentUser.isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={openAdminRoleSelector}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 h-9 rounded-xl glass-pill hover:border-[#CCFF00] text-xs font-semibold cursor-pointer"
+                  >
+                    <UsersRound className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                    <span>Rol Görünümü</span>
+                  </button>
+                )}
               </div>
             </div>
           </header>
         </div>
 
-        {/* FIRST-VISIT DISMISSIBLE PWA BANNER */}
+        {/* Mobile Bell Strip */}
+        <div className="no-print sm:hidden px-3 pt-2.5 flex items-center justify-between gap-2">
+          <BellStrip />
+          <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+            {sseConnected ? '● Canlı' : '○ Bağlanıyor'}
+          </span>
+        </div>
+
+        {/* First-Visit PWA Guide Banner */}
         {!preferences.pwaGuideDismissed && (
-          <div className="px-3 sm:px-6 pt-3">
+          <div className="no-print px-3 sm:px-6 pt-3">
             <div className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-[#CCFF00]/45">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#CCFF00] text-[#0A0A0A] flex items-center justify-center shrink-0">
@@ -436,7 +476,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     Telefona Uygulama Olarak Ekleyin
                   </p>
                   <p className="text-[11px] text-[var(--text-secondary)]">
-                    iOS Safari veya Android Chrome üzerinden ana ekranınıza tek adımda kurun.
+                    iOS Safari veya Android Chrome ile ana ekrana kurun, anlık bildirim alın.
                   </p>
                 </div>
               </div>
@@ -448,7 +488,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   type="button"
                   onClick={() => updatePreferences({ pwaGuideDismissed: true })}
                   aria-label="Kapat"
-                  className="p-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="p-1.5 rounded-xl text-[var(--text-secondary)] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -457,13 +497,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         )}
 
-        {/* SERVICE WORKER UPDATE BANNER */}
+        {/* Service Worker Update Banner */}
         {swUpdateReady && (
-          <div className="px-3 sm:px-6 pt-3">
+          <div className="no-print px-3 sm:px-6 pt-3">
             <div className="glass-panel rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 border-[#CCFF00]">
-              <p className="text-xs font-medium text-[var(--text-primary)]">
-                Yeni uygulama sürümü hazır. Güncellemek için yeniden yükleyin.
-              </p>
+              <p className="text-xs font-medium">Yeni uygulama sürümü hazır.</p>
               <GlassButton size="sm" variant="primary" onClick={applySwUpdate}>
                 <RefreshCw className="w-3.5 h-3.5" />
                 Güncelle
@@ -472,14 +510,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         )}
 
-        {/* PAGE CONTENT */}
         <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-mobile-nav lg:pb-8">
           {children}
         </main>
       </div>
 
-      {/* MOBILE FLOATING LIQUID GLASS BOTTOM TAB BAR (< 1024px) */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 px-3 pb-3 safe-bottom pointer-events-none">
+      {/* MOBILE BOTTOM TAB BAR */}
+      <div className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 px-3 pb-3 safe-bottom pointer-events-none">
         <nav className="pointer-events-auto glass-panel-strong rounded-3xl px-2 py-1.5 grid grid-cols-5 gap-1 max-w-md mx-auto">
           {primaryMobileTabs.map((item) => {
             const Icon = item.icon;
@@ -525,9 +562,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             type="button"
             onClick={() => setMoreDrawerOpen((v) => !v)}
             className={`relative flex flex-col items-center justify-center py-2 px-1 rounded-2xl cursor-pointer transition-colors ${
-              moreDrawerOpen
-                ? 'bg-[#CCFF00] text-[#0A0A0A]'
-                : 'text-[var(--text-secondary)]'
+              moreDrawerOpen ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
             }`}
           >
             <MoreHorizontal className="w-4 h-4" />
@@ -536,10 +571,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </nav>
       </div>
 
-      {/* MOBILE "DİĞER" LIQUID GLASS DRAWER */}
+      {/* MOBILE "DİĞER" DRAWER */}
       <AnimatePresence>
         {moreDrawerOpen && (
-          <div className="lg:hidden fixed inset-0 z-40 flex items-end">
+          <div className="no-print lg:hidden fixed inset-0 z-40 flex items-end">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -582,7 +617,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         navigate(item.path);
                         setMoreDrawerOpen(false);
                       }}
-                      className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left cursor-pointer transition-all ${
+                      className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left cursor-pointer ${
                         active
                           ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
                           : 'glass-pill text-[var(--text-primary)]'
@@ -595,34 +630,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 })}
               </div>
 
-              <div className="border-t border-[var(--border-glass)] pt-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
-                  Hızlı Demo Rol Değiştir
-                </p>
-                <div className="flex flex-wrap gap-1.5 mb-4">
-                  {QUICK_SWITCH_IDS.map((uid) => {
-                    const u = state.users.find((x) => x.id === uid);
-                    if (!u) return null;
-                    const selected = u.id === currentUser.id;
-                    return (
-                      <button
-                        key={uid}
-                        type="button"
-                        onClick={() => {
-                          loginAsUser(uid);
-                          setMoreDrawerOpen(false);
-                        }}
-                        className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                          selected
-                            ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
-                            : 'glass-pill text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {getRoleLabel(u.role, u.staffType)}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="space-y-2 border-t border-[var(--border-glass)] pt-4">
+                {currentUser.isSuperAdmin && (
+                  <GlassButton
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => {
+                      setMoreDrawerOpen(false);
+                      openAdminRoleSelector();
+                    }}
+                  >
+                    <UsersRound className="w-4 h-4" />
+                    Rol Görünümünü Değiştir
+                  </GlassButton>
+                )}
                 <GlassButton
                   variant="outline"
                   className="w-full"
@@ -640,108 +661,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         )}
       </AnimatePresence>
 
-      {/* ROLE SWITCHER POPOVER MODAL */}
-      <AnimatePresence>
-        {roleMenuOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setRoleMenuOpen(false)}
-              className="fixed inset-0 bg-black/55 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              className="relative z-10 w-full max-w-md glass-panel-strong rounded-3xl p-5"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h3 className="text-sm font-bold">Aktif Rolü Değiştir</h3>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Demo test için farklı personel görünümüne anında geçin
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRoleMenuOpen(false)}
-                  aria-label="Rol Menüsünü Kapat"
-                  className="p-1.5 rounded-xl glass-pill cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-2 mb-4">
-                {QUICK_SWITCH_IDS.map((uid) => {
-                  const u = state.users.find((x) => x.id === uid);
-                  if (!u) return null;
-                  const active = u.id === currentUser.id;
-                  return (
-                    <button
-                      key={uid}
-                      type="button"
-                      onClick={() => {
-                        loginAsUser(uid);
-                        setRoleMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between p-3 rounded-2xl border text-left cursor-pointer transition-all ${
-                        active
-                          ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                          : 'glass-pill hover:border-[#CCFF00]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-8 h-8 rounded-xl text-xs font-bold flex items-center justify-center shrink-0 ${
-                            active
-                              ? 'bg-[#0A0A0A] text-[#CCFF00]'
-                              : 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {u.avatarInitials}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">{u.name}</p>
-                          <p
-                            className={`text-[11px] truncate ${
-                              active ? 'text-[#0A0A0A]/80' : 'text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {u.title}
-                          </p>
-                        </div>
-                      </div>
-                      <GlassBadge variant={active ? 'inverted' : 'default'}>
-                        {getRoleLabel(u.role, u.staffType)}
-                      </GlassBadge>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <GlassButton
-                variant="outline"
-                className="w-full"
-                onClick={() => {
-                  setRoleMenuOpen(false);
-                  logout();
-                }}
-              >
-                <LogOut className="w-4 h-4" />
-                Giriş Ekranına Dön
-              </GlassButton>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
       {/* NOTIFICATIONS DRAWER */}
       <AnimatePresence>
         {notifOpen && (
-          <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="no-print fixed inset-0 z-50 flex justify-end">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -790,14 +713,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         </GlassBadge>
                         <span className="text-[10px] text-[var(--text-muted)]">Okunmadı</span>
                       </div>
-                      <p className="text-xs font-semibold text-[var(--text-primary)] line-clamp-2">
-                        {a.title}
-                      </p>
+                      <p className="text-xs font-semibold line-clamp-2">{a.title}</p>
                     </button>
                   ))}
                 {unreadAnnouncementsCount === 0 && (
                   <p className="text-xs text-[var(--text-secondary)] text-center py-8">
-                    Tüm duyurular okundu. Yeni bildiriminiz yok.
+                    Okunmamış duyurunuz bulunmuyor.
                   </p>
                 )}
               </div>
@@ -806,8 +727,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         )}
       </AnimatePresence>
 
-      {/* TOAST NOTIFICATIONS */}
-      <div className="fixed bottom-24 lg:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
+      {/* GLOBAL QR VERIFY MODAL */}
+      <QrActionModal
+        open={qrVerifyOpen}
+        onClose={() => setQrVerifyOpen(false)}
+        initialMode="verify"
+      />
+
+      {/* TOASTS */}
+      <div className="no-print fixed bottom-24 lg:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div
@@ -828,6 +756,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <button
                 type="button"
                 onClick={() => dismissToast(t.id)}
+                aria-label="Bildirimi Kapat"
                 className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />

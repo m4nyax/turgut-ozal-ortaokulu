@@ -15,59 +15,71 @@ import {
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { GlassBadge, GlassButton } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { StaffType, UserRole } from '@/types';
 
-const ROLE_CARDS = [
+const ROLE_CARDS: {
+  role: UserRole;
+  staffType?: StaffType;
+  roleTitle: string;
+  subtitle: string;
+  description: string;
+  badge: string;
+  icon: React.FC<{ className?: string }>;
+}[] = [
   {
-    userId: 'u-principal',
+    role: 'principal',
     roleTitle: 'Okul Müdürü',
-    subtitle: 'Ahmet Kaya • Tam Yönetim Yetkisi',
+    subtitle: 'Tam Yönetim & Yetki Merkezi',
     description:
-      'Tüm modüller, acil duyuru yayınlama, okundu analizi, talep onaylama, ikame atama ve güvenlik denetim kayıtları.',
+      'Sınav Panosu, personel & yetki yönetimi, duyurular, ders/nöbet programı, talepler, toplantılar ve güvenlik denetimi.',
     badge: 'Tam Yetki',
     icon: ShieldCheck,
   },
   {
-    userId: 'u-admin-1',
+    role: 'admin',
     roleTitle: 'Müdür Yardımcısı (İdare)',
-    subtitle: 'Selma Demir • Eğitim-Öğretim & Operasyon',
+    subtitle: 'Eğitim-Öğretim & Operasyon',
     description:
-      'Ders programı, nöbet çizelgesi, tek tıkla boş ders ikamesi, iş emri atama ve talep sonuçlandırma.',
+      'Sınav Panosu (tam senkron), ders & nöbet programı, Bilsa içe aktarma, ikame atama, iş emri ve talep yönetimi.',
     badge: 'İdare',
     icon: Building2,
   },
   {
-    userId: 'u-teacher-1',
+    role: 'teacher',
     roleTitle: 'Öğretmen',
-    subtitle: 'Elif Şahin • Türkçe Öğretmeni',
+    subtitle: 'Ders, Nöbet & Zümre Görünümü',
     description:
-      'Kişisel ders programı, nöbet yeri, duyuru okundu onayı, arıza bildirimi, izin/fotokopi talebi ve zümre toplantıları.',
+      'Ders programı, nöbet defteri onayı, QR yoklama, duyuru onayı, arıza bildirimi ve izin/malzeme talebi.',
     badge: 'Eğitim',
     icon: BookOpen,
   },
   {
-    userId: 'u-staff-memur-1',
+    role: 'staff',
+    staffType: 'memur',
     roleTitle: 'Memur',
-    subtitle: 'İsmail Polat • İdari İşler & Evrak',
+    subtitle: 'İdari İşler & Evrak',
     description:
-      'Bana atanan görevler, evrak ve fotokopi akışı, duyurular, okul içi rehber ve resmi mesajlaşma.',
+      'Görevler, evrak ve fotokopi akışı, okul içi rehber, duyurular ve resmi mesajlaşma kanalı.',
     badge: 'Destek',
     icon: Briefcase,
   },
   {
-    userId: 'u-staff-hizmetli-1',
+    role: 'staff',
+    staffType: 'hizmetli',
     roleTitle: 'Hizmetli / Teknik Destek',
-    subtitle: 'Ramazan Tekin • Bakım & Hijyen',
+    subtitle: 'Bakım & Hijyen Operasyonu',
     description:
-      'Atanan arıza/temizlik iş emirleri, durum güncelleme (Sürüyor → Çözüldü) ve kapanış notu ekleme.',
+      'Atanan arıza/bakım iş emirleri, QR saha kapanış onayı, vardiya ve hızlı durum güncelleme.',
     badge: 'Operasyon',
     icon: Wrench,
   },
   {
-    userId: 'u-staff-guvenlik-1',
+    role: 'staff',
+    staffType: 'guvenlik',
     roleTitle: 'Güvenlik Görevlisi',
-    subtitle: 'Mustafa Yalçın • Ana Kapı & Devriye',
+    subtitle: 'Ana Kapı & Ziyaretçi Kontrolü',
     description:
-      '2 saniye basılı tutmalı acil güvenlik çağrısı, vardiya bilgisi, aktif uyarı müdahalesi ve duyurular.',
+      '2 saniye basılı tutmalı acil çağrı, ana kapı ziyaretçi giriş-çıkış kaydı ve QR geçiş doğrulama.',
     badge: 'Güvenlik',
     icon: Shield,
   },
@@ -78,11 +90,10 @@ export const RoleSelectScreen: React.FC = () => {
 
   return (
     <div className="min-h-screen app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
-      {/* Top Bar */}
       <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <BrandLogo variant="mark" size="sm" />
-          <GlassBadge variant="lime">Yönetici Oturumu Doğrulandı</GlassBadge>
+          <GlassBadge variant="lime">Yönetici Oturumu</GlassBadge>
         </div>
         <div className="flex items-center gap-2">
           <GlassButton
@@ -104,7 +115,6 @@ export const RoleSelectScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
@@ -113,14 +123,13 @@ export const RoleSelectScreen: React.FC = () => {
       >
         <div className="text-center max-w-xl mx-auto">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent-ink)] mb-2">
-            SİSTEM ADMİNİ • ROL SEÇİM EKRANI
+            SİSTEM YÖNETİCİSİ • ROL SEÇİMİ
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-            Hangi Rol ile Devam Etmek İstersiniz?
+            Hangi Rol ile Giriş Yapmak İstersiniz?
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
-            Giriş yapmak istediğiniz rolü seçin. Oturum içinde üst menüden dilediğiniz zaman farklı
-            bir role geçiş yapabilirsiniz.
+            Canlı okul veritabanına bağlı olarak seçtiğiniz rol görünümüyle devam edin.
           </p>
         </div>
 
@@ -129,9 +138,9 @@ export const RoleSelectScreen: React.FC = () => {
             const Icon = card.icon;
             return (
               <button
-                key={card.userId}
+                key={`${card.role}-${card.staffType || 'base'}`}
                 type="button"
-                onClick={() => selectAdminRole(card.userId)}
+                onClick={() => selectAdminRole(card.role, card.staffType)}
                 className="group glass-panel rounded-3xl p-5 text-left hover:border-[#CCFF00] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 hover:shadow-[0_0_28px_rgba(204,255,0,0.16)]"
               >
                 <div>
@@ -153,8 +162,8 @@ export const RoleSelectScreen: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-[var(--border-glass)] flex items-center justify-between text-xs font-bold text-[var(--text-primary)] group-hover:text-[#CCFF00] transition-colors">
-                  <span>Bu Rol ile Giriş Yap</span>
+                <div className="pt-3 border-t border-[var(--border-glass)] flex items-center justify-between text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-ink)] transition-colors">
+                  <span>Bu Rol ile Gir</span>
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </div>
               </button>

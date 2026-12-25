@@ -1,18 +1,33 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { dataService } from '@/services/dataService';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  apiClient,
+  getStoredToken,
+  loadPreferences,
+  savePreferences,
+  setStoredToken,
+} from '@/services/apiClient';
 import {
   Announcement,
   AppPreferences,
   AppState,
+  BellPeriod,
+  DayOfWeek,
+  ExamPanelState,
+  QrToken,
+  QrTokenKind,
   RequestStatus,
+  RolePermissionMatrix,
   SafetyLocation,
   SafetyStatus,
   SchoolRequest,
+  StaffType,
   TaskStatus,
   ThemePreference,
   User,
+  UserRole,
   WorkOrder,
 } from '@/types';
+import { playAppNotificationSound } from '@/utils/sound';
 
 export interface ToastItem {
   id: string;
@@ -20,9 +35,77 @@ export interface ToastItem {
   description?: string;
 }
 
+const EMPTY_STATE: AppState = {
+  revision: 0,
+  users: [],
+  rolePermissions: {
+    principal: [
+      'announcements_create',
+      'exams_manage',
+      'schedule_manage',
+      'duty_manage',
+      'tasks_assign',
+      'requests_review',
+      'meetings_manage',
+      'safety_manage',
+      'staff_manage',
+      'qr_manage',
+    ],
+    admin: [
+      'announcements_create',
+      'exams_manage',
+      'schedule_manage',
+      'duty_manage',
+      'tasks_assign',
+      'requests_review',
+      'meetings_manage',
+      'safety_manage',
+      'qr_manage',
+    ],
+    teacher: [],
+    staff: [],
+    parent: [],
+  },
+  bellSchedule: [],
+  announcements: [],
+  lessons: [],
+  duties: [],
+  dutyLogs: [],
+  dykCourses: [],
+  workOrders: [],
+  requests: [],
+  meetings: [],
+  safetyAlerts: [],
+  visitors: [],
+  channels: [],
+  qrTokens: [],
+  examPanel: {
+    termName: 'Ortak Sınav Dönemi',
+    classes: [],
+    rooms: [],
+    courses: [],
+    slots: [],
+    availability: {},
+  },
+};
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 interface AppContextValue {
   state: AppState;
   currentUser: User | null;
+  authLoading: boolean;
+  sseConnected: boolean;
+  pushSubscribed: boolean;
   pendingAdminRoleSelect: boolean;
   preferences: AppPreferences;
   resolvedTheme: 'dark' | 'light';
@@ -31,30 +114,61 @@ interface AppContextValue {
   swUpdateReady: boolean;
   setPwaModalOpen: (open: boolean) => void;
   applySwUpdate: () => void;
-  notify: (title: string, description?: string) => void;
+  notify: (title: string, description?: string, soundKind?: 'normal' | 'urgent' | 'message') => void;
   dismissToast: (id: string) => void;
-  loginWithCredentials: (
-    email: string,
-    password: string
-  ) => 'ok' | 'select_role' | 'invalid_password' | 'not_found';
-  selectAdminRole: (userId: string) => void;
+  loginWithCredentials: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  selectAdminRole: (role: UserRole, staffType?: StaffType) => Promise<void>;
   cancelAdminRoleSelect: () => void;
-  loginAsUser: (userId: string) => void;
+  openAdminRoleSelector: () => void;
   logout: () => void;
   updatePreferences: (patch: Partial<AppPreferences>) => void;
   cycleTheme: () => void;
-  resetDemoData: () => void;
-  // Domain actions
-  createAnnouncement: (payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds'>) => void;
-  markAnnouncementRead: (announcementId: string) => void;
-  assignSubstitution: (lessonId: string, substituteTeacherId: string | undefined, note?: string) => void;
-  createWorkOrder: (payload: Omit<WorkOrder, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => void;
+  enableWebPush: () => Promise<boolean>;
+  sendTestPush: () => Promise<void>;
+  // Domain actions (all real-time synced via backend API + SSE)
+  createUser: (payload: Parameters<typeof apiClient.createUser>[0]) => Promise<void>;
+  updateUser: (id: string, patch: Partial<User> & { password?: string }) => Promise<void>;
+  updateRolePermissions: (matrix: RolePermissionMatrix) => Promise<void>;
+  updateBellSchedule: (schedule: BellPeriod[]) => Promise<void>;
+  createAnnouncement: (
+    payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds' | 'authorId' | 'authorName' | 'authorTitle'>
+  ) => Promise<void>;
+  markAnnouncementRead: (announcementId: string) => Promise<void>;
+  createLesson: (payload: Parameters<typeof apiClient.createLesson>[0]) => Promise<void>;
+  importLessons: (
+    lessons: Parameters<typeof apiClient.importLessons>[0],
+    replaceExisting: boolean
+  ) => Promise<void>;
+  deleteLesson: (id: string) => Promise<void>;
+  assignSubstitution: (lessonId: string, substituteTeacherId?: string, note?: string) => Promise<void>;
+  createDuty: (payload: {
+    day: DayOfWeek;
+    location: string;
+    timeRange: string;
+    userId: string;
+    roleLabel: string;
+  }) => Promise<void>;
+  deleteDuty: (id: string) => Promise<void>;
+  createDutyLog: (payload: {
+    dutyId?: string;
+    location: string;
+    status: 'ok' | 'issue';
+    note?: string;
+    qrVerified?: boolean;
+  }) => Promise<void>;
+  createDykCourse: (payload: Parameters<typeof apiClient.createDykCourse>[0]) => Promise<void>;
+  deleteDykCourse: (id: string) => Promise<void>;
+  createWorkOrder: (
+    payload: Omit<WorkOrder, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'createdById' | 'createdByName'>
+  ) => Promise<void>;
   updateWorkOrder: (
     orderId: string,
-    patch: { status?: TaskStatus; assignedToId?: string; assignedToName?: string; closingNote?: string }
-  ) => void;
-  createRequest: (payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline'>) => void;
-  updateRequestStatus: (requestId: string, status: RequestStatus, note?: string) => void;
+    patch: { status?: TaskStatus; assignedToId?: string; assignedToName?: string; closingNote?: string; qrVerified?: boolean }
+  ) => Promise<void>;
+  createRequest: (
+    payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline' | 'requesterId' | 'requesterName' | 'requesterTitle'>
+  ) => Promise<void>;
+  updateRequestStatus: (requestId: string, status: RequestStatus, note?: string) => Promise<void>;
   createMeeting: (payload: {
     title: string;
     group: string;
@@ -62,26 +176,31 @@ interface AppContextValue {
     time: string;
     location: string;
     agenda: string[];
-  }) => void;
-  toggleMeetingAction: (meetingId: string, actionId: string) => void;
-  addMeetingDecision: (meetingId: string, decision: string) => void;
-  triggerSafetyAlert: (location: SafetyLocation, note?: string) => void;
-  updateSafetyAlert: (alertId: string, status: SafetyStatus, resolutionNote?: string) => void;
-  sendMessage: (channelId: string, text: string) => void;
-  openDirectChannel: (targetUser: User) => string;
+  }) => Promise<void>;
+  toggleMeetingAction: (meetingId: string, actionId: string) => Promise<void>;
+  addMeetingAction: (meetingId: string, text: string, ownerName?: string) => Promise<void>;
+  addMeetingDecision: (meetingId: string, decision: string) => Promise<void>;
+  triggerSafetyAlert: (location: SafetyLocation, note?: string) => Promise<void>;
+  updateSafetyAlert: (alertId: string, status: SafetyStatus, resolutionNote?: string) => Promise<void>;
+  createVisitor: (payload: { fullName: string; visitingPerson: string; reason: string }) => Promise<void>;
+  checkoutVisitor: (id: string) => Promise<void>;
+  sendMessage: (channelId: string, text: string) => Promise<void>;
+  openDirectChannel: (targetUser: User) => Promise<string>;
+  createQrToken: (payload: { kind: QrTokenKind; targetId?: string; label: string }) => Promise<QrToken>;
+  verifyQrCode: (code: string) => Promise<QrToken>;
+  saveExamPanel: (examPanel: ExamPanelState, notifyMessage?: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<AppState>(() => dataService.loadState());
-  const [preferences, setPreferences] = useState<AppPreferences>(() =>
-    dataService.loadPreferences()
-  );
-  const [activeUserId, setActiveUserId] = useState<string | null>(() =>
-    dataService.getSessionUserId()
-  );
+  const [state, setState] = useState<AppState>(EMPTY_STATE);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pendingAdminRoleSelect, setPendingAdminRoleSelect] = useState(false);
+  const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -92,15 +211,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
 
-  const currentUser = useMemo(
-    () => state.users.find((u) => u.id === activeUserId && u.role !== 'parent') ?? null,
-    [state.users, activeUserId]
-  );
+  const prefsRef = useRef(preferences);
+  prefsRef.current = preferences;
 
   const resolvedTheme: 'dark' | 'light' =
     preferences.theme === 'system' ? (systemDark ? 'dark' : 'light') : preferences.theme;
 
-  // Listen to OS theme preference
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
@@ -108,16 +224,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  // Apply theme, compact mode, and reduced motion classes to <html>
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
     root.setAttribute('data-theme', resolvedTheme);
     root.classList.toggle('compact-mode', preferences.compactMode);
     root.classList.toggle('reduce-motion', preferences.reducedMotion);
-  }, [resolvedTheme, preferences.compactMode, preferences.reducedMotion]);
+    root.classList.toggle('large-text', preferences.fontScale === 'large');
+  }, [resolvedTheme, preferences.compactMode, preferences.reducedMotion, preferences.fontScale]);
 
-  // Register Service Worker for PWA
+  // Register Service Worker & check existing push subscription
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker
@@ -127,6 +243,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setWaitingWorker(reg.waiting);
           setSwUpdateReady(true);
         }
+        reg.pushManager?.getSubscription().then((sub) => {
+          setPushSubscribed(Boolean(sub));
+        });
         reg.addEventListener('updatefound', () => {
           const installing = reg.installing;
           if (!installing) return;
@@ -141,45 +260,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => {});
   }, []);
 
-  const applySwUpdate = useCallback(() => {
-    if (waitingWorker) {
-      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-    }
-    setSwUpdateReady(false);
-    window.location.reload();
-  }, [waitingWorker]);
-
   const notify = useCallback(
-    (title: string, description?: string) => {
-      if (!preferences.notificationsEnabled) return;
+    (title: string, description?: string, soundKind: 'normal' | 'urgent' | 'message' = 'normal') => {
+      if (!prefsRef.current.notificationsEnabled) return;
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToasts((prev) => [...prev.slice(-3), { id, title, description }]);
-      if (preferences.notificationSound && typeof window !== 'undefined') {
-        try {
-          const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-          if (AudioCtx) {
-            const ctx = new AudioCtx();
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(740, ctx.currentTime);
-            gain.gain.setValueAtTime(0.03, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.15);
-          }
-        } catch {
-          // ignore autoplay restrictions
-        }
+      if (prefsRef.current.notificationSound) {
+        playAppNotificationSound(soundKind);
       }
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, 4000);
     },
-    [preferences.notificationsEnabled, preferences.notificationSound]
+    []
   );
+
+  // Restore session on boot
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token) {
+      setAuthLoading(false);
+      return;
+    }
+    apiClient
+      .getState()
+      .then((res) => {
+        setCurrentUser(res.user);
+        setState(res.state);
+      })
+      .catch(() => {
+        setStoredToken(null);
+        setCurrentUser(null);
+      })
+      .finally(() => setAuthLoading(false));
+  }, []);
+
+  // Live SSE Real-Time Sync across all devices
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token || !currentUser) {
+      setSseConnected(false);
+      return;
+    }
+    const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
+    es.onopen = () => setSseConnected(true);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'connected') {
+          setSseConnected(true);
+        } else if (msg.type === 'sync' && msg.state) {
+          setState(msg.state);
+          const updatedSelf = (msg.state.users as User[]).find((u) => u.id === currentUser.id);
+          if (updatedSelf) setCurrentUser(updatedSelf);
+          if (msg.event && msg.event.title) {
+            const soundKind =
+              msg.event.kind === 'urgent'
+                ? 'urgent'
+                : msg.event.kind === 'message'
+                ? 'message'
+                : 'normal';
+            notify(msg.event.title, msg.event.body, soundKind);
+          }
+        }
+      } catch {
+        // ignore parse errors
+      }
+    };
+    es.onerror = () => {
+      setSseConnected(false);
+    };
+    return () => {
+      es.close();
+      setSseConnected(false);
+    };
+  }, [currentUser?.id, notify]);
+
+  const applySwUpdate = useCallback(() => {
+    if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    setSwUpdateReady(false);
+    window.location.reload();
+  }, [waitingWorker]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -188,224 +349,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updatePreferences = useCallback((patch: Partial<AppPreferences>) => {
     setPreferences((prev) => {
       const next = { ...prev, ...patch };
-      dataService.savePreferences(next);
+      savePreferences(next);
       return next;
     });
   }, []);
 
   const cycleTheme = useCallback(() => {
     const order: ThemePreference[] = ['dark', 'light', 'system'];
-    const idx = order.indexOf(preferences.theme);
-    const next = order[(idx + 1) % order.length];
+    const next = order[(order.indexOf(preferences.theme) + 1) % order.length];
     updatePreferences({ theme: next });
-    const labels: Record<ThemePreference, string> = {
-      dark: 'Koyu Tema',
-      light: 'Açık Tema',
-      system: 'Sistem Teması',
-    };
-    notify('Tema güncellendi', labels[next]);
-  }, [preferences.theme, updatePreferences, notify]);
+  }, [preferences.theme, updatePreferences]);
+
+  const enableWebPush = useCallback(async (): Promise<boolean> => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      notify('Tarayıcı desteklemiyor', 'iOS için uygulamayı önce Ana Ekrana eklemelisiniz.');
+      return false;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      notify('Bildirim izni verilmedi', 'Tarayıcı ayarlarından bildirimlere izin verin.');
+      return false;
+    }
+    const { publicKey } = await apiClient.getVapidPublicKey();
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
+    });
+    await apiClient.subscribePush(sub.toJSON());
+    setPushSubscribed(true);
+    notify('Anlık Push Bildirimleri Aktif', 'Telefon kilitliyken bile acil bildirimler ulaşacaktır.');
+    return true;
+  }, [notify]);
+
+  const sendTestPush = useCallback(async () => {
+    await apiClient.sendTestPush();
+    notify('Test Push gönderildi');
+  }, [notify]);
 
   const loginWithCredentials = useCallback(
-    (
-      email: string,
-      password: string
-    ): 'ok' | 'select_role' | 'invalid_password' | 'not_found' => {
-      const result = dataService.authenticate(email, password);
-      if (result.status === 'select_role') {
-        setPendingAdminRoleSelect(true);
-        notify('Admin girişi doğrulandı', 'Lütfen devam etmek istediğiniz rolü seçin.');
-        return 'select_role';
+    async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await apiClient.login(email, password);
+        setStoredToken(res.token);
+        setCurrentUser(res.user);
+        setState(res.state);
+        if (res.requiresRoleSelect) {
+          setPendingAdminRoleSelect(true);
+          notify('Yönetici Girişi Doğrulandı', 'Devam etmek istediğiniz rol görünümünü seçin.');
+        } else {
+          setPendingAdminRoleSelect(false);
+          notify(`Hoş geldiniz, ${res.user.name}`, res.user.title);
+        }
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Giriş yapılamadı.',
+        };
       }
-      if (result.status === 'authenticated') {
-        setPendingAdminRoleSelect(false);
-        setActiveUserId(result.user.id);
-        dataService.setSessionUserId(result.user.id);
-        notify(`Hoş geldiniz, ${result.user.name}`, result.user.title);
-        return 'ok';
-      }
-      return result.status;
     },
     [notify]
   );
 
   const selectAdminRole = useCallback(
-    (userId: string) => {
-      const user = state.users.find((u) => u.id === userId && u.role !== 'parent');
-      if (!user) return;
+    async (role: UserRole, staffType?: StaffType) => {
+      const res = await apiClient.selectAdminRole(role, staffType);
+      setStoredToken(res.token);
+      setCurrentUser(res.user);
+      setState(res.state);
       setPendingAdminRoleSelect(false);
-      setActiveUserId(user.id);
-      dataService.setSessionUserId(user.id);
-      notify(`Admin Oturumu: ${user.name}`, user.title);
     },
-    [state.users, notify]
+    []
   );
 
   const cancelAdminRoleSelect = useCallback(() => {
     setPendingAdminRoleSelect(false);
-    setActiveUserId(null);
-    dataService.setSessionUserId(null);
+    setStoredToken(null);
+    setCurrentUser(null);
+    setState(EMPTY_STATE);
   }, []);
 
-  const loginAsUser = useCallback(
-    (userId: string) => {
-      const user = state.users.find((u) => u.id === userId && u.role !== 'parent');
-      if (!user) return;
-      setPendingAdminRoleSelect(false);
-      setActiveUserId(user.id);
-      dataService.setSessionUserId(user.id);
-      notify(`Oturum: ${user.name}`, user.title);
-    },
-    [state.users, notify]
-  );
+  const openAdminRoleSelector = useCallback(() => {
+    if (currentUser?.isSuperAdmin) {
+      setPendingAdminRoleSelect(true);
+    }
+  }, [currentUser?.isSuperAdmin]);
 
   const logout = useCallback(() => {
     setPendingAdminRoleSelect(false);
-    setActiveUserId(null);
-    dataService.setSessionUserId(null);
+    setStoredToken(null);
+    setCurrentUser(null);
+    setState(EMPTY_STATE);
     notify('Oturum kapatıldı');
   }, [notify]);
 
-  const resetDemoData = useCallback(() => {
-    const fresh = dataService.resetAllData();
-    setState(fresh);
-    notify('Mock veriler sıfırlandı', 'Başlangıç verileri geri yüklendi.');
-  }, [notify]);
-
-  const createAnnouncement = useCallback(
-    (payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds'>) => {
-      setState((prev) => dataService.createAnnouncement(prev, payload));
-      notify('Duyuru yayınlandı', payload.title);
-    },
-    [notify]
-  );
-
-  const markAnnouncementRead = useCallback(
-    (announcementId: string) => {
-      if (!currentUser) return;
-      setState((prev) => dataService.markAnnouncementRead(prev, announcementId, currentUser.id));
-      notify('Okundu onayı kaydedildi');
-    },
-    [currentUser, notify]
-  );
-
-  const assignSubstitution = useCallback(
-    (lessonId: string, substituteTeacherId: string | undefined, note?: string) => {
-      setState((prev) => dataService.assignSubstitution(prev, lessonId, substituteTeacherId, note));
-      notify(
-        substituteTeacherId ? 'İkame öğretmen atandı' : 'İkame ataması kaldırıldı',
-        substituteTeacherId ? 'İlgili öğretmenin ekranına bildirim iletildi.' : undefined
-      );
-    },
-    [notify]
-  );
-
-  const createWorkOrder = useCallback(
-    (payload: Omit<WorkOrder, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => {
-      setState((prev) => dataService.createWorkOrder(prev, payload));
-      notify('İş emri oluşturuldu', payload.title);
-    },
-    [notify]
-  );
-
-  const updateWorkOrder = useCallback(
-    (
-      orderId: string,
-      patch: { status?: TaskStatus; assignedToId?: string; assignedToName?: string; closingNote?: string }
-    ) => {
-      setState((prev) => dataService.updateWorkOrder(prev, orderId, patch));
-      notify('İş emri güncellendi', patch.status ? `Durum: ${patch.status}` : undefined);
-    },
-    [notify]
-  );
-
-  const createRequest = useCallback(
-    (payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline'>) => {
-      setState((prev) => dataService.createRequest(prev, payload));
-      notify('Talep iletildi', payload.title);
-    },
-    [notify]
-  );
-
-  const updateRequestStatus = useCallback(
-    (requestId: string, status: RequestStatus, note?: string) => {
-      if (!currentUser) return;
-      setState((prev) =>
-        dataService.updateRequestStatus(prev, requestId, status, currentUser.name, note)
-      );
-      notify('Talep güncellendi', `Yeni durum: ${status}`);
-    },
-    [currentUser, notify]
-  );
-
-  const createMeeting = useCallback(
-    (payload: {
-      title: string;
-      group: string;
-      date: string;
-      time: string;
-      location: string;
-      agenda: string[];
-    }) => {
-      if (!currentUser) return;
-      setState((prev) =>
-        dataService.createMeeting(prev, { ...payload, organizerName: currentUser.name })
-      );
-      notify('Toplantı oluşturuldu', payload.title);
-    },
-    [currentUser, notify]
-  );
-
-  const toggleMeetingAction = useCallback((meetingId: string, actionId: string) => {
-    setState((prev) => dataService.toggleMeetingAction(prev, meetingId, actionId));
-  }, []);
-
-  const addMeetingDecision = useCallback(
-    (meetingId: string, decision: string) => {
-      setState((prev) => dataService.addMeetingDecision(prev, meetingId, decision));
-      notify('Karar notu eklendi');
-    },
-    [notify]
-  );
-
-  const triggerSafetyAlert = useCallback(
-    (location: SafetyLocation, note?: string) => {
-      if (!currentUser) return;
-      setState((prev) => dataService.triggerSafetyAlert(prev, { location, note, user: currentUser }));
-      notify('ACİL GÜVENLİK ÇAĞRISI İLETİLDİ', `${location} — İdare ve güvenlik bilgilendirildi.`);
-    },
-    [currentUser, notify]
-  );
-
-  const updateSafetyAlert = useCallback(
-    (alertId: string, status: SafetyStatus, resolutionNote?: string) => {
-      if (!currentUser) return;
-      setState((prev) =>
-        dataService.updateSafetyAlert(prev, alertId, status, currentUser.name, resolutionNote)
-      );
-      notify('Güvenlik çağrısı güncellendi', `Durum: ${status}`);
-    },
-    [currentUser, notify]
-  );
-
-  const sendMessage = useCallback(
-    (channelId: string, text: string) => {
-      if (!currentUser) return;
-      setState((prev) => dataService.sendMessage(prev, channelId, currentUser, text));
-    },
-    [currentUser]
-  );
-
-  const openDirectChannel = useCallback(
-    (targetUser: User): string => {
-      if (!currentUser) return '';
-      const result = dataService.ensureDirectChannel(state, currentUser, targetUser);
-      if (result.state !== state) {
-        setState(result.state);
+  // Wrapped domain actions with error toast
+  const runAction = useCallback(
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn();
+      } catch (err) {
+        notify('İşlem başarısız', err instanceof Error ? err.message : 'Beklenmeyen hata');
+        throw err;
       }
-      return result.channelId;
     },
-    [currentUser, state]
+    [notify]
   );
 
   return (
@@ -413,6 +462,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         state,
         currentUser,
+        authLoading,
+        sseConnected,
+        pushSubscribed,
         pendingAdminRoleSelect,
         preferences,
         resolvedTheme,
@@ -426,25 +478,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginWithCredentials,
         selectAdminRole,
         cancelAdminRoleSelect,
-        loginAsUser,
+        openAdminRoleSelector,
         logout,
         updatePreferences,
         cycleTheme,
-        resetDemoData,
-        createAnnouncement,
-        markAnnouncementRead,
-        assignSubstitution,
-        createWorkOrder,
-        updateWorkOrder,
-        createRequest,
-        updateRequestStatus,
-        createMeeting,
-        toggleMeetingAction,
-        addMeetingDecision,
-        triggerSafetyAlert,
-        updateSafetyAlert,
-        sendMessage,
-        openDirectChannel,
+        enableWebPush,
+        sendTestPush,
+        createUser: (p) => runAction(() => apiClient.createUser(p).then(() => undefined)),
+        updateUser: (id, p) => runAction(() => apiClient.updateUser(id, p).then(() => undefined)),
+        updateRolePermissions: (m) =>
+          runAction(() => apiClient.updateRolePermissions(m).then(() => undefined)),
+        updateBellSchedule: (s) =>
+          runAction(() => apiClient.updateBellSchedule(s).then(() => undefined)),
+        createAnnouncement: (p) =>
+          runAction(() => apiClient.createAnnouncement(p).then(() => undefined)),
+        markAnnouncementRead: (id) =>
+          runAction(() => apiClient.markAnnouncementRead(id).then(() => undefined)),
+        createLesson: (p) => runAction(() => apiClient.createLesson(p).then(() => undefined)),
+        importLessons: (l, r) =>
+          runAction(() => apiClient.importLessons(l, r).then(() => undefined)),
+        deleteLesson: (id) => runAction(() => apiClient.deleteLesson(id).then(() => undefined)),
+        assignSubstitution: (id, sub, note) =>
+          runAction(() => apiClient.assignSubstitution(id, sub, note).then(() => undefined)),
+        createDuty: (p) => runAction(() => apiClient.createDuty(p).then(() => undefined)),
+        deleteDuty: (id) => runAction(() => apiClient.deleteDuty(id).then(() => undefined)),
+        createDutyLog: (p) => runAction(() => apiClient.createDutyLog(p).then(() => undefined)),
+        createDykCourse: (p) => runAction(() => apiClient.createDykCourse(p).then(() => undefined)),
+        deleteDykCourse: (id) => runAction(() => apiClient.deleteDykCourse(id).then(() => undefined)),
+        createWorkOrder: (p) => runAction(() => apiClient.createWorkOrder(p).then(() => undefined)),
+        updateWorkOrder: (id, p) =>
+          runAction(() => apiClient.updateWorkOrder(id, p).then(() => undefined)),
+        createRequest: (p) => runAction(() => apiClient.createRequest(p).then(() => undefined)),
+        updateRequestStatus: (id, s, n) =>
+          runAction(() => apiClient.updateRequestStatus(id, s, n).then(() => undefined)),
+        createMeeting: (p) => runAction(() => apiClient.createMeeting(p).then(() => undefined)),
+        toggleMeetingAction: (mId, aId) =>
+          runAction(() =>
+            apiClient.toggleOrAddMeetingAction(mId, { actionId: aId }).then(() => undefined)
+          ),
+        addMeetingAction: (mId, text, ownerName) =>
+          runAction(() =>
+            apiClient.toggleOrAddMeetingAction(mId, { text, ownerName }).then(() => undefined)
+          ),
+        addMeetingDecision: (mId, d) =>
+          runAction(() => apiClient.addMeetingDecision(mId, d).then(() => undefined)),
+        triggerSafetyAlert: (loc, note) =>
+          runAction(() => apiClient.triggerSafetyAlert(loc, note).then(() => undefined)),
+        updateSafetyAlert: (id, s, note) =>
+          runAction(() => apiClient.updateSafetyAlert(id, s, note).then(() => undefined)),
+        createVisitor: (p) => runAction(() => apiClient.createVisitor(p).then(() => undefined)),
+        checkoutVisitor: (id) =>
+          runAction(() => apiClient.checkoutVisitor(id).then(() => undefined)),
+        sendMessage: (chId, text) =>
+          runAction(() => apiClient.sendMessage(chId, text).then(() => undefined)),
+        openDirectChannel: (target) =>
+          runAction(() => apiClient.openDirectChannel(target.id).then((r) => r.channel.id)),
+        createQrToken: (p) => runAction(() => apiClient.createQrToken(p).then((r) => r.qrToken)),
+        verifyQrCode: (code) => runAction(() => apiClient.verifyQrCode(code).then((r) => r.qrToken)),
+        saveExamPanel: (panel, msg) =>
+          runAction(() => apiClient.saveExamPanel(panel, msg).then(() => undefined)),
       }}
     >
       {children}

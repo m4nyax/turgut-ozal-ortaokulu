@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Calendar, CheckSquare, MapPin, Plus, Square } from 'lucide-react';
+import { Calendar, CheckSquare, MapPin, Plus, QrCode, Square, Users } from 'lucide-react';
+import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
+  EmptyState,
   GlassBadge,
   GlassButton,
   GlassCard,
@@ -9,12 +11,16 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
-import { isManagement } from '@/utils/rbac';
+import { hasPermission } from '@/utils/rbac';
 
 export const MeetingsPage: React.FC = () => {
   const { state, currentUser, createMeeting, toggleMeetingAction, addMeetingDecision } = useApp();
   const [decisionInputs, setDecisionInputs] = useState<Record<string, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
+  const [qrMeeting, setQrMeeting] = useState<{ open: boolean; id?: string; label: string }>({
+    open: false,
+    label: '',
+  });
 
   // Create form state
   const [title, setTitle] = useState('');
@@ -25,7 +31,7 @@ export const MeetingsPage: React.FC = () => {
   const [agendaText, setAgendaText] = useState('');
 
   if (!currentUser) return null;
-  const mgmt = isManagement(currentUser.role);
+  const mgmt = hasPermission(currentUser, 'meetings_manage', state.rolePermissions);
 
   const handleAddDecision = (meetingId: string) => {
     const val = decisionInputs[meetingId]?.trim();
@@ -66,6 +72,14 @@ export const MeetingsPage: React.FC = () => {
         </div>
       )}
 
+      {state.meetings.length === 0 && (
+        <EmptyState
+          icon={<Calendar className="w-5 h-5" />}
+          title="Henüz toplantı oluşturulmadı"
+          description="Zümre veya öğretmenler kurulu toplantısı oluşturarak QR kodlu katılım yoklaması alabilirsiniz."
+        />
+      )}
+
       {state.meetings.map((meeting) => {
         const doneCount = meeting.actionItems.filter((a) => a.completed).length;
         return (
@@ -90,9 +104,31 @@ export const MeetingsPage: React.FC = () => {
             </div>
 
             <h3 className="text-base font-bold text-[var(--text-primary)]">{meeting.title}</h3>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Düzenleyen: {meeting.organizerName}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Düzenleyen: {meeting.organizerName} • Katılımcı: {(meeting.attendees || []).length}
+              </p>
+              {mgmt && (
+                <GlassButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    setQrMeeting({ open: true, id: meeting.id, label: `Yoklama: ${meeting.title}` })
+                  }
+                >
+                  <QrCode className="w-3.5 h-3.5" /> QR Yoklama Aç
+                </GlassButton>
+              )}
+            </div>
+            {(meeting.attendees || []).length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(meeting.attendees || []).map((att, idx) => (
+                  <GlassBadge key={idx} variant={att.viaQr ? 'lime' : 'default'}>
+                    <Users className="w-3 h-3" /> {att.name} {att.viaQr ? '(QR)' : ''}
+                  </GlassBadge>
+                ))}
+              </div>
+            )}
 
             <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Agenda & Decisions */}
@@ -295,6 +331,14 @@ export const MeetingsPage: React.FC = () => {
           </div>
         </form>
       </GlassModal>
+      <QrActionModal
+        open={qrMeeting.open}
+        onClose={() => setQrMeeting({ open: false, label: '' })}
+        initialMode="generate"
+        kind="meeting_attendance"
+        targetId={qrMeeting.id}
+        defaultLabel={qrMeeting.label}
+      />
     </div>
   );
 };

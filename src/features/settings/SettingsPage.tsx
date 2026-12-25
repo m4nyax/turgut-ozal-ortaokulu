@@ -1,39 +1,47 @@
 import React from 'react';
-import { Monitor, Moon, RotateCcw, Smartphone, Sun, UsersRound } from 'lucide-react';
+import {
+  BellRing,
+  Monitor,
+  Moon,
+  Shield,
+  Smartphone,
+  Sun,
+  Type,
+  Volume2,
+} from 'lucide-react';
 import { GlassBadge, GlassButton, GlassCard } from '@/components/ui/GlassUI';
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { useApp } from '@/context/AppContext';
-import { ThemePreference } from '@/types';
-import { getRoleLabel } from '@/utils/rbac';
-
-const DEMO_SWITCH_USERS = [
-  'u-principal',
-  'u-admin-1',
-  'u-teacher-1',
-  'u-staff-memur-1',
-  'u-staff-hizmetli-1',
-  'u-staff-guvenlik-1',
-];
+import { FontScalePreference, ThemePreference } from '@/types';
+import { playAppNotificationSound } from '@/utils/sound';
 
 export const SettingsPage: React.FC = () => {
   const {
-    state,
     currentUser,
     preferences,
+    pushSubscribed,
     updatePreferences,
-    loginAsUser,
-    resetDemoData,
+    enableWebPush,
+    sendTestPush,
     setPwaModalOpen,
   } = useApp();
 
   if (!currentUser) return null;
 
-  const themeOptions: { id: ThemePreference; label: string; icon: React.FC<{ className?: string }> }[] =
-    [
-      { id: 'system', label: 'Otomatik', icon: Monitor },
-      { id: 'dark', label: 'Koyu', icon: Moon },
-      { id: 'light', label: 'Açık', icon: Sun },
-    ];
+  const themeOptions: {
+    id: ThemePreference;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+  }[] = [
+    { id: 'system', label: 'Otomatik', icon: Monitor },
+    { id: 'dark', label: 'Koyu', icon: Moon },
+    { id: 'light', label: 'Açık', icon: Sun },
+  ];
+
+  const fontOptions: { id: FontScalePreference; label: string; desc: string }[] = [
+    { id: 'normal', label: 'Normal Yazı', desc: 'Standart yoğunluk' },
+    { id: 'large', label: 'Büyük Yazı', desc: 'Yüksek okunabilirlik' },
+  ];
 
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
@@ -67,6 +75,87 @@ export const SettingsPage: React.FC = () => {
         </div>
       </GlassCard>
 
+      {/* Accessibility Font Size */}
+      <GlassCard>
+        <div className="flex items-center gap-2 mb-1">
+          <Type className="w-4 h-4 text-[var(--accent-ink)]" />
+          <h3 className="text-sm font-bold">Erişilebilirlik — Yazı Boyutu</h3>
+        </div>
+        <p className="text-xs text-[var(--text-secondary)] mb-3.5">
+          Tüm ekranlarda daha rahat okuma için Büyük Yazı modunu etkinleştirebilirsiniz.
+        </p>
+        <div className="grid grid-cols-2 gap-2.5">
+          {fontOptions.map((f) => {
+            const active = preferences.fontScale === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => updatePreferences({ fontScale: f.id })}
+                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
+                    : 'glass-pill text-[var(--text-primary)] hover:border-[#CCFF00]'
+                }`}
+              >
+                <p className="text-xs font-bold">{f.label}</p>
+                <p
+                  className={`text-[11px] mt-0.5 ${
+                    active ? 'text-[#0A0A0A]/80' : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {f.desc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </GlassCard>
+
+      {/* Real Web Push & Signature Notification Sound */}
+      <GlassCard className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-[var(--accent-ink)]" />
+              Gerçek Web Push & Özel Bildirim Sesi
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Telefon kilitliyken bile acil güvenlik, ikame ve duyuru bildirimlerini alın.
+            </p>
+          </div>
+          <GlassBadge variant={pushSubscribed ? 'lime' : 'outline'}>
+            {pushSubscribed ? 'Push Aktif' : 'Kapalı'}
+          </GlassBadge>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <GlassButton size="sm" variant="primary" onClick={enableWebPush}>
+            <BellRing className="w-3.5 h-3.5" />
+            {pushSubscribed ? 'Push Aboneliğini Yenile' : 'Anlık Bildirimleri Aç'}
+          </GlassButton>
+          {pushSubscribed && (
+            <GlassButton size="sm" variant="secondary" onClick={sendTestPush}>
+              Test Push Gönder
+            </GlassButton>
+          )}
+          <GlassButton
+            size="sm"
+            variant="secondary"
+            onClick={() => playAppNotificationSound('normal')}
+          >
+            <Volume2 className="w-3.5 h-3.5" /> Normal Ses Testi
+          </GlassButton>
+          <GlassButton
+            size="sm"
+            variant="outline"
+            onClick={() => playAppNotificationSound('urgent')}
+          >
+            <Volume2 className="w-3.5 h-3.5" /> Acil Ses Testi
+          </GlassButton>
+        </div>
+      </GlassCard>
+
       {/* Liquid Glass Toggle Preferences */}
       <GlassCard className="space-y-4">
         <div>
@@ -82,15 +171,15 @@ export const SettingsPage: React.FC = () => {
               checked={preferences.notificationsEnabled}
               onChange={(v) => updatePreferences({ notificationsEnabled: v })}
               label="Uygulama İçi Bildirimler"
-              description="Yeni duyuru, ikame ataması ve güvenlik çağrılarında anlık uyarı göster"
+              description="Yeni duyuru, sınav güncellemesi, ikame ve güvenlik çağrılarında anlık uyarı göster"
             />
           </div>
           <div className="pt-4">
             <LiquidGlassToggle
               checked={preferences.notificationSound}
               onChange={(v) => updatePreferences({ notificationSound: v })}
-              label="Bildirim Sesi"
-              description="Acil duyuru ve güvenlik çağrılarında sesli uyarı çal"
+              label="Uygulamaya Özel Bildirim Sesi"
+              description="Normal ve acil olaylarda ayırt edici okul bildirim sesi çal"
             />
           </div>
           <div className="pt-4">
@@ -149,60 +238,18 @@ export const SettingsPage: React.FC = () => {
         </GlassButton>
       </GlassCard>
 
-      {/* Demo & Test Tools */}
-      <GlassCard className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold flex items-center gap-2">
-              <UsersRound className="w-4 h-4 text-[var(--accent-ink)]" />
-              Demo & Rol Test Araçları
-            </h3>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Aktif oturumu kapatmadan farklı rollerin ekranlarına anında geçiş yapın.
-            </p>
-          </div>
+      {/* KVKK & Phase 2 Governance Card */}
+      <GlassCard>
+        <div className="flex items-center gap-2 mb-1.5">
+          <Shield className="w-4 h-4 text-[var(--accent-ink)]" />
+          <h3 className="text-sm font-bold">KVKK & Kurumsal Gizlilik Politikası</h3>
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {DEMO_SWITCH_USERS.map((uid) => {
-            const u = state.users.find((x) => x.id === uid);
-            if (!u) return null;
-            const active = u.id === currentUser.id;
-            return (
-              <button
-                key={uid}
-                type="button"
-                onClick={() => loginAsUser(uid)}
-                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                    : 'glass-pill hover:border-[#CCFF00]'
-                }`}
-              >
-                <p className="text-xs font-bold truncate">
-                  {getRoleLabel(u.role, u.staffType)}
-                </p>
-                <p
-                  className={`text-[11px] truncate mt-0.5 ${
-                    active ? 'text-[#0A0A0A]/80' : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {u.name}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="pt-3 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-[var(--text-secondary)]">
-            Test sırasında eklenen tüm kayıtları başlangıç verilerine döndürün.
-          </p>
-          <GlassButton size="sm" variant="outline" onClick={resetDemoData}>
-            <RotateCcw className="w-3.5 h-3.5" />
-            Mock Verileri Sıfırla
-          </GlassButton>
-        </div>
+        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+          Bu sistemde personel kişisel telefon numaraları görüntülenmez; öğrenci T.C. kimlik
+          numarası, sağlık bilgisi veya not verisi kesinlikle saklanmaz. Faz 2 kapsamında açılacak
+          Veli (`parent`) rolü yalnızca genel okul duyuruları, akademik takvim ve randevu
+          işlemleriyle sınırlandırılmıştır.
+        </p>
       </GlassCard>
 
       {/* Required Credit: ONLY at the bottom of /settings, small and understated */}

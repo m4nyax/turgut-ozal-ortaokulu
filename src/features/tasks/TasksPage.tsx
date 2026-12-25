@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Camera, CheckCircle2, Plus, Wrench } from 'lucide-react';
+import { Camera, CheckCircle2, Plus, QrCode, Wrench } from 'lucide-react';
+import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
   GlassBadge,
@@ -12,7 +13,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { TaskCategory, TaskPriority, TaskStatus, WorkOrder } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
-import { canAssignWorkOrders } from '@/utils/rbac';
+import { hasPermission } from '@/utils/rbac';
 
 const CATEGORIES: TaskCategory[] = [
   'Akıllı Tahta',
@@ -30,6 +31,10 @@ export const TasksPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [closeModalOrder, setCloseModalOrder] = useState<WorkOrder | null>(null);
   const [closingNote, setClosingNote] = useState('');
+  const [qrOrder, setQrOrder] = useState<{ open: boolean; id?: string; label: string }>({
+    open: false,
+    label: '',
+  });
 
   // Form states
   const [title, setTitle] = useState('');
@@ -41,7 +46,7 @@ export const TasksPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const canAssign = canAssignWorkOrders(currentUser);
+  const canAssign = hasPermission(currentUser, 'tasks_assign', state.rolePermissions);
   const supportStaff = useMemo(
     () => state.users.filter((u) => u.role === 'staff'),
     [state.users]
@@ -64,17 +69,15 @@ export const TasksPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !location.trim()) return;
-    createWorkOrder({
+    await createWorkOrder({
       title: title.trim(),
       category,
       location: location.trim(),
       description: description.trim() || 'Detay eklenmedi.',
       priority,
-      createdById: currentUser.id,
-      createdByName: currentUser.name,
       photoDataUrl,
     });
     setTitle('');
@@ -149,6 +152,7 @@ export const TasksPage: React.FC = () => {
                         {wo.status}
                       </GlassBadge>
                       <GlassBadge variant="default">{wo.category}</GlassBadge>
+                      {wo.qrVerified && <GlassBadge variant="lime">QR Onaylı</GlassBadge>}
                     </div>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {formatRelativeTime(wo.updatedAt)}
@@ -231,6 +235,15 @@ export const TasksPage: React.FC = () => {
                           Sürüyor Yap
                         </GlassButton>
                       )}
+                      <GlassButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setQrOrder({ open: true, id: wo.id, label: `İş Emri: ${wo.title}` })
+                        }
+                      >
+                        <QrCode className="w-3.5 h-3.5" /> QR Kapat
+                      </GlassButton>
                       <GlassButton
                         size="sm"
                         variant="primary"
@@ -382,6 +395,14 @@ export const TasksPage: React.FC = () => {
           </div>
         </form>
       </GlassModal>
+      <QrActionModal
+        open={qrOrder.open}
+        onClose={() => setQrOrder({ open: false, label: '' })}
+        initialMode="generate"
+        kind="task_close"
+        targetId={qrOrder.id}
+        defaultLabel={qrOrder.label}
+      />
     </div>
   );
 };

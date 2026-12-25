@@ -20,7 +20,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { Announcement, AnnouncementAudience, AnnouncementPriority } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
-import { canCreateAnnouncement, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
+import { hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
 type FilterTab = 'all' | 'urgent' | 'admin' | 'teachers' | 'staff' | 'department';
 
@@ -58,8 +58,8 @@ export const AnnouncementsPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const canCreate = canCreateAnnouncement(currentUser);
-  const mgmt = isManagement(currentUser.role);
+  const canCreate = hasPermission(currentUser, 'announcements_create', state.rolePermissions);
+  const mgmt = canCreate;
 
   const filtered = useMemo(() => {
     return state.announcements.filter((a) => {
@@ -78,19 +78,16 @@ export const AnnouncementsPage: React.FC = () => {
     });
   }, [state.announcements, currentUser, filter, query]);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
-    createAnnouncement({
+    await createAnnouncement({
       title: title.trim(),
       content: content.trim(),
       priority,
       audience,
       departmentName: audience === 'department' ? departmentName.trim() || 'Genel Zümre' : undefined,
       attachmentName: attachmentName.trim() || undefined,
-      authorId: currentUser.id,
-      authorName: currentUser.name,
-      authorTitle: currentUser.title,
     });
     setTitle('');
     setContent('');

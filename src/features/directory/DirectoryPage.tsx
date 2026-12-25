@@ -119,8 +119,8 @@ export const DirectoryPage: React.FC = () => {
                     <GlassButton
                       size="sm"
                       variant="secondary"
-                      onClick={() => {
-                        const channelId = openDirectChannel(person);
+                      onClick={async () => {
+                        const channelId = await openDirectChannel(person);
                         navigate(`/messages?channel=${channelId}`);
                       }}
                     >

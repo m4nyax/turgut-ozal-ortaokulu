@@ -4,11 +4,13 @@ import {
   ArrowRight,
   CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   FileText,
   Megaphone,
   ShieldAlert,
   UserCheck,
+  UserPlus,
   Wrench,
 } from 'lucide-react';
 import { GlassBadge, GlassButton, GlassCard } from '@/components/ui/GlassUI';
@@ -89,17 +91,21 @@ export const DashboardPage: React.FC = () => {
         <div className="flex flex-wrap gap-2 shrink-0">
           {mgmt && (
             <>
-              <GlassButton size="sm" variant="primary" onClick={() => navigate('/announcements')}>
+              <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                Sınav Panosu
+              </GlassButton>
+              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
+                <UserPlus className="w-3.5 h-3.5" />
+                Personel & Yetki
+              </GlassButton>
+              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
                 <Megaphone className="w-3.5 h-3.5" />
-                Duyuru Yayınla
+                Duyuru
               </GlassButton>
               <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
                 <UserCheck className="w-3.5 h-3.5" />
-                İkame Ata
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
-                <Wrench className="w-3.5 h-3.5" />
-                İş Emri Oluştur
+                Program / İkame
               </GlassButton>
             </>
           )}

@@ -12,7 +12,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { RequestStatus, RequestType, SchoolRequest } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
-import { canReviewRequests } from '@/utils/rbac';
+import { hasPermission } from '@/utils/rbac';
 
 const REQUEST_TYPES: RequestType[] = [
   'İzin / Rapor Ön Bildirimi',
@@ -37,7 +37,7 @@ export const RequestsPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const canReview = canReviewRequests(currentUser);
+  const canReview = hasPermission(currentUser, 'requests_review', state.rolePermissions);
 
   const visibleRequests = useMemo(() => {
     return state.requests.filter((r) => {
@@ -48,18 +48,15 @@ export const RequestsPage: React.FC = () => {
     });
   }, [state.requests, canReview, currentUser.id, filter]);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !description.trim()) return;
-    createRequest({
+    await createRequest({
       type,
       title: title.trim(),
       description: description.trim(),
       dateRange: dateRange.trim() || undefined,
       quantity: quantity.trim() || undefined,
-      requesterId: currentUser.id,
-      requesterName: currentUser.name,
-      requesterTitle: currentUser.title,
     });
     setTitle('');
     setDescription('');

@@ -179,6 +179,37 @@
   }
 }
 
+/* Accessibility Large Font Scale */
+html.large-text {
+  font-size: 18px;
+}
+
+/* Vector A4 Print Studio Styles */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #0A0A0A !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .glass-panel,
+  .glass-panel-strong,
+  .glass-pill {
+    background: #FFFFFF !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    border: 1px solid #0A0A0A !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
 /* Pulse ring strictly in Electric Lime */
 @keyframes limePulse {
   0%, 100% {
