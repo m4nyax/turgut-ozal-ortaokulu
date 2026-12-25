@@ -1,0 +1,185 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Strict 3-Color Palette: Black, White, Electric Lime */
+  --lime: #CCFF00;
+  --lime-hover: #9ECC00;
+  --lime-ink: #0A0A0A;
+
+  /* Light Theme Tokens */
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #F4F4F5;
+  --surface-glass: rgba(255, 255, 255, 0.72);
+  --surface-glass-strong: rgba(255, 255, 255, 0.88);
+  --surface-subtle: rgba(10, 10, 10, 0.04);
+  --surface-hover: rgba(10, 10, 10, 0.07);
+  --border-glass: rgba(10, 10, 10, 0.10);
+  --border-strong: rgba(10, 10, 10, 0.18);
+  --text-primary: #0A0A0A;
+  --text-secondary: rgba(10, 10, 10, 0.60);
+  --text-muted: rgba(10, 10, 10, 0.45);
+  --shadow-glass: 0 12px 36px rgba(10, 10, 10, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-elevated: 0 20px 50px rgba(10, 10, 10, 0.14);
+  --lime-glow: 0 0 20px rgba(204, 255, 0, 0.35);
+  --grid-dot: rgba(10, 10, 10, 0.05);
+}
+
+.dark {
+  /* Dark Theme Tokens */
+  --bg-primary: #0A0A0A;
+  --bg-secondary: #121212;
+  --surface-glass: rgba(255, 255, 255, 0.05);
+  --surface-glass-strong: rgba(18, 18, 18, 0.84);
+  --surface-subtle: rgba(255, 255, 255, 0.04);
+  --surface-hover: rgba(255, 255, 255, 0.09);
+  --border-glass: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --text-primary: #FFFFFF;
+  --text-secondary: rgba(255, 255, 255, 0.65);
+  --text-muted: rgba(255, 255, 255, 0.44);
+  --shadow-glass: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --shadow-elevated: 0 24px 64px rgba(0, 0, 0, 0.72);
+  --lime-glow: 0 0 24px rgba(204, 255, 0, 0.32);
+  --grid-dot: rgba(255, 255, 255, 0.045);
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    overflow-x: hidden;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--border-glass);
+  }
+}
+
+/* Ambient monochrome + subtle lime radial atmosphere */
+.app-canvas {
+  background-color: var(--bg-primary);
+  background-image:
+    radial-gradient(circle at 12% -6%, rgba(204, 255, 0, 0.11), transparent 36%),
+    radial-gradient(circle at 92% 108%, rgba(204, 255, 0, 0.07), transparent 32%),
+    radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.dark .app-canvas {
+  background-image:
+    radial-gradient(circle at 12% -6%, rgba(204, 255, 0, 0.09), transparent 38%),
+    radial-gradient(circle at 92% 108%, rgba(204, 255, 0, 0.06), transparent 34%),
+    radial-gradient(var(--grid-dot) 1px, transparent 1px);
+}
+
+/* Liquid Glass Surfaces */
+.glass-panel {
+  background: var(--surface-glass);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-panel-strong {
+  background: var(--surface-glass-strong);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-elevated);
+}
+
+.glass-pill {
+  background: var(--surface-subtle);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid var(--border-glass);
+}
+
+/* Compact Mode Density */
+.compact-mode .density-pad {
+  padding: 0.75rem !important;
+}
+
+.compact-mode .density-gap {
+  gap: 0.625rem !important;
+}
+
+/* Safe area utilities for iOS notch / Dynamic Island / Home Indicator */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pb-mobile-nav {
+  padding-bottom: calc(6.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Custom sleek monochrome scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--lime);
+}
+
+/* Reduced motion preference & user toggle */
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Pulse ring strictly in Electric Lime */
+@keyframes limePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(204, 255, 0, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(204, 255, 0, 0);
+  }
+}
+
+.animate-lime-pulse {
+  animation: limePulse 2s infinite;
+}

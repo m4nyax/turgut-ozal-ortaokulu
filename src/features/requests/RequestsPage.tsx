@@ -1,0 +1,325 @@
+import React, { useMemo, useState } from 'react';
+import { CheckCircle2, Clock, FileText, Plus } from 'lucide-react';
+import {
+  EmptyState,
+  GlassBadge,
+  GlassButton,
+  GlassCard,
+  GlassModal,
+  inputClass,
+  labelClass,
+} from '@/components/ui/GlassUI';
+import { useApp } from '@/context/AppContext';
+import { RequestStatus, RequestType, SchoolRequest } from '@/types';
+import { formatRelativeTime } from '@/utils/format';
+import { canReviewRequests } from '@/utils/rbac';
+
+const REQUEST_TYPES: RequestType[] = [
+  'İzin / Rapor Ön Bildirimi',
+  'Fotokopi / Baskı',
+  'Malzeme Talebi',
+  'Görevlendirme Dilekçesi',
+];
+
+export const RequestsPage: React.FC = () => {
+  const { state, currentUser, createRequest, updateRequestStatus } = useApp();
+  const [filter, setFilter] = useState<'all' | 'mine' | 'pending'>('all');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<SchoolRequest | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+
+  // Form states
+  const [type, setType] = useState<RequestType>('İzin / Rapor Ön Bildirimi');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [dateRange, setDateRange] = useState('');
+  const [quantity, setQuantity] = useState('');
+
+  if (!currentUser) return null;
+
+  const canReview = canReviewRequests(currentUser);
+
+  const visibleRequests = useMemo(() => {
+    return state.requests.filter((r) => {
+      if (!canReview && r.requesterId !== currentUser.id) return false;
+      if (filter === 'mine') return r.requesterId === currentUser.id;
+      if (filter === 'pending') return r.status === 'Bekliyor' || r.status === 'İnceleniyor';
+      return true;
+    });
+  }, [state.requests, canReview, currentUser.id, filter]);
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !description.trim()) return;
+    createRequest({
+      type,
+      title: title.trim(),
+      description: description.trim(),
+      dateRange: dateRange.trim() || undefined,
+      quantity: quantity.trim() || undefined,
+      requesterId: currentUser.id,
+      requesterName: currentUser.name,
+      requesterTitle: currentUser.title,
+    });
+    setTitle('');
+    setDescription('');
+    setDateRange('');
+    setQuantity('');
+    setCreateOpen(false);
+  };
+
+  const handleDecision = (status: RequestStatus) => {
+    if (!reviewTarget) return;
+    updateRequestStatus(reviewTarget.id, status, reviewNote.trim() || undefined);
+    setReviewTarget(null);
+    setReviewNote('');
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: 'all', label: canReview ? 'Tüm Talepler' : 'Taleplerim' },
+              ...(canReview ? [{ id: 'pending', label: 'Bekleyenler' }] : []),
+              ...(canReview ? [{ id: 'mine', label: 'Kendi Taleplerim' }] : []),
+            ] as { id: 'all' | 'mine' | 'pending'; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                filter === tab.id
+                  ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
+                  : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+          <Plus className="w-4 h-4" />
+          Yeni Talep Oluştur
+        </GlassButton>
+      </div>
+
+      {visibleRequests.length === 0 ? (
+        <EmptyState
+          icon={<FileText className="w-5 h-5" />}
+          title="Talep kaydı yok"
+          description="Yeni bir izin ön bildirimi, fotokopi, malzeme veya görevlendirme talebi oluşturabilirsiniz."
+        />
+      ) : (
+        <div className="space-y-3.5">
+          {visibleRequests.map((req) => (
+            <GlassCard key={req.id} highlighted={req.status === 'Bekliyor' && canReview}>
+              <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <GlassBadge
+                    variant={
+                      req.status === 'Onaylandı' || req.status === 'Tamamlandı'
+                        ? 'lime'
+                        : req.status === 'Bekliyor'
+                        ? 'inverted'
+                        : 'outline'
+                    }
+                  >
+                    {req.status}
+                  </GlassBadge>
+                  <GlassBadge variant="default">{req.type}</GlassBadge>
+                </div>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {formatRelativeTime(req.createdAt)}
+                </span>
+              </div>
+
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                {req.title}
+              </h3>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
+                {req.description}
+              </p>
+
+              <div className="mt-2.5 flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
+                <span>
+                  Talep Eden: <strong className="text-[var(--text-primary)]">{req.requesterName}</strong>
+                </span>
+                {req.dateRange && <span>• Tarih/Saat: {req.dateRange}</span>}
+                {req.quantity && <span>• Miktar: {req.quantity}</span>}
+              </div>
+
+              {/* Status Timeline */}
+              <div className="mt-4 pt-3.5 border-t border-[var(--border-glass)]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                  Durum Zaman Çizelgesi
+                </p>
+                <div className="space-y-2">
+                  {req.timeline.map((step, idx) => (
+                    <div key={idx} className="flex items-start gap-2.5 text-xs">
+                      {idx === req.timeline.length - 1 ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#CCFF00] shrink-0 mt-0.5" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {step.status}
+                        </span>
+                        <span className="text-[var(--text-secondary)]">
+                          {' '}
+                          — {step.actorName}
+                          {step.note ? `: ${step.note}` : ''}
+                        </span>
+                        <span className="text-[10px] text-[var(--text-muted)] ml-1.5">
+                          ({formatRelativeTime(step.timestamp)})
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {canReview && req.status !== 'Tamamlandı' && req.status !== 'Reddedildi' && (
+                <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex justify-end">
+                  <GlassButton
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      setReviewTarget(req);
+                      setReviewNote(req.reviewerNote || '');
+                    }}
+                  >
+                    İncele / Sonuçlandır
+                  </GlassButton>
+                </div>
+              )}
+            </GlassCard>
+          ))}
+        </div>
+      )}
+
+      {/* Create Request Modal */}
+      <GlassModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Yeni Talep / Evrak Akışı"
+        subtitle="İdareye resmi olarak iletilir ve durum takibi yapılır"
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label className={labelClass}>Talep Türü</label>
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value as RequestType)}
+              className={inputClass}
+            >
+              {REQUEST_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>Başlık</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Örn: 6. Sınıflar Çalışma Kağıdı Çoğaltımı"
+              className={inputClass}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass}>Tarih / Saat (Opsiyonel)</label>
+              <input
+                type="text"
+                value={dateRange}
+                onChange={(e) => setDateRange(e.target.value)}
+                placeholder="Örn: Cuma 13:00 - 15:00"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Adet / Miktar (Opsiyonel)</label>
+              <input
+                type="text"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                placeholder="Örn: 80 Adet"
+                className={inputClass}
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelClass}>Açıklama</label>
+            <textarea
+              required
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Talep detayını yazın..."
+              className={inputClass}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
+              İptal
+            </GlassButton>
+            <GlassButton type="submit" variant="primary">
+              Talebi Gönder
+            </GlassButton>
+          </div>
+        </form>
+      </GlassModal>
+
+      {/* Review Request Modal (Management) */}
+      <GlassModal
+        open={Boolean(reviewTarget)}
+        onClose={() => setReviewTarget(null)}
+        title="Talebi Sonuçlandır"
+        subtitle={reviewTarget?.title}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={labelClass}>İdare Açıklama Notu</label>
+            <textarea
+              rows={3}
+              value={reviewNote}
+              onChange={(e) => setReviewNote(e.target.value)}
+              placeholder="Onay, revize veya ret açıklamasını yazın..."
+              className={inputClass}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <GlassButton variant="secondary" onClick={() => handleDecision('İnceleniyor')}>
+              İnceleniyor
+            </GlassButton>
+            <GlassButton variant="outline" onClick={() => handleDecision('Revize')}>
+              Revize İste
+            </GlassButton>
+            <GlassButton variant="outline" onClick={() => handleDecision('Reddedildi')}>
+              Reddet
+            </GlassButton>
+            <GlassButton variant="primary" onClick={() => handleDecision('Onaylandı')}>
+              Onayla
+            </GlassButton>
+          </div>
+          <GlassButton
+            variant="secondary"
+            className="w-full"
+            onClick={() => handleDecision('Tamamlandı')}
+          >
+            Tamamlandı Olarak Kapat
+          </GlassButton>
+        </div>
+      </GlassModal>
+    </div>
+  );
+};
