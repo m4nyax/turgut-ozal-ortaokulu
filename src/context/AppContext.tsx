@@ -55,6 +55,14 @@ interface AppContextValue {
   ) => void;
   createRequest: (payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline'>) => void;
   updateRequestStatus: (requestId: string, status: RequestStatus, note?: string) => void;
+  createMeeting: (payload: {
+    title: string;
+    group: string;
+    date: string;
+    time: string;
+    location: string;
+    agenda: string[];
+  }) => void;
   toggleMeetingAction: (meetingId: string, actionId: string) => void;
   addMeetingDecision: (meetingId: string, decision: string) => void;
   triggerSafetyAlert: (location: SafetyLocation, note?: string) => void;
@@ -141,13 +149,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.location.reload();
   }, [waitingWorker]);
 
-  const notify = useCallback((title: string, description?: string) => {
-    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, title, description }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
-  }, []);
+  const notify = useCallback(
+    (title: string, description?: string) => {
+      if (!preferences.notificationsEnabled) return;
+      const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, description }]);
+      if (preferences.notificationSound && typeof window !== 'undefined') {
+        try {
+          const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(740, ctx.currentTime);
+            gain.gain.setValueAtTime(0.03, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.15);
+          }
+        } catch {
+          // ignore autoplay restrictions
+        }
+      }
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    [preferences.notificationsEnabled, preferences.notificationSound]
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -306,6 +338,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUser, notify]
   );
 
+  const createMeeting = useCallback(
+    (payload: {
+      title: string;
+      group: string;
+      date: string;
+      time: string;
+      location: string;
+      agenda: string[];
+    }) => {
+      if (!currentUser) return;
+      setState((prev) =>
+        dataService.createMeeting(prev, { ...payload, organizerName: currentUser.name })
+      );
+      notify('Toplantı oluşturuldu', payload.title);
+    },
+    [currentUser, notify]
+  );
+
   const toggleMeetingAction = useCallback((meetingId: string, actionId: string) => {
     setState((prev) => dataService.toggleMeetingAction(prev, meetingId, actionId));
   }, []);
@@ -388,6 +438,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateWorkOrder,
         createRequest,
         updateRequestStatus,
+        createMeeting,
         toggleMeetingAction,
         addMeetingDecision,
         triggerSafetyAlert,

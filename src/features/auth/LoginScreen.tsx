@@ -150,7 +150,7 @@ export const LoginScreen: React.FC = () => {
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#CCFF00]" />
+                <UserCheck className="w-4 h-4 text-[var(--accent-ink)]" />
                 Hızlı Demo Girişi
               </h2>
               <GlassBadge variant="lime">6 Rol</GlassBadge>

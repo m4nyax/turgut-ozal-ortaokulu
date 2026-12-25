@@ -336,6 +336,39 @@ export const dataService = {
     return updated;
   },
 
+  createMeeting(
+    state: AppState,
+    payload: {
+      title: string;
+      group: string;
+      date: string;
+      time: string;
+      location: string;
+      agenda: string[];
+      organizerName: string;
+    }
+  ): AppState {
+    const meeting = {
+      id: uid('meet'),
+      title: payload.title.trim(),
+      group: payload.group.trim(),
+      date: payload.date.trim(),
+      time: payload.time.trim(),
+      location: payload.location.trim(),
+      status: 'Yaklaşan' as const,
+      organizerName: payload.organizerName,
+      agenda: payload.agenda.filter((a) => a.trim().length > 0),
+      decisions: [],
+      actionItems: [],
+    };
+    const updated: AppState = {
+      ...state,
+      meetings: [meeting, ...state.meetings],
+    };
+    repo.saveState(updated);
+    return updated;
+  },
+
   toggleMeetingAction(state: AppState, meetingId: string, actionId: string): AppState {
     const updated: AppState = {
       ...state,

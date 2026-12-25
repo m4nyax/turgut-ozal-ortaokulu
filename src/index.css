@@ -3,10 +3,12 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   /* Strict 3-Color Palette: Black, White, Electric Lime */
   --lime: #CCFF00;
   --lime-hover: #9ECC00;
   --lime-ink: #0A0A0A;
+  --accent-ink: #0A0A0A;
 
   /* Light Theme Tokens */
   --bg-primary: #FFFFFF;
@@ -27,6 +29,8 @@
 }
 
 .dark {
+  color-scheme: dark;
+  --accent-ink: #CCFF00;
   /* Dark Theme Tokens */
   --bg-primary: #0A0A0A;
   --bg-secondary: #121212;
@@ -64,6 +68,11 @@
   * {
     box-sizing: border-box;
     border-color: var(--border-glass);
+  }
+
+  select option {
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
   }
 }
 

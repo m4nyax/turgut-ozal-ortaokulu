@@ -112,7 +112,7 @@ export const RoleSelectScreen: React.FC = () => {
         className="w-full max-w-5xl mx-auto my-8 space-y-6"
       >
         <div className="text-center max-w-xl mx-auto">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#CCFF00] mb-2">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent-ink)] mb-2">
             SİSTEM ADMİNİ • ROL SEÇİM EKRANI
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">

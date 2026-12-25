@@ -136,7 +136,7 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadUrgent.length > 0}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Acil Duyuru</span>
-              <Megaphone className="w-4 h-4 text-[#CCFF00]" />
+              <Megaphone className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{unreadUrgent.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
@@ -167,7 +167,7 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/schedule')}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Aktif İkame</span>
-              <CalendarDays className="w-4 h-4 text-[#CCFF00]" />
+              <CalendarDays className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{todaySubstitutions.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">Boş ders ikame ataması</p>
@@ -178,7 +178,7 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/schedule')}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Ders Programım</span>
-              <CalendarDays className="w-4 h-4 text-[#CCFF00]" />
+              <CalendarDays className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{myFallbackLessons.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">{today} / Yaklaşan dersler</p>
@@ -200,7 +200,7 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadAll.length > 0}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Okunmamış</span>
-              <Megaphone className="w-4 h-4 text-[#CCFF00]" />
+              <Megaphone className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{unreadAll.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">Onay bekleyen duyuru</p>
@@ -220,7 +220,7 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/tasks')} highlighted={myOrders.length > 0}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Bana Atanan</span>
-              <Wrench className="w-4 h-4 text-[#CCFF00]" />
+              <Wrench className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{myOrders.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">Açık / süren iş emri</p>
@@ -245,7 +245,7 @@ export const DashboardPage: React.FC = () => {
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold text-[var(--text-primary)]">Acil Güvenlik</span>
-              <ShieldAlert className="w-4 h-4 text-[#CCFF00]" />
+              <ShieldAlert className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
               2 sn basılı tutarak idare ve güvenliğe anlık konum çağrısı gönderin.

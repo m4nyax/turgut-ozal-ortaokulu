@@ -154,7 +154,7 @@ export const SettingsPage: React.FC = () => {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold flex items-center gap-2">
-              <UsersRound className="w-4 h-4 text-[#CCFF00]" />
+              <UsersRound className="w-4 h-4 text-[var(--accent-ink)]" />
               Demo & Rol Test Araçları
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">

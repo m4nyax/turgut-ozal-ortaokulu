@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { DayOfWeek, LessonSlot } from '@/types';
+import { getTodayTurkishDay } from '@/utils/format';
 import { canAssignSubstitution } from '@/utils/rbac';
 
 const DAYS: DayOfWeek[] = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma'];
@@ -18,7 +19,7 @@ const DAYS: DayOfWeek[] = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cum
 export const SchedulePage: React.FC = () => {
   const { state, currentUser, assignSubstitution } = useApp();
   const [tab, setTab] = useState<'lessons' | 'duties'>('lessons');
-  const [selectedDay, setSelectedDay] = useState<DayOfWeek>('Pazartesi');
+  const [selectedDay, setSelectedDay] = useState<DayOfWeek>(() => getTodayTurkishDay());
   const [teacherFilter, setTeacherFilter] = useState<string>('all');
   const [subModalLesson, setSubModalLesson] = useState<LessonSlot | null>(null);
   const [subNote, setSubNote] = useState('');
@@ -190,6 +191,7 @@ export const SchedulePage: React.FC = () => {
                         <GlassButton
                           size="sm"
                           variant={sub ? 'outline' : 'secondary'}
+                          className="shrink-0 whitespace-nowrap"
                           onClick={() => {
                             setSubModalLesson(lesson);
                             setSubNote(lesson.substitutionNote || '');

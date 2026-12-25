@@ -23,6 +23,21 @@ export const MessagesPage: React.FC = () => {
   const activeId = searchParams.get('channel') || visibleChannels[0]?.id || '';
   const activeChannel = visibleChannels.find((c) => c.id === activeId) || visibleChannels[0];
 
+  const getChannelDisplay = (ch: (typeof visibleChannels)[number]) => {
+    if (ch.type !== 'direct') {
+      return { title: ch.name, subtitle: ch.description };
+    }
+    const otherId = ch.participantIds.find((id) => id !== currentUser.id);
+    const otherUser = state.users.find((u) => u.id === otherId);
+    if (otherUser) {
+      return {
+        title: otherUser.name,
+        subtitle: otherUser.title,
+      };
+    }
+    return { title: ch.name, subtitle: ch.description };
+  };
+
   useEffect(() => {
     if (searchParams.get('channel')) {
       setMobileShowChat(true);
@@ -67,6 +82,7 @@ export const MessagesPage: React.FC = () => {
           {visibleChannels.map((ch) => {
             const selected = ch.id === activeChannel.id;
             const lastMsg = ch.messages[ch.messages.length - 1];
+            const display = getChannelDisplay(ch);
             return (
               <button
                 key={ch.id}
@@ -87,14 +103,14 @@ export const MessagesPage: React.FC = () => {
                   ) : (
                     <UserIcon className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span className="text-xs font-bold truncate">{ch.name}</span>
+                  <span className="text-xs font-bold truncate">{display.title}</span>
                 </div>
                 <p
                   className={`text-[11px] truncate mt-1 ${
                     selected ? 'text-[#0A0A0A]/80' : 'text-[var(--text-secondary)]'
                   }`}
                 >
-                  {lastMsg ? `${lastMsg.senderName}: ${lastMsg.text}` : ch.description}
+                  {lastMsg ? `${lastMsg.senderName}: ${lastMsg.text}` : display.subtitle}
                 </p>
               </button>
             );
@@ -120,9 +136,11 @@ export const MessagesPage: React.FC = () => {
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <h3 className="text-sm font-bold truncate">{activeChannel.name}</h3>
+              <h3 className="text-sm font-bold truncate">
+                {getChannelDisplay(activeChannel).title}
+              </h3>
               <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                {activeChannel.description}
+                {getChannelDisplay(activeChannel).subtitle}
               </p>
             </div>
           </div>

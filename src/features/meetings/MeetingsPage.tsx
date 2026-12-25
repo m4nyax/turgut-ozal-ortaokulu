@@ -1,12 +1,28 @@
 import React, { useState } from 'react';
 import { Calendar, CheckSquare, MapPin, Plus, Square } from 'lucide-react';
-import { GlassBadge, GlassButton, GlassCard, inputClass } from '@/components/ui/GlassUI';
+import {
+  GlassBadge,
+  GlassButton,
+  GlassCard,
+  GlassModal,
+  inputClass,
+  labelClass,
+} from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { isManagement } from '@/utils/rbac';
 
 export const MeetingsPage: React.FC = () => {
-  const { state, currentUser, toggleMeetingAction, addMeetingDecision } = useApp();
+  const { state, currentUser, createMeeting, toggleMeetingAction, addMeetingDecision } = useApp();
   const [decisionInputs, setDecisionInputs] = useState<Record<string, string>>({});
+  const [createOpen, setCreateOpen] = useState(false);
+
+  // Create form state
+  const [title, setTitle] = useState('');
+  const [group, setGroup] = useState('Tüm Öğretmenler & İdare');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('15:15');
+  const [location, setLocation] = useState('Konferans Salonu');
+  const [agendaText, setAgendaText] = useState('');
 
   if (!currentUser) return null;
   const mgmt = isManagement(currentUser.role);
@@ -18,8 +34,38 @@ export const MeetingsPage: React.FC = () => {
     setDecisionInputs((prev) => ({ ...prev, [meetingId]: '' }));
   };
 
+  const handleCreateMeeting = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !date.trim()) return;
+    const agenda = agendaText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    createMeeting({
+      title,
+      group,
+      date,
+      time,
+      location,
+      agenda: agenda.length > 0 ? agenda : ['Genel değerlendirme ve gündem maddeleri'],
+    });
+    setTitle('');
+    setDate('');
+    setAgendaText('');
+    setCreateOpen(false);
+  };
+
   return (
     <div className="space-y-4">
+      {mgmt && (
+        <div className="flex justify-end">
+          <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+            <Plus className="w-4 h-4" />
+            Yeni Toplantı Oluştur
+          </GlassButton>
+        </div>
+      )}
+
       {state.meetings.map((meeting) => {
         const doneCount = meeting.actionItems.filter((a) => a.completed).length;
         return (
@@ -33,7 +79,7 @@ export const MeetingsPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
                 <span className="inline-flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-[#CCFF00]" />
+                  <Calendar className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   {meeting.date} • {meeting.time}
                 </span>
                 <span className="inline-flex items-center gap-1">
@@ -94,11 +140,13 @@ export const MeetingsPage: React.FC = () => {
                           }
                         }}
                         placeholder="Yeni karar notu ekle..."
+                        aria-label="Yeni karar notu"
                         className={`${inputClass} py-1.5 text-xs`}
                       />
                       <GlassButton
                         size="sm"
                         variant="primary"
+                        aria-label="Karar Notu Ekle"
                         onClick={() => handleAddDecision(meeting.id)}
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -119,42 +167,134 @@ export const MeetingsPage: React.FC = () => {
                       {doneCount}/{meeting.actionItems.length}
                     </GlassBadge>
                   </div>
-                  <div className="space-y-2">
-                    {meeting.actionItems.map((ai) => (
-                      <button
-                        key={ai.id}
-                        type="button"
-                        onClick={() => toggleMeetingAction(meeting.id, ai.id)}
-                        className="w-full flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-[var(--surface-hover)] text-left cursor-pointer transition-colors"
-                      >
-                        {ai.completed ? (
-                          <CheckSquare className="w-4 h-4 text-[#CCFF00] shrink-0 mt-0.5" />
-                        ) : (
-                          <Square className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
-                        )}
-                        <div className="min-w-0">
-                          <p
-                            className={`text-xs font-medium ${
-                              ai.completed
-                                ? 'line-through text-[var(--text-muted)]'
-                                : 'text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {ai.text}
-                          </p>
-                          <p className="text-[11px] text-[var(--text-secondary)]">
-                            Sorumlu: {ai.ownerName}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
+                  {meeting.actionItems.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Bu toplantı için tanımlı aksiyon maddesi yok.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {meeting.actionItems.map((ai) => (
+                        <button
+                          key={ai.id}
+                          type="button"
+                          onClick={() => toggleMeetingAction(meeting.id, ai.id)}
+                          className="w-full flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-[var(--surface-hover)] text-left cursor-pointer transition-colors"
+                        >
+                          {ai.completed ? (
+                            <CheckSquare className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" />
+                          ) : (
+                            <Square className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-medium ${
+                                ai.completed
+                                  ? 'line-through text-[var(--text-muted)]'
+                                  : 'text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {ai.text}
+                            </p>
+                            <p className="text-[11px] text-[var(--text-secondary)]">
+                              Sorumlu: {ai.ownerName}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </GlassCard>
         );
       })}
+
+      {/* Create Meeting Modal */}
+      <GlassModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Yeni Zümre / Kurul Toplantısı"
+        subtitle="Katılımcı grubu ve gündem maddelerini belirleyin"
+      >
+        <form onSubmit={handleCreateMeeting} className="space-y-4">
+          <div>
+            <label className={labelClass}>Toplantı Başlığı</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Örn: Mart Ayı Zümre Başkanları Kurulu"
+              className={inputClass}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass}>Katılımcı Grubu</label>
+              <input
+                type="text"
+                required
+                value={group}
+                onChange={(e) => setGroup(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Yer</label>
+              <input
+                type="text"
+                required
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass}>Tarih</label>
+              <input
+                type="text"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                placeholder="Örn: Gelecek Çarşamba"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Saat</label>
+              <input
+                type="text"
+                required
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                placeholder="15:15"
+                className={inputClass}
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelClass}>Gündem Maddeleri (Her satıra bir madde)</label>
+            <textarea
+              rows={3}
+              value={agendaText}
+              onChange={(e) => setAgendaText(e.target.value)}
+              placeholder={'1. Dönem içi ölçme-değerlendirme\n2. Nöbet düzeni değerlendirmesi'}
+              className={inputClass}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
+              İptal
+            </GlassButton>
+            <GlassButton type="submit" variant="primary">
+              Toplantıyı Oluştur
+            </GlassButton>
+          </div>
+        </form>
+      </GlassModal>
     </div>
   );
 };

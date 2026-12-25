@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -86,6 +86,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [notifOpen, setNotifOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
 
+  useEffect(() => {
+    setCollapsed(preferences.sidebarDefaultCollapsed);
+  }, [preferences.sidebarDefaultCollapsed]);
+
   if (!currentUser) return null;
 
   const activeSafetyAlerts = useMemo(
@@ -167,7 +171,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   return (
-    <div className="min-h-screen app-canvas text-[var(--text-primary)] flex flex-col lg:flex-row overflow-x-hidden">
+    <div className="min-h-screen app-canvas text-[var(--text-primary)] flex flex-col lg:flex-row overflow-x-clip">
       {/* DESKTOP FLOATING LIQUID GLASS SIDEBAR (>= 1024px) */}
       <motion.aside
         initial={false}
@@ -287,134 +291,137 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {/* MAIN COLUMN */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* PERSISTENT HIGH-CONTRAST SAFETY ALERT BANNER */}
-        <AnimatePresence>
-          {activeSafetyAlerts.length > 0 && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="sticky top-0 z-40 bg-[#CCFF00] text-[#0A0A0A] border-b-2 border-[#0A0A0A] safe-top"
-            >
-              <div className="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-xl bg-[#0A0A0A] text-[#CCFF00] flex items-center justify-center shrink-0 animate-lime-pulse">
-                    <AlertTriangle className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wide truncate">
-                      ACİL GÜVENLİK ÇAĞRISI • {activeSafetyAlerts[0].location}
-                    </p>
-                    <p className="text-[11px] font-medium opacity-85 truncate">
-                      {activeSafetyAlerts[0].triggeredByName} ({activeSafetyAlerts[0].status})
-                      {activeSafetyAlerts[0].note ? ` — ${activeSafetyAlerts[0].note}` : ''}
-                    </p>
+        {/* STICKY TOP STACK: SAFETY BANNER + LIQUID GLASS HEADER (NEVER OVERLAPS) */}
+        <div className="sticky top-0 z-30">
+          {/* PERSISTENT HIGH-CONTRAST SAFETY ALERT BANNER */}
+          <AnimatePresence>
+            {activeSafetyAlerts.length > 0 && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="bg-[#CCFF00] text-[#0A0A0A] border-b-2 border-[#0A0A0A] safe-top"
+              >
+                <div className="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-xl bg-[#0A0A0A] text-[#CCFF00] flex items-center justify-center shrink-0 animate-lime-pulse">
+                      <AlertTriangle className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wide truncate">
+                        ACİL GÜVENLİK ÇAĞRISI • {activeSafetyAlerts[0].location}
+                      </p>
+                      <p className="text-[11px] font-medium opacity-85 truncate">
+                        {activeSafetyAlerts[0].triggeredByName} ({activeSafetyAlerts[0].status})
+                        {activeSafetyAlerts[0].note ? ` — ${activeSafetyAlerts[0].note}` : ''}
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {canManageSafetyAlert(currentUser) &&
-                    activeSafetyAlerts[0].status === 'Aktif' && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canManageSafetyAlert(currentUser) &&
+                      activeSafetyAlerts[0].status === 'Aktif' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSafetyAlert(activeSafetyAlerts[0].id, 'Müdahale Ediliyor')
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-[#0A0A0A] text-[#FFFFFF] text-xs font-bold cursor-pointer hover:opacity-90"
+                        >
+                          Müdahale Ediliyor
+                        </button>
+                      )}
+                    {canManageSafetyAlert(currentUser) && (
                       <button
                         type="button"
                         onClick={() =>
-                          updateSafetyAlert(activeSafetyAlerts[0].id, 'Müdahale Ediliyor')
+                          updateSafetyAlert(
+                            activeSafetyAlerts[0].id,
+                            'Çözüldü',
+                            'Durum kontrol altına alındı.'
+                          )
                         }
-                        className="px-3 py-1.5 rounded-xl bg-[#0A0A0A] text-[#FFFFFF] text-xs font-bold cursor-pointer hover:opacity-90"
+                        className="px-3 py-1.5 rounded-xl border border-[#0A0A0A] bg-white/80 text-[#0A0A0A] text-xs font-bold cursor-pointer hover:bg-white"
                       >
-                        Müdahale Ediliyor
+                        Çözüldü
                       </button>
                     )}
-                  {canManageSafetyAlert(currentUser) && (
                     <button
                       type="button"
-                      onClick={() =>
-                        updateSafetyAlert(
-                          activeSafetyAlerts[0].id,
-                          'Çözüldü',
-                          'Durum kontrol altına alındı.'
-                        )
-                      }
-                      className="px-3 py-1.5 rounded-xl border border-[#0A0A0A] bg-white/80 text-[#0A0A0A] text-xs font-bold cursor-pointer hover:bg-white"
+                      onClick={() => navigate('/safety')}
+                      className="px-2.5 py-1.5 rounded-xl border border-[#0A0A0A]/40 text-[#0A0A0A] text-xs font-semibold cursor-pointer hover:bg-black/10"
                     >
-                      Çözüldü
+                      Detay
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/safety')}
-                    className="px-2.5 py-1.5 rounded-xl border border-[#0A0A0A]/40 text-[#0A0A0A] text-xs font-semibold cursor-pointer hover:bg-black/10"
-                  >
-                    Detay
-                  </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* TOP LIQUID GLASS HEADER */}
+          <header className="px-3 sm:px-6 pt-3 safe-top">
+            <div className="glass-panel rounded-2xl px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="lg:hidden shrink-0 cursor-pointer"
+                  aria-label="Ana Sayfa"
+                >
+                  <BrandLogo variant="mark" size="sm" />
+                </button>
+                <div className="min-w-0">
+                  <h1 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
+                    {pageTitle}
+                  </h1>
+                  <p className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate">
+                    Turgut Özal Ortaokulu • {currentUser.name} ({getRoleLabel(currentUser.role, currentUser.staffType)})
+                  </p>
                 </div>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
-        {/* TOP LIQUID GLASS HEADER */}
-        <header className="sticky top-0 z-20 px-3 sm:px-6 pt-3 safe-top">
-          <div className="glass-panel rounded-2xl px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="lg:hidden shrink-0 cursor-pointer"
-                aria-label="Ana Sayfa"
-              >
-                <BrandLogo variant="mark" size="sm" />
-              </button>
-              <div className="min-w-0">
-                <h1 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-                  {pageTitle}
-                </h1>
-                <p className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate">
-                  Turgut Özal Ortaokulu • {currentUser.name} ({getRoleLabel(currentUser.role, currentUser.staffType)})
-                </p>
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                {/* Quick Theme Liquid Glass Toggle */}
+                <div className="flex items-center gap-1.5 glass-pill rounded-full px-2 py-1">
+                  <Sun className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                  <LiquidGlassToggle
+                    checked={isDark}
+                    onChange={handleQuickThemeSwitch}
+                    size="sm"
+                    ariaLabel="Koyu / Açık Tema"
+                  />
+                  <Moon className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                </div>
+
+                {/* Notification Bell */}
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((v) => !v)}
+                  aria-label="Bildirimler"
+                  className="relative w-9 h-9 rounded-xl glass-pill flex items-center justify-center text-[var(--text-primary)] hover:border-[#CCFF00] transition-colors cursor-pointer"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadAnnouncementsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-[10px] font-extrabold flex items-center justify-center">
+                      {unreadAnnouncementsCount}
+                    </span>
+                  )}
+                </button>
+
+                {/* Quick Role Switcher Button (Desktop) */}
+                <button
+                  type="button"
+                  onClick={() => setRoleMenuOpen((v) => !v)}
+                  className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:border-[#CCFF00] text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <UsersRound className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>Rol Değiştir</span>
+                </button>
               </div>
             </div>
-
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              {/* Quick Theme Liquid Glass Toggle */}
-              <div className="flex items-center gap-1.5 glass-pill rounded-full px-2 py-1">
-                <Sun className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <LiquidGlassToggle
-                  checked={isDark}
-                  onChange={handleQuickThemeSwitch}
-                  size="sm"
-                  ariaLabel="Koyu / Açık Tema"
-                />
-                <Moon className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              </div>
-
-              {/* Notification Bell */}
-              <button
-                type="button"
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Bildirimler"
-                className="relative w-9 h-9 rounded-xl glass-pill flex items-center justify-center text-[var(--text-primary)] hover:border-[#CCFF00] transition-colors cursor-pointer"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadAnnouncementsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-[10px] font-extrabold flex items-center justify-center">
-                    {unreadAnnouncementsCount}
-                  </span>
-                )}
-              </button>
-
-              {/* Quick Role Switcher Button (Desktop) */}
-              <button
-                type="button"
-                onClick={() => setRoleMenuOpen((v) => !v)}
-                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:border-[#CCFF00] text-xs font-semibold cursor-pointer transition-colors"
-              >
-                <UsersRound className="w-3.5 h-3.5 text-[#CCFF00]" />
-                <span>Rol Değiştir</span>
-              </button>
-            </div>
-          </div>
-        </header>
+          </header>
+        </div>
 
         {/* FIRST-VISIT DISMISSIBLE PWA BANNER */}
         {!preferences.pwaGuideDismissed && (
@@ -556,6 +563,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   onClick={() => setMoreDrawerOpen(false)}
+                  aria-label="Çekmeceyi Kapat"
                   className="p-2 rounded-xl glass-pill cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -659,6 +667,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   onClick={() => setRoleMenuOpen(false)}
+                  aria-label="Rol Menüsünü Kapat"
                   className="p-1.5 rounded-xl glass-pill cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -752,6 +761,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   onClick={() => setNotifOpen(false)}
+                  aria-label="Bildirimleri Kapat"
                   className="p-1.5 rounded-xl glass-pill cursor-pointer"
                 >
                   <X className="w-4 h-4" />

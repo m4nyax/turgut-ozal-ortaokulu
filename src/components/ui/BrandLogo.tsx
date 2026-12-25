@@ -25,6 +25,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 }) => {
   const px = MARK_SIZES[size];
 
+  const maskId = React.useId();
+
   const markSvg = (
     <svg
       width={px}
@@ -35,18 +37,22 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       aria-label="Turgut Özal Ortaokulu Amblemi"
       className="shrink-0"
     >
-      {/* Central solid electric lime sphere */}
-      <circle cx="60" cy="60" r="27" fill="#CCFF00" />
+      <defs>
+        <mask id={maskId}>
+          <rect x="0" y="0" width="120" height="120" fill="white" />
+          <path
+            d="M36 62 C44 65, 52 66, 61 63 L61 70 C50 72, 42 70, 35 67 Z"
+            fill="black"
+          />
+          <path
+            d="M84 56 C76 53, 68 52, 59 55 L59 48 C70 46, 78 48, 85 51 Z"
+            fill="black"
+          />
+        </mask>
+      </defs>
 
-      {/* Inner S-cutout band in background tone so arms clearly interlock */}
-      <path
-        d="M36 62 C44 65, 52 66, 61 63 L61 70 C50 72, 42 70, 35 67 Z"
-        fill="var(--bg-primary)"
-      />
-      <path
-        d="M84 56 C76 53, 68 52, 59 55 L59 48 C70 46, 78 48, 85 51 Z"
-        fill="var(--bg-primary)"
-      />
+      {/* Central solid electric lime sphere with true transparent S-cutout */}
+      <circle cx="60" cy="60" r="27" fill="#CCFF00" mask={`url(#${maskId})`} />
 
       {/* Left-side curved figure wrapping upper arc & hugging sphere */}
       <circle cx="34" cy="52" r="7.5" fill="currentColor" />
