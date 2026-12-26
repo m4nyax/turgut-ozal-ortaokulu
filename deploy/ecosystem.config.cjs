@@ -1,8 +1,9 @@
 module.exports = {
   apps: [
     {
-      name: 'turgut-ozal',
-      script: 'server/index.js',
+      name: 'turgutozal-api',
+      cwd: '/home/ubuntu/turgutozal-api',
+      script: 'index.js',
       instances: 1,
       exec_mode: 'fork',
       autorestart: true,
