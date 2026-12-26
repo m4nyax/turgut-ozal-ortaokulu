@@ -6,14 +6,13 @@ import {
   Briefcase,
   Building2,
   LogOut,
-  Moon,
   Shield,
   ShieldCheck,
-  Sun,
   Wrench,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { GlassBadge, GlassButton } from '@/components/ui/GlassUI';
+import { SolarEclipseToggle } from '@/components/ui/SolarEclipseToggle';
 import { useApp } from '@/context/AppContext';
 import { StaffType, UserRole } from '@/types';
 
@@ -31,7 +30,7 @@ const ROLE_CARDS: {
     roleTitle: 'Okul Müdürü',
     subtitle: 'Tam Yönetim & Yetki Merkezi',
     description:
-      'Sınav Panosu, personel & yetki yönetimi, duyurular, ders/nöbet programı, talepler, toplantılar ve güvenlik denetimi.',
+      'Sınav Panosu & Kelebek Sistemi, personel & yetki yönetimi, duyurular, ders/nöbet programı, talepler, toplantılar ve güvenlik denetimi.',
     badge: 'Tam Yetki',
     icon: ShieldCheck,
   },
@@ -40,16 +39,16 @@ const ROLE_CARDS: {
     roleTitle: 'Müdür Yardımcısı (İdare)',
     subtitle: 'Eğitim-Öğretim & Operasyon',
     description:
-      'Sınav Panosu (tam senkron), ders & nöbet programı, Bilsa içe aktarma, ikame atama, iş emri ve talep yönetimi.',
+      'Sınav Panosu (tam senkron & A4 baskı), ders & nöbet programı, Bilsa içe aktarma, ikame atama, iş emri ve talep yönetimi.',
     badge: 'İdare',
     icon: Building2,
   },
   {
     role: 'teacher',
     roleTitle: 'Öğretmen',
-    subtitle: 'Ders, Nöbet & Zümre Görünümü',
+    subtitle: 'Sınav, Ders, Nöbet & Zümre Görünümü',
     description:
-      'Ders programı, nöbet defteri onayı, QR yoklama, duyuru onayı, arıza bildirimi ve izin/malzeme talebi.',
+      'Sınav gözetmenlik takvimi & müsaitlik bildirimi, ders programı, nöbet defteri onayı, QR yoklama, duyuru onayı ve talepler.',
     badge: 'Eğitim',
     icon: BookOpen,
   },
@@ -86,28 +85,17 @@ const ROLE_CARDS: {
 ];
 
 export const RoleSelectScreen: React.FC = () => {
-  const { selectAdminRole, cancelAdminRoleSelect, resolvedTheme, cycleTheme } = useApp();
+  const { selectAdminRole, cancelAdminRoleSelect } = useApp();
 
   return (
-    <div className="min-h-screen app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
+    <div className="min-h-[100dvh] app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
       <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <BrandLogo variant="mark" size="sm" />
           <GlassBadge variant="lime">Yönetici Oturumu</GlassBadge>
         </div>
-        <div className="flex items-center gap-2">
-          <GlassButton
-            size="sm"
-            variant="secondary"
-            onClick={cycleTheme}
-            aria-label="Tema Değiştir"
-          >
-            {resolvedTheme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5" />
-            ) : (
-              <Moon className="w-3.5 h-3.5" />
-            )}
-          </GlassButton>
+        <div className="flex items-center gap-2.5">
+          <SolarEclipseToggle size="sm" />
           <GlassButton size="sm" variant="outline" onClick={cancelAdminRoleSelect}>
             <LogOut className="w-3.5 h-3.5" />
             Çıkış

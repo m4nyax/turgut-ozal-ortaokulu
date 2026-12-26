@@ -22,6 +22,8 @@ export interface User {
   email: string;
   role: UserRole;
   isSuperAdmin?: boolean;
+  /** True when SuperAdmin is previewing another role's exact permissions */
+  inPerspectivePreview?: boolean;
   title: string;
   branch?: string;
   staffType?: StaffType;
@@ -30,6 +32,10 @@ export interface User {
   avatarInitials: string;
   extraPermissions?: PermissionKey[];
   customResponsibilities?: string[];
+  /** Exam Panel Invigilation Settings */
+  canInvigilate?: boolean;
+  exemptReason?: string;
+  maxDailyExams?: number;
   active: boolean;
 }
 
@@ -255,7 +261,12 @@ export interface MessageChannel {
   messages: ChatMessage[];
 }
 
-export type QrTokenKind = 'duty_checkin' | 'meeting_attendance' | 'task_close' | 'visitor_pass';
+export type QrTokenKind =
+  | 'duty_checkin'
+  | 'meeting_attendance'
+  | 'task_close'
+  | 'visitor_pass'
+  | 'exam_envelope';
 
 export interface QrVerificationRecord {
   userId: string;
@@ -276,53 +287,189 @@ export interface QrToken {
   verifications: QrVerificationRecord[];
 }
 
-// === SINAV PANOSU (BIGA MYO FEATURE PARITY, ADAPTED FOR TURGUT OZAL ORTAOKULU) ===
+// ============================================================================
+// SINAV PANOSU (BIGA MYO FULL ENGINE ADAPTED FOR TURGUT OZAL ORTAOKULU / MEB)
+// ============================================================================
+
+export type ExamKind =
+  | '1. Ortak Yazılı'
+  | '2. Ortak Yazılı'
+  | 'LGS Deneme Sınavı'
+  | 'Mazeret Sınavı'
+  | 'Tarama / Kazanım';
+
+export type DocTheme = 'corporate' | 'odak' | 'mono';
+
+export type ExamDeliveryMode = 'standard' | 'butterfly' | 'practice' | 'central_trial';
+
+export interface ExamSignatory {
+  role: string;
+  name: string;
+  title: string;
+}
+
+export interface ExamDocSettings {
+  governorateTitle: string;
+  schoolTitle: string;
+  defaultDocTheme: DocTheme;
+  rulesText: string;
+  signatories: ExamSignatory[];
+  availabilityLocked: boolean;
+}
+
+export interface ExamTerm {
+  id: string;
+  academicYear: string;
+  semester: '1. Dönem' | '2. Dönem';
+  examKind: ExamKind;
+  title: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  excludedDates: string[];
+  sessionTimes: string[]; // ["08:30", "10:10", "11:50", "13:20"]
+  maxExamsPerDayPerClass: number; // MEB default: 2
+  minRestMinutes: number;         // default: 15
+  respectWeeklyLessons: boolean;
+  respectDutyTeachers: boolean;
+  status: 'draft' | 'published';
+  versionLabel: string;
+  publishedAt?: string;
+  publicCode: string;
+}
+
 export interface ExamClass {
   id: string;
   name: string; // e.g. "8-A"
   grade: string; // "5. Sınıf" | "6. Sınıf" | "7. Sınıf" | "8. Sınıf"
   studentCount: number;
+  homeroomName?: string;
+  advisorTeacherId?: string;
 }
 
 export interface ExamRoom {
   id: string;
-  name: string; // e.g. "Salon 101 (8-A)"
+  code?: string; // e.g. "S-201"
+  name: string;  // e.g. "Salon 201 (8-A)"
+  normalCapacity?: number;
   examCapacity: number;
   rows: number;
   cols: number;
   floor: string;
+  features?: string[];
+  active?: boolean;
 }
 
 export interface ExamCourse {
   id: string;
-  name: string; // e.g. "Matematik"
+  code?: string; // e.g. "MAT-8"
+  name: string;  // e.g. "Matematik"
+  grade?: string; // e.g. "8. Sınıf"
   classIds: string[]; // supports Ortak Sınav (multiple classes at same slot)
-  commonGroup?: string; // e.g. "8. Sınıf Ortak"
+  commonGroup?: string; // e.g. "8. Sınıf Matematik Ortak" or "Kelebek Grup-1"
   durationMin: number;
   studentCount: number;
   ownerTeacherId?: string;
+  teacherIds?: string[];
+  deliveryMode?: ExamDeliveryMode;
+  colorHex?: string;
+  notes?: string;
 }
+
+export interface ExamRoomAllocation {
+  roomId: string;
+  allocatedCount: number;
+  classBreakdown?: { classId: string; className: string; count: number }[];
+}
+
+export interface ExamInvigilatorAssignment {
+  roomId: string | null;
+  teacherId: string;
+  role: 'primary' | 'reserve';
+}
+
+export interface ExamTrackingFlags {
+  questionsReady: boolean;
+  printedAndSealed: boolean;
+  deliveredToInvigilator: boolean;
+  papersGraded: boolean;
+  eOkulEntered: boolean;
+  qrVerifiedAt?: string;
+  qrVerifiedBy?: string;
+  updatedAt?: string;
+}
+
+export type ExamTrackingStatus =
+  | 'Planlandı'
+  | 'Soru Hazır'
+  | 'Zarf Basıldı'
+  | 'Gözetmene Teslim'
+  | 'Okundu'
+  | 'e-Okul Girildi'
+  | 'İdareye Teslim';
 
 export interface ExamSlot {
   id: string;
+  termId?: string;
   courseId: string;
   date: string; // YYYY-MM-DD
-  time: string; // "09:00"
-  roomIds: string[]; // supports automatic multi-room splitting
-  invigilatorIds: string[]; // 1 per room
+  time: string; // "08:30"
+  durationMin?: number;
+  roomIds: string[];
+  allocations?: ExamRoomAllocation[];
+  invigilatorIds: string[];
+  invigilators?: ExamInvigilatorAssignment[];
   pinned: boolean;
   revised?: boolean;
-  trackingStatus: 'Planlandı' | 'Zarf Basıldı' | 'Gözetmene Teslim' | 'İdareye Teslim';
+  previousSnapshot?: { date: string; time: string };
+  note?: string;
+  trackingStatus: ExamTrackingStatus;
+  trackingFlags?: ExamTrackingFlags;
+}
+
+export interface PublicExamScheduleDTO {
+  governorateTitle: string;
+  schoolTitle: string;
+  rulesText: string;
+  term: {
+    title: string;
+    academicYear: string;
+    semester: string;
+    examKind: string;
+    versionLabel: string;
+    status: 'draft' | 'published';
+    publishedAt?: string;
+    publicCode: string;
+  };
+  classes: { id: string; name: string; grade: string }[];
+  exams: {
+    id: string;
+    date: string;
+    time: string;
+    durationMin: number;
+    courseCode: string;
+    courseName: string;
+    grade: string;
+    classIds: string[];
+    classNames: string[];
+    deliveryMode: ExamDeliveryMode;
+    revised: boolean;
+    previousDate?: string;
+    previousTime?: string;
+    rooms: { name: string; floor: string; allocatedCount: number }[];
+  }[];
 }
 
 export interface ExamPanelState {
+  activeTermId?: string;
   termName: string;
+  terms?: ExamTerm[];
   classes: ExamClass[];
   rooms: ExamRoom[];
   courses: ExamCourse[];
   slots: ExamSlot[];
-  /** teacherId -> array of unavailable slot keys "YYYY-MM-DD|HH:MM" */
+  /** teacherId -> array of unavailable slot keys "YYYY-MM-DD|HH:MM" or "DOW:1..5|HH:MM" */
   availability: Record<string, string[]>;
+  docSettings?: ExamDocSettings;
   tracking?: { slotId: string; note: string; updatedAt: string }[];
 }
 

@@ -5,13 +5,13 @@ export const PHASE_1_ACTIVE_ROLES: UserRole[] = ['principal', 'admin', 'teacher'
 export const ALL_PERMISSIONS: { key: PermissionKey; label: string; description: string }[] = [
   {
     key: 'exams_manage',
-    label: 'Sınav Panosu',
-    description: 'Sınav takvimi, otomatik dağıtım, gözetmen ve A4 baskı stüdyosu',
+    label: 'Sınav Panosu Yönetimi',
+    description: 'Sınav stüdyosu, kelebek dağıtım, gözetmen atama ve A4 baskı merkezi',
   },
   {
     key: 'schedule_manage',
     label: 'Ders Programı & DYK',
-    description: 'Ders ekleme, Bilsa içe aktarma, ikame atama, DYK ve zil saatleri',
+    description: 'Ders ekleme, Bilsa/Excel içe aktarma, ikame atama, DYK ve zil saatleri',
   },
   {
     key: 'duty_manage',
@@ -26,7 +26,7 @@ export const ALL_PERMISSIONS: { key: PermissionKey; label: string; description: 
   {
     key: 'tasks_assign',
     label: 'İş Emri Atama',
-    description: 'Arıza/bakım iş emirlerini personele atama',
+    description: 'Arıza/bakım iş emirlerini personele atama ve yönetme',
   },
   {
     key: 'requests_review',
@@ -36,7 +36,7 @@ export const ALL_PERMISSIONS: { key: PermissionKey; label: string; description: 
   {
     key: 'meetings_manage',
     label: 'Toplantı Yönetimi',
-    description: 'Zümre/kurul toplantısı açma ve karar notu ekleme',
+    description: 'Zümre/kurul toplantısı açma, karar notu ve yoklama yönetimi',
   },
   {
     key: 'safety_manage',
@@ -46,7 +46,7 @@ export const ALL_PERMISSIONS: { key: PermissionKey; label: string; description: 
   {
     key: 'qr_manage',
     label: 'QR Onay Noktaları',
-    description: 'Nöbet, toplantı, iş emri ve ziyaretçi QR kodları üretme',
+    description: 'Nöbet, toplantı, iş emri, sınav zarfı ve ziyaretçi QR kodları üretme',
   },
   {
     key: 'staff_manage',
@@ -82,6 +82,12 @@ export function hasPermission(
   perm: PermissionKey,
   rolePermissions?: RolePermissionMatrix
 ): boolean {
+  // When SuperAdmin switches to another role perspective, simulate that role's exact permissions
+  if (user.inPerspectivePreview) {
+    if (user.role === 'principal') return true;
+    if (rolePermissions && rolePermissions[user.role]?.includes(perm)) return true;
+    return false;
+  }
   if (user.isSuperAdmin || user.role === 'principal') return true;
   if (user.extraPermissions?.includes(perm)) return true;
   if (rolePermissions && rolePermissions[user.role]?.includes(perm)) return true;
@@ -91,13 +97,24 @@ export function hasPermission(
 export function isAnnouncementVisibleToUser(
   audience: string,
   user: User,
-  targetUserIds?: string[]
+  targetUserIds?: string[],
+  departmentName?: string
 ): boolean {
-  if (isManagement(user.role) || user.isSuperAdmin) return true;
-  if (targetUserIds && targetUserIds.includes(user.id)) return true;
+  if (isManagement(user.role) || (user.isSuperAdmin && !user.inPerspectivePreview)) return true;
   if (audience === 'all') return true;
-  if (audience === 'teachers' && user.role === 'teacher') return true;
-  if (audience === 'staff' && user.role === 'staff') return true;
-  if (audience === 'department' && user.role === 'teacher') return true;
+  if (audience === 'admin') return isManagement(user.role);
+  if (audience === 'teachers') return user.role === 'teacher';
+  if (audience === 'staff') return user.role === 'staff';
+  if (audience === 'department') {
+    if (user.role !== 'teacher') return false;
+    if (!departmentName || departmentName === 'Genel Zümre') return true;
+    if (user.branch) {
+      const normDept = departmentName.toLocaleLowerCase('tr-TR');
+      const normBranch = user.branch.toLocaleLowerCase('tr-TR');
+      if (normDept.includes(normBranch) || normBranch.includes(normDept)) return true;
+    }
+    return targetUserIds ? targetUserIds.includes(user.id) : true;
+  }
+  if (targetUserIds && targetUserIds.includes(user.id)) return true;
   return false;
 }

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 
 export const GlassCard: React.FC<{
   children: React.ReactNode;
@@ -10,16 +10,16 @@ export const GlassCard: React.FC<{
 }> = ({ children, className = '', onClick, highlighted = false }) => (
   <div
     onClick={onClick}
-    className={`glass-panel density-pad rounded-2xl p-4 sm:p-5 transition-all duration-200 ${
-      highlighted ? 'border-[#CCFF00] shadow-[0_0_24px_rgba(204,255,0,0.16)]' : ''
-    } ${onClick ? 'cursor-pointer hover:border-[var(--border-strong)]' : ''} ${className}`}
+    className={`glass-panel density-pad rounded-2xl p-4 sm:p-5 transition-colors duration-150 ${
+      highlighted ? 'border-[#CCFF00] ring-1 ring-[#CCFF00]/45' : ''
+    } ${onClick ? 'cursor-pointer hover:border-[var(--border-strong)] active:scale-[0.995]' : ''} ${className}`}
   >
     {children}
   </div>
 );
 
 interface GlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'outline';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'outline' | 'danger';
   size?: 'sm' | 'md' | 'lg';
 }
 
@@ -31,43 +31,63 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
   ...props
 }) => {
   const sizes = {
-    sm: 'px-3 py-1.5 text-xs gap-1.5 rounded-xl',
-    md: 'px-4 py-2.5 text-sm gap-2 rounded-xl',
-    lg: 'px-5 py-3 text-sm gap-2 rounded-2xl',
+    sm: 'min-h-[36px] px-3 py-1.5 text-xs gap-1.5 rounded-xl',
+    md: 'min-h-[42px] px-4 py-2 text-sm gap-2 rounded-xl',
+    lg: 'min-h-[48px] px-5 py-2.5 text-sm gap-2 rounded-2xl',
   };
 
   const variants = {
     primary:
-      'bg-[#CCFF00] text-[#0A0A0A] font-semibold hover:bg-[#9ECC00] active:scale-[0.98] shadow-[0_4px_20px_rgba(204,255,0,0.28)] border border-[#CCFF00]',
+      'bg-[#CCFF00] text-[#0A0A0A] font-semibold hover:bg-[#B8E600] active:scale-[0.98] shadow-[0_4px_18px_rgba(204,255,0,0.25)] border border-black/10',
     secondary:
-      'glass-panel text-[var(--text-primary)] font-medium hover:bg-[var(--surface-hover)] active:scale-[0.98]',
+      'glass-pill text-[var(--text-primary)] font-medium hover:bg-[var(--surface-hover)] active:scale-[0.98]',
     outline:
-      'bg-transparent border border-[var(--border-strong)] text-[var(--text-primary)] font-medium hover:border-[#CCFF00] active:scale-[0.98]',
+      'bg-transparent border border-[var(--border-strong)] text-[var(--text-primary)] font-medium hover:bg-[var(--surface-subtle)] active:scale-[0.98]',
     ghost:
       'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-transparent',
+    danger:
+      'bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)] border border-[var(--semantic-danger-border)] font-semibold hover:opacity-90 active:scale-[0.98]',
   };
 
   return (
     <button
       {...props}
-      className={`inline-flex items-center justify-center transition-all duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${sizes[size]} ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center transition-all duration-150 cursor-pointer select-none disabled:opacity-45 disabled:cursor-not-allowed ${sizes[size]} ${variants[variant]} ${className}`}
     >
       {children}
     </button>
   );
 };
 
+export type GlassBadgeVariant =
+  | 'default'
+  | 'lime'
+  | 'inverted'
+  | 'outline'
+  | 'danger'
+  | 'warning'
+  | 'success'
+  | 'info';
+
 export const GlassBadge: React.FC<{
   children: React.ReactNode;
-  variant?: 'default' | 'lime' | 'inverted' | 'outline';
+  variant?: GlassBadgeVariant;
   className?: string;
 }> = ({ children, variant = 'default', className = '' }) => {
-  const styles = {
+  const styles: Record<GlassBadgeVariant, string> = {
     default: 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border-[var(--border-glass)]',
-    lime: 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-semibold',
+    lime: 'bg-[#CCFF00] text-[#0A0A0A] border-black/10 font-semibold',
     inverted:
       'bg-[var(--text-primary)] text-[var(--bg-primary)] border-[var(--text-primary)] font-semibold',
     outline: 'bg-transparent text-[var(--text-primary)] border-[var(--border-strong)]',
+    danger:
+      'bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)] border-[var(--semantic-danger-border)] font-semibold',
+    warning:
+      'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border-[var(--semantic-warning-border)] font-semibold',
+    success:
+      'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)] border-[var(--semantic-success-border)] font-semibold',
+    info:
+      'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)] border-[var(--semantic-info-border)] font-semibold',
   };
 
   return (
@@ -78,6 +98,55 @@ export const GlassBadge: React.FC<{
     </span>
   );
 };
+
+/**
+ * Single-row touch-scrollable Segmented Pill Rail
+ * Prevents ugly multi-row button wrapping on iOS & Android phones.
+ */
+export function SegmentedRail<T extends string>({
+  items,
+  value,
+  onChange,
+  className = '',
+}: {
+  items: { id: T; label: string; badge?: number | string }[];
+  value: T;
+  onChange: (id: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`pill-rail py-0.5 ${className}`}>
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onChange(item.id)}
+            className={`shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              active
+                ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15 shadow-sm'
+                : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span>{item.label}</span>
+            {item.badge !== undefined && item.badge !== 0 && item.badge !== '' && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
+                  active
+                    ? 'bg-black/15 text-[#0A0A0A]'
+                    : 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
+                }`}
+              >
+                {item.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export const GlassModal: React.FC<{
   open: boolean;
@@ -105,19 +174,20 @@ export const GlassModal: React.FC<{
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-md"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
           />
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            initial={{ opacity: 0, y: 28, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className={`relative z-10 w-full ${maxWidth} glass-panel-strong rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col overflow-hidden safe-bottom`}
+            exit={{ opacity: 0, y: 20, scale: 0.98 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className={`relative z-10 w-full ${maxWidth} glass-panel-strong rounded-t-3xl sm:rounded-3xl max-h-[90dvh] flex flex-col overflow-hidden safe-bottom`}
           >
-            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--border-glass)]">
+            <div className="w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto mt-2.5 sm:hidden" />
+            <div className="flex items-start justify-between gap-3 px-5 py-3.5 sm:py-4 border-b border-[var(--border-glass)]">
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-[var(--text-primary)] truncate">
                   {title}
@@ -130,18 +200,63 @@ export const GlassModal: React.FC<{
                 type="button"
                 onClick={onClose}
                 aria-label="Kapat"
-                className="p-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto">{children}</div>
+            <div className="p-5 overflow-y-auto overscroll-contain">{children}</div>
           </motion.div>
         </div>
       )}
     </AnimatePresence>
   );
 };
+
+export const GlassConfirmModal: React.FC<{
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}> = ({
+  open,
+  title,
+  message,
+  confirmLabel = 'Onayla',
+  cancelLabel = 'Vazgeç',
+  danger = false,
+  onConfirm,
+  onCancel,
+}) => (
+  <GlassModal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
+    <div className="space-y-4">
+      <div className="flex items-start gap-3">
+        {danger && (
+          <div className="w-9 h-9 rounded-xl bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)] flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+        )}
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">{message}</p>
+      </div>
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <GlassButton type="button" variant="ghost" onClick={onCancel}>
+          {cancelLabel}
+        </GlassButton>
+        <GlassButton
+          type="button"
+          variant={danger ? 'danger' : 'primary'}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </GlassButton>
+      </div>
+    </div>
+  </GlassModal>
+);
 
 export const EmptyState: React.FC<{
   icon: React.ReactNode;
@@ -154,15 +269,19 @@ export const EmptyState: React.FC<{
       {icon}
     </div>
     <h4 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h4>
-    <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-xs leading-relaxed">
+    <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-sm leading-relaxed">
       {description}
     </p>
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
 
+/**
+ * text-base (16px) on mobile (< 640px) guarantees ZERO iOS Safari auto-zoom on focus!
+ * sm:text-sm (14px) keeps crisp desktop density.
+ */
 export const inputClass =
-  'w-full rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#CCFF00] transition-colors';
+  'w-full min-h-[42px] rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] px-3.5 py-2 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-primary)] dark:focus:border-[#CCFF00] transition-colors';
 
 export const labelClass =
-  'block text-xs font-medium text-[var(--text-secondary)] mb-1.5';
+  'block text-xs font-semibold text-[var(--text-secondary)] mb-1.5';

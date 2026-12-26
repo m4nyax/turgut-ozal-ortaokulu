@@ -1,32 +1,45 @@
 {
-  "name": "Turgut Özal Ortaokulu — İç Yönetim ve İletişim",
+  "name": "Turgut Özal Ortaokulu — İç Yönetim ve Sınav Ekosistemi",
   "short_name": "Turgut Özal",
-  "description": "Turgut Özal Ortaokulu (Pursaklar • Ankara • 2008) iç yönetim, iletişim ve operasyon ekosistemi.",
+  "description": "Turgut Özal Ortaokulu (Pursaklar • Ankara • 2008) idare, öğretmen, sınav panosu ve iç operasyon ekosistemi.",
   "lang": "tr-TR",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0A0A0A",
-  "theme_color": "#0A0A0A",
+  "orientation": "any",
+  "background_color": "#08080A",
+  "theme_color": "#08080A",
   "categories": ["education", "productivity"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icons/apple-touch-icon.png",
       "sizes": "180x180",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

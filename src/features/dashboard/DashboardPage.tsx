@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -15,20 +15,51 @@ import {
 } from 'lucide-react';
 import { GlassBadge, GlassButton, GlassCard } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import {
+  formatTrShortDate,
+  getActiveExamTerm,
+  getTermSlots,
+  validateExamSchedule,
+} from '@/utils/examScheduler';
 import { formatRelativeTime, getTodayTurkishDay } from '@/utils/format';
-import { getRoleLabel, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
+import { getRoleLabel, hasPermission, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
 
 export const DashboardPage: React.FC = () => {
   const { state, currentUser, updateWorkOrder } = useApp();
   const navigate = useNavigate();
 
+  const activeTerm = useMemo(
+    () => getActiveExamTerm(state.examPanel, state.bellSchedule),
+    [state.examPanel, state.bellSchedule]
+  );
+
+  const termSlots = useMemo(
+    () => getTermSlots(state.examPanel, activeTerm.id),
+    [state.examPanel, activeTerm.id]
+  );
+
+  const examReport = useMemo(
+    () =>
+      validateExamSchedule({
+        panel: state.examPanel,
+        term: activeTerm,
+        users: state.users,
+        lessons: state.lessons,
+        duties: state.duties,
+        bells: state.bellSchedule,
+      }),
+    [state.examPanel, activeTerm, state.users, state.lessons, state.duties, state.bellSchedule]
+  );
+
   if (!currentUser) return null;
 
   const today = getTodayTurkishDay();
   const mgmt = isManagement(currentUser.role);
+  const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
+  const canExamsManage = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
 
   const visibleAnnouncements = state.announcements.filter((a) =>
-    isAnnouncementVisibleToUser(a.audience, currentUser, a.targetUserIds)
+    isAnnouncementVisibleToUser(a.audience, currentUser, a.targetUserIds, a.departmentName)
   );
   const unreadUrgent = visibleAnnouncements.filter(
     (a) => a.priority === 'urgent' && !a.readBy.includes(currentUser.id)
@@ -42,10 +73,12 @@ export const DashboardPage: React.FC = () => {
   const pendingRequests = state.requests.filter(
     (r) => r.status === 'Bekliyor' || r.status === 'İnceleniyor'
   );
-  const myRequests = state.requests.filter((r) => r.requesterId === currentUser.id);
 
   const todayDuties = state.duties.filter((d) => d.day === today);
-  const myTodayDuty = state.duties.find((d) => d.userId === currentUser.id);
+  // Fixed: strictly filter for TODAY's duty!
+  const myTodayDuty = state.duties.find(
+    (d) => d.userId === currentUser.id && d.day === today
+  );
   const todaySubstitutions = state.lessons.filter((l) => Boolean(l.substituteTeacherId));
 
   const myTodayLessons = state.lessons
@@ -63,16 +96,25 @@ export const DashboardPage: React.FC = () => {
           .filter((l) => l.teacherId === currentUser.id || l.substituteTeacherId === currentUser.id)
           .slice(0, 4);
 
+  const myExamDuties = termSlots
+    .filter((s) => {
+      if ((s.invigilatorIds || []).includes(currentUser.id)) return true;
+      const c = state.examPanel.courses.find((x) => x.id === s.courseId);
+      return c?.ownerTeacherId === currentUser.id || (c?.teacherIds || []).includes(currentUser.id);
+    })
+    .sort((a, b) => (a.date !== b.date ? a.date.localeCompare(b.date) : a.time.localeCompare(b.time)));
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Welcome Banner */}
       <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
             <GlassBadge variant="lime">
               {getRoleLabel(currentUser.role, currentUser.staffType)}
             </GlassBadge>
             <GlassBadge variant="outline">{today}</GlassBadge>
+            {currentUser.branch && <GlassBadge variant="info">{currentUser.branch}</GlassBadge>}
             {currentUser.shift && <GlassBadge variant="default">Vardiya: {currentUser.shift}</GlassBadge>}
           </div>
           <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--text-primary)]">
@@ -80,25 +122,29 @@ export const DashboardPage: React.FC = () => {
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
             {mgmt
-              ? 'Turgut Özal Ortaokulu günlük operasyon özeti ve hızlı yönetim araçları.'
+              ? 'Turgut Özal Ortaokulu günlük operasyon, sınav koordinasyon ve yönetim özeti.'
               : currentUser.role === 'teacher'
-              ? 'Bugünkü dersleriniz, nöbet yeriniz ve güncel duyurularınız tek ekranda.'
+              ? 'Bugünkü dersleriniz, sınav gözetmenlikleriniz, nöbet yeriniz ve duyurularınız.'
               : 'Size atanan görevler, vardiya bilgileriniz ve hızlı bildirim araçları.'}
           </p>
         </div>
 
         {/* Role-specific Quick Actions */}
         <div className="flex flex-wrap gap-2 shrink-0">
+          {(mgmt || canExamsManage) && (
+            <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              Sınav Panosu
+            </GlassButton>
+          )}
+          {canStaffManage && (
+            <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
+              <UserPlus className="w-3.5 h-3.5" />
+              Personel & Yetki
+            </GlassButton>
+          )}
           {mgmt && (
             <>
-              <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                Sınav Panosu
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
-                <UserPlus className="w-3.5 h-3.5" />
-                Personel & Yetki
-              </GlassButton>
               <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
                 <Megaphone className="w-3.5 h-3.5" />
                 Duyuru
@@ -111,7 +157,11 @@ export const DashboardPage: React.FC = () => {
           )}
           {currentUser.role === 'teacher' && (
             <>
-              <GlassButton size="sm" variant="primary" onClick={() => navigate('/tasks')}>
+              <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                Sınav Görevlerim ({myExamDuties.length})
+              </GlassButton>
+              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
                 <Wrench className="w-3.5 h-3.5" />
                 Arıza Bildir
               </GlassButton>
@@ -138,11 +188,24 @@ export const DashboardPage: React.FC = () => {
 
       {/* KPI GRID */}
       {mgmt ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap tabular-nums">
+          <GlassCard onClick={() => navigate('/exams')}>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Sınav Panosu</span>
+              <ClipboardCheck className="w-4 h-4 text-[var(--accent-ink)]" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold">{termSlots.length}</p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              {examReport.criticalCount > 0
+                ? `${examReport.criticalCount} çakışma var`
+                : `Kalite: ${examReport.qualityScore}/100`}
+            </p>
+          </GlassCard>
+
           <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadUrgent.length > 0}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Acil Duyuru</span>
-              <Megaphone className="w-4 h-4 text-[var(--accent-ink)]" />
+              <Megaphone className="w-4 h-4 text-[var(--semantic-danger)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{unreadUrgent.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
@@ -153,7 +216,7 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/tasks')}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Açık İş Emri</span>
-              <Wrench className="w-4 h-4 text-[var(--text-primary)]" />
+              <Wrench className="w-4 h-4 text-[var(--semantic-warning)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{openOrders.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
@@ -164,69 +227,62 @@ export const DashboardPage: React.FC = () => {
           <GlassCard onClick={() => navigate('/requests')}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Bekleyen Talep</span>
-              <FileText className="w-4 h-4 text-[var(--text-primary)]" />
+              <FileText className="w-4 h-4 text-[var(--semantic-info)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{pendingRequests.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">İzin, fotokopi & evrak</p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/schedule')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Aktif İkame</span>
-              <CalendarDays className="w-4 h-4 text-[var(--accent-ink)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{todaySubstitutions.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">Boş ders ikame ataması</p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              Aktif ikame: {todaySubstitutions.length}
+            </p>
           </GlassCard>
         </div>
       ) : currentUser.role === 'teacher' ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap tabular-nums">
           <GlassCard onClick={() => navigate('/schedule')}>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Ders Programım</span>
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Bugünkü Dersim</span>
               <CalendarDays className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{myFallbackLessons.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">{today} / Yaklaşan dersler</p>
+            <p className="text-2xl sm:text-3xl font-extrabold">{myTodayLessons.length}</p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">{today} programı</p>
+          </GlassCard>
+
+          <GlassCard onClick={() => navigate('/exams')} highlighted={myExamDuties.length > 0}>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Sınav Görevim</span>
+              <ClipboardCheck className="w-4 h-4 text-[var(--semantic-info)]" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold">{myExamDuties.length}</p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">Gözetmenlik & yazılı</p>
           </GlassCard>
 
           <GlassCard onClick={() => navigate('/schedule')}>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Nöbet Görevim</span>
-              <Clock className="w-4 h-4 text-[var(--text-primary)]" />
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Bugün Nöbetim</span>
+              <Clock className="w-4 h-4 text-[var(--semantic-success)]" />
             </div>
             <p className="text-sm sm:text-base font-extrabold truncate">
               {myTodayDuty ? myTodayDuty.location : 'Bugün Nöbet Yok'}
             </p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {myTodayDuty ? `${myTodayDuty.day} • ${myTodayDuty.timeRange}` : 'Haftalık çizelgeyi gör'}
+              {myTodayDuty ? myTodayDuty.timeRange : 'Haftalık nöbet çizelgesi'}
             </p>
           </GlassCard>
 
           <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadAll.length > 0}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Okunmamış</span>
-              <Megaphone className="w-4 h-4 text-[var(--accent-ink)]" />
+              <Megaphone className="w-4 h-4 text-[var(--semantic-warning)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{unreadAll.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">Onay bekleyen duyuru</p>
           </GlassCard>
-
-          <GlassCard onClick={() => navigate('/requests')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Taleplerim</span>
-              <FileText className="w-4 h-4 text-[var(--text-primary)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{myRequests.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">Açık & geçmiş talepler</p>
-          </GlassCard>
         </div>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 density-gap">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 density-gap tabular-nums">
           <GlassCard onClick={() => navigate('/tasks')} highlighted={myOrders.length > 0}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">Bana Atanan</span>
-              <Wrench className="w-4 h-4 text-[var(--accent-ink)]" />
+              <Wrench className="w-4 h-4 text-[var(--semantic-warning)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{myOrders.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">Açık / süren iş emri</p>
@@ -247,11 +303,11 @@ export const DashboardPage: React.FC = () => {
 
           <GlassCard
             onClick={() => navigate('/safety')}
-            className="col-span-2 lg:col-span-1 border-[#CCFF00]/60"
+            className="col-span-2 lg:col-span-1 border-[var(--semantic-danger-border)]"
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold text-[var(--text-primary)]">Acil Güvenlik</span>
-              <ShieldAlert className="w-4 h-4 text-[var(--accent-ink)]" />
+              <ShieldAlert className="w-4 h-4 text-[var(--semantic-danger)]" />
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
               2 sn basılı tutarak idare ve güvenliğe anlık konum çağrısı gönderin.
@@ -262,7 +318,6 @@ export const DashboardPage: React.FC = () => {
 
       {/* MAIN TWO-COLUMN CONTENT */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-        {/* Left Column */}
         <div className="lg:col-span-7 space-y-4">
           {mgmt && (
             <GlassCard>
@@ -271,76 +326,129 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/schedule')}
-                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[#CCFF00] inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
                 >
                   Tüm Çizelge <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="space-y-2">
-                {(todayDuties.length > 0 ? todayDuties : state.duties.slice(0, 5)).map((duty) => {
-                  const u = state.users.find((x) => x.id === duty.userId);
-                  return (
-                    <div
-                      key={duty.id}
-                      className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-pill"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[var(--text-primary)] truncate">
-                          {u?.name || 'Atanmadı'}
-                        </p>
-                        <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                          {duty.location}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
+              {todayDuties.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)] py-4">
+                  {today} günü için tanımlı nöbetçi kaydı bulunmuyor.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {todayDuties.map((duty) => {
+                    const u = state.users.find((x) => x.id === duty.userId);
+                    return (
+                      <div
+                        key={duty.id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-pill"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                            {u?.name || 'Atanmadı'}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                            {duty.location}
+                          </p>
+                        </div>
                         <GlassBadge variant="outline">{duty.timeRange}</GlassBadge>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </GlassCard>
           )}
 
           {currentUser.role === 'teacher' && (
-            <GlassCard>
-              <div className="flex items-center justify-between mb-3.5">
-                <h3 className="text-sm font-bold">Ders Akışım</h3>
-                <button
-                  type="button"
-                  onClick={() => navigate('/schedule')}
-                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[#CCFF00] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  Haftalık Program <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="space-y-2">
-                {myFallbackLessons.map((lesson) => {
-                  const isSub = lesson.substituteTeacherId === currentUser.id;
-                  return (
-                    <div
-                      key={lesson.id}
-                      className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-pill"
+            <>
+              {myExamDuties.length > 0 && (
+                <GlassCard>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-bold">Yaklaşan Sınav & Gözetmenlik Görevlerim</h3>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/exams')}
+                      className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-xl bg-[#CCFF00] text-[#0A0A0A] text-xs font-extrabold flex items-center justify-center shrink-0">
-                          {lesson.period}.
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">
-                            {lesson.className} • {lesson.subject}
-                          </p>
-                          <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                            {lesson.day} • {lesson.timeRange} • Derslik {lesson.room}
-                          </p>
+                      Tümü & Müsaitlik <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {myExamDuties.slice(0, 3).map((s) => {
+                      const c = state.examPanel.courses.find((x) => x.id === s.courseId);
+                      const isInv = (s.invigilatorIds || []).includes(currentUser.id);
+                      const rms = s.roomIds
+                        .map((id) => state.examPanel.rooms.find((r) => r.id === id)?.name)
+                        .filter(Boolean)
+                        .join(' / ');
+                      return (
+                        <div
+                          key={s.id}
+                          className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-pill"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">{c?.name || 'Sınav'}</p>
+                            <p className="text-[11px] text-[var(--text-secondary)] truncate tabular-nums">
+                              {formatTrShortDate(s.date)} • {s.time} • {rms || 'Salon bekleniyor'}
+                            </p>
+                          </div>
+                          <GlassBadge variant={isInv ? 'lime' : 'info'}>
+                            {isInv ? 'Gözetmen' : 'Ders Sınavı'}
+                          </GlassBadge>
                         </div>
-                      </div>
-                      {isSub && <GlassBadge variant="lime">İKAME</GlassBadge>}
-                    </div>
-                  );
-                })}
-              </div>
-            </GlassCard>
+                      );
+                    })}
+                  </div>
+                </GlassCard>
+              )}
+
+              <GlassCard>
+                <div className="flex items-center justify-between mb-3.5">
+                  <h3 className="text-sm font-bold">Ders Akışım</h3>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/schedule')}
+                    className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    Haftalık Program <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {myFallbackLessons.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)] py-4">
+                    Henüz ders programınıza eklenmiş ders bulunmuyor.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {myFallbackLessons.map((lesson) => {
+                      const isSub = lesson.substituteTeacherId === currentUser.id;
+                      return (
+                        <div
+                          key={lesson.id}
+                          className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-pill"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-8 h-8 rounded-xl bg-[#CCFF00] text-[#0A0A0A] text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0">
+                              {lesson.period}.
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold truncate">
+                                {lesson.className} • {lesson.subject}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-secondary)] truncate tabular-nums">
+                                {lesson.day} • {lesson.timeRange} • Derslik {lesson.room}
+                              </p>
+                            </div>
+                          </div>
+                          {isSub && <GlassBadge variant="warning">İKAME</GlassBadge>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </GlassCard>
+            </>
           )}
 
           {currentUser.role === 'staff' && (
@@ -350,14 +458,14 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/tasks')}
-                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[#CCFF00] inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
                 >
                   Tümü <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
               {myOrders.length === 0 ? (
                 <div className="text-center py-6">
-                  <CheckCircle2 className="w-8 h-8 mx-auto text-[#CCFF00] mb-2" />
+                  <CheckCircle2 className="w-8 h-8 mx-auto text-[var(--semantic-success)] mb-2" />
                   <p className="text-xs font-semibold">Üzerinizde bekleyen açık iş emri yok.</p>
                 </div>
               ) : (
@@ -371,7 +479,7 @@ export const DashboardPage: React.FC = () => {
                             {wo.location} • {wo.category}
                           </p>
                         </div>
-                        <GlassBadge variant={wo.priority === 'Acil' ? 'lime' : 'outline'}>
+                        <GlassBadge variant={wo.priority === 'Acil' ? 'danger' : 'warning'}>
                           {wo.status}
                         </GlassBadge>
                       </div>
@@ -414,41 +522,45 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/announcements')}
-                className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[#CCFF00] inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
               >
                 Tümü <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="space-y-2.5">
-              {visibleAnnouncements.slice(0, 4).map((ann) => {
-                const isRead = ann.readBy.includes(currentUser.id);
-                return (
-                  <div
-                    key={ann.id}
-                    onClick={() => navigate('/announcements')}
-                    className={`p-3.5 rounded-2xl glass-pill cursor-pointer hover:border-[#CCFF00] transition-all ${
-                      ann.priority === 'urgent' ? 'border-[#CCFF00]/70' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-1.5">
-                        {ann.priority === 'urgent' && <GlassBadge variant="lime">ACİL</GlassBadge>}
-                        {!isRead && <GlassBadge variant="inverted">Yeni</GlassBadge>}
+            {visibleAnnouncements.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
+                Henüz yayınlanmış duyuru bulunmuyor.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {visibleAnnouncements.slice(0, 4).map((ann) => {
+                  const isRead = ann.readBy.includes(currentUser.id);
+                  return (
+                    <div
+                      key={ann.id}
+                      onClick={() => navigate('/announcements')}
+                      className="p-3.5 rounded-2xl glass-pill cursor-pointer hover:bg-[var(--surface-hover)] transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-1.5">
+                          {ann.priority === 'urgent' && <GlassBadge variant="danger">ACİL</GlassBadge>}
+                          {!isRead && <GlassBadge variant="lime">Yeni</GlassBadge>}
+                        </div>
+                        <span className="text-[10px] text-[var(--text-muted)]">
+                          {formatRelativeTime(ann.createdAt)}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-[var(--text-muted)]">
-                        {formatRelativeTime(ann.createdAt)}
-                      </span>
+                      <p className="text-xs font-bold text-[var(--text-primary)] line-clamp-2">
+                        {ann.title}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)] mt-1">
+                        {ann.authorName}
+                      </p>
                     </div>
-                    <p className="text-xs font-bold text-[var(--text-primary)] line-clamp-2">
-                      {ann.title}
-                    </p>
-                    <p className="text-[11px] text-[var(--text-secondary)] mt-1">
-                      {ann.authorName}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </GlassCard>
         </div>
       </div>

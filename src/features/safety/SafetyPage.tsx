@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, DoorOpen, LogOut, MapPin, Plus, QrCode, ShieldAlert } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
-import { GlassBadge, GlassButton, GlassCard, inputClass, labelClass } from '@/components/ui/GlassUI';
+import { GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { SafetyLocation } from '@/types';
 import { formatRelativeTime, formatTimeClock } from '@/utils/format';
@@ -47,6 +47,12 @@ export const SafetyPage: React.FC = () => {
   const startRef = useRef<number>(0);
   const triggeredRef = useRef<boolean>(false);
 
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
   if (!currentUser) return null;
 
   const canManage =
@@ -54,6 +60,7 @@ export const SafetyPage: React.FC = () => {
     (currentUser.role === 'staff' && currentUser.staffType === 'guvenlik');
   const activeAlerts = state.safetyAlerts.filter((a) => a.status !== 'Çözüldü');
   const historyAlerts = state.safetyAlerts.filter((a) => a.status === 'Çözüldü');
+  const activeVisitorsCount = state.visitors.filter((v) => !v.checkOutAt).length;
 
   const cancelHold = () => {
     setHolding(false);
@@ -87,12 +94,6 @@ export const SafetyPage: React.FC = () => {
     rafRef.current = requestAnimationFrame(tick);
   };
 
-  useEffect(() => {
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
   const handleAddVisitor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vName.trim() || !vTarget.trim()) return;
@@ -103,26 +104,14 @@ export const SafetyPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="inline-flex p-1 rounded-2xl glass-pill">
-        <button
-          type="button"
-          onClick={() => setTab('emergency')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-            tab === 'emergency' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
-          }`}
-        >
-          Acil Güvenlik Çağrısı
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('visitors')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-            tab === 'visitors' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
-          }`}
-        >
-          Ana Kapı Ziyaretçi Kaydı ({state.visitors.filter((v) => !v.checkOutAt).length})
-        </button>
-      </div>
+      <SegmentedRail
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'emergency', label: 'Acil Güvenlik Çağrısı', badge: activeAlerts.length || undefined },
+          { id: 'visitors', label: 'Ana Kapı Ziyaretçi Kaydı', badge: activeVisitorsCount || undefined },
+        ]}
+      />
 
       {tab === 'emergency' ? (
         <>
@@ -200,13 +189,17 @@ export const SafetyPage: React.FC = () => {
 
           {activeAlerts.length > 0 && (
             <div className="space-y-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider">Aktif Çağrılar</h3>
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--semantic-danger)]">
+                Aktif Çağrılar ({activeAlerts.length})
+              </h3>
               {activeAlerts.map((alert) => (
-                <GlassCard key={alert.id} highlighted className="border-2 border-[#CCFF00]">
+                <GlassCard key={alert.id} className="border-2 border-[var(--semantic-danger)]">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <GlassBadge variant="lime">{alert.status}</GlassBadge>
+                        <GlassBadge variant={alert.status === 'Aktif' ? 'danger' : 'warning'}>
+                          {alert.status}
+                        </GlassBadge>
                         <GlassBadge variant="inverted">{alert.location}</GlassBadge>
                         <span className="text-xs text-[var(--text-secondary)]">
                           {formatTimeClock(alert.createdAt)}
@@ -243,9 +236,9 @@ export const SafetyPage: React.FC = () => {
                   <div key={item.id} className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
                         <span className="text-xs font-bold">{item.location}</span>
-                        <GlassBadge variant="default">Çözüldü</GlassBadge>
+                        <GlassBadge variant="success">Çözüldü</GlassBadge>
                       </div>
                       <p className="text-xs text-[var(--text-secondary)]">
                         Bildiren: {item.triggeredByName} • Müdahale: {item.responderName || 'İdare'}

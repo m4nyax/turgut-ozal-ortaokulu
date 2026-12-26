@@ -5,7 +5,12 @@ import {
   BellPeriod,
   DayOfWeek,
   ExamPanelState,
+  ExamSlot,
+  ExamTerm,
+  ExamTrackingFlags,
+  ExamTrackingStatus,
   PermissionKey,
+  PublicExamScheduleDTO,
   QrToken,
   QrTokenKind,
   RequestStatus,
@@ -99,7 +104,17 @@ export const apiClient = {
       body: JSON.stringify({ role, staffType }),
     }),
 
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
   getState: () => request<{ user: User; state: AppState }>('/api/state'),
+
+  // Unauthenticated Public Student/Parent Exam Schedule
+  getPublicExamSchedule: (publicCode: string) =>
+    request<PublicExamScheduleDTO>(`/api/public/exam-schedule/${encodeURIComponent(publicCode)}`),
 
   // Push notifications
   getVapidPublicKey: () => request<{ publicKey: string }>('/api/push/public-key'),
@@ -123,12 +138,12 @@ export const apiClient = {
     room?: string;
     extraPermissions?: PermissionKey[];
     customResponsibilities?: string[];
+    canInvigilate?: boolean;
+    exemptReason?: string;
+    maxDailyExams?: number;
   }) => request<{ user: User }>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
 
-  updateUser: (
-    id: string,
-    patch: Partial<User> & { password?: string }
-  ) =>
+  updateUser: (id: string, patch: Partial<User> & { password?: string }) =>
     request<{ user: User }>(`/api/users/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -149,11 +164,13 @@ export const apiClient = {
   // Announcements
   createAnnouncement: (
     payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds' | 'authorId' | 'authorName' | 'authorTitle'>
-  ) =>
-    request('/api/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+  ) => request('/api/announcements', { method: 'POST', body: JSON.stringify(payload) }),
 
   markAnnouncementRead: (id: string) =>
     request(`/api/announcements/${id}/read`, { method: 'POST' }),
+
+  deleteAnnouncement: (id: string) =>
+    request<{ ok: boolean }>(`/api/announcements/${id}`, { method: 'DELETE' }),
 
   // Schedule, Bilsa import, Substitutions, Duties, Duty Logs, DYK
   createLesson: (payload: {
@@ -231,6 +248,9 @@ export const apiClient = {
     patch: { status?: TaskStatus; assignedToId?: string; assignedToName?: string; closingNote?: string; qrVerified?: boolean }
   ) => request(`/api/work-orders/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 
+  deleteWorkOrder: (id: string) =>
+    request<{ ok: boolean }>(`/api/work-orders/${id}`, { method: 'DELETE' }),
+
   // Requests
   createRequest: (
     payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline' | 'requesterId' | 'requesterName' | 'requesterTitle'>
@@ -248,6 +268,12 @@ export const apiClient = {
     location: string;
     agenda: string[];
   }) => request('/api/meetings', { method: 'POST', body: JSON.stringify(payload) }),
+
+  updateMeetingStatus: (id: string, status: 'Yaklaşan' | 'Tamamlandı') =>
+    request(`/api/meetings/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+  deleteMeeting: (id: string) =>
+    request<{ ok: boolean }>(`/api/meetings/${id}`, { method: 'DELETE' }),
 
   addMeetingDecision: (id: string, decision: string) =>
     request(`/api/meetings/${id}/decision`, {
@@ -300,10 +326,38 @@ export const apiClient = {
       body: JSON.stringify({ code }),
     }),
 
-  // Exam Panel (Sınav Panosu — real-time synced)
+  // Exam Panel (Sınav Panosu — granular & real-time synced)
   saveExamPanel: (examPanel: ExamPanelState, notifyMessage?: string) =>
     request<{ examPanel: ExamPanelState }>('/api/exam-panel', {
       method: 'PUT',
       body: JSON.stringify({ examPanel, notifyMessage }),
     }),
+
+  updateExamAvailability: (unavailableKeys: string[], teacherId?: string) =>
+    request<{ availability: Record<string, string[]> }>('/api/exams/availability', {
+      method: 'PUT',
+      body: JSON.stringify({ teacherId, unavailableKeys }),
+    }),
+
+  updateExamTracking: (
+    slotId: string,
+    payload: { flagsPatch?: Partial<ExamTrackingFlags>; trackingStatus?: ExamTrackingStatus }
+  ) =>
+    request<{ slot: ExamSlot }>(`/api/exams/slots/${slotId}/tracking`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  publishExamTerm: (termId: string) =>
+    request<{ term: ExamTerm; examPanel: ExamPanelState }>(`/api/exams/terms/${termId}/publish`, {
+      method: 'POST',
+    }),
+
+  syncExamsFromSchedule: () =>
+    request<{
+      addedClasses: number;
+      addedRooms: number;
+      addedCourses: number;
+      examPanel: ExamPanelState;
+    }>('/api/exams/sync-from-schedule', { method: 'POST' }),
 };

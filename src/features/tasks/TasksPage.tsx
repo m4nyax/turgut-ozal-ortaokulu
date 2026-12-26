@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Camera, CheckCircle2, Plus, QrCode, Wrench } from 'lucide-react';
+import { Camera, CheckCircle2, Plus, QrCode, Trash2, Wrench } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
@@ -7,12 +7,14 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  SegmentedRail,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { TaskCategory, TaskPriority, TaskStatus, WorkOrder } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
+import { compressImageFile } from '@/utils/imageCompressor';
 import { hasPermission } from '@/utils/rbac';
 
 const CATEGORIES: TaskCategory[] = [
@@ -26,7 +28,15 @@ const CATEGORIES: TaskCategory[] = [
 const STATUS_FILTERS: ('Tümü' | TaskStatus)[] = ['Tümü', 'Açık', 'Atandı', 'Sürüyor', 'Çözüldü'];
 
 export const TasksPage: React.FC = () => {
-  const { state, currentUser, createWorkOrder, updateWorkOrder } = useApp();
+  const {
+    state,
+    currentUser,
+    createWorkOrder,
+    updateWorkOrder,
+    deleteWorkOrder,
+    confirmAction,
+    notify,
+  } = useApp();
   const [statusFilter, setStatusFilter] = useState<'Tümü' | TaskStatus>('Tümü');
   const [createOpen, setCreateOpen] = useState(false);
   const [closeModalOrder, setCloseModalOrder] = useState<WorkOrder | null>(null);
@@ -43,12 +53,10 @@ export const TasksPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('Normal');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
+  const [compressing, setCompressing] = useState(false);
 
-  if (!currentUser) return null;
-
-  const canAssign = hasPermission(currentUser, 'tasks_assign', state.rolePermissions);
   const supportStaff = useMemo(
-    () => state.users.filter((u) => u.role === 'staff'),
+    () => state.users.filter((u) => u.active && u.role === 'staff'),
     [state.users]
   );
 
@@ -59,14 +67,22 @@ export const TasksPage: React.FC = () => {
     });
   }, [state.workOrders, statusFilter]);
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  if (!currentUser) return null;
+
+  const canAssign = hasPermission(currentUser, 'tasks_assign', state.rolePermissions);
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setPhotoDataUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setCompressing(true);
+    try {
+      const compressed = await compressImageFile(file, 1200, 0.76);
+      setPhotoDataUrl(compressed);
+    } catch {
+      notify('Fotoğraf işlenemedi', 'Lütfen başka bir görsel deneyin.', 'normal', 'warning');
+    } finally {
+      setCompressing(false);
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -101,25 +117,14 @@ export const TasksPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {STATUS_FILTERS.map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
-                statusFilter === st
-                  ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                  : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SegmentedRail
+          value={statusFilter}
+          onChange={setStatusFilter}
+          items={STATUS_FILTERS.map((st) => ({ id: st, label: st }))}
+        />
 
-        <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+        <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
           <Plus className="w-4 h-4" />
           Yeni İş Emri Aç
         </GlassButton>
@@ -136,27 +141,52 @@ export const TasksPage: React.FC = () => {
           {filtered.map((wo) => {
             const canUpdateStatus =
               canAssign || wo.assignedToId === currentUser.id || currentUser.role === 'staff';
+            const canDelete = canAssign || wo.createdById === currentUser.id;
+            const prioVariant =
+              wo.priority === 'Acil' ? 'danger' : wo.priority === 'Yüksek' ? 'warning' : 'outline';
+
             return (
               <GlassCard
                 key={wo.id}
-                highlighted={wo.priority === 'Acil' && wo.status !== 'Çözüldü'}
-                className="flex flex-col justify-between gap-3"
+                className={`flex flex-col justify-between gap-3 ${
+                  wo.priority === 'Acil' && wo.status !== 'Çözüldü'
+                    ? 'border-l-4 border-l-[var(--semantic-danger)]'
+                    : ''
+                }`}
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <GlassBadge variant={wo.priority === 'Acil' ? 'lime' : 'outline'}>
-                        {wo.priority}
-                      </GlassBadge>
-                      <GlassBadge variant={wo.status === 'Çözüldü' ? 'default' : 'inverted'}>
+                      <GlassBadge variant={prioVariant}>{wo.priority}</GlassBadge>
+                      <GlassBadge variant={wo.status === 'Çözüldü' ? 'success' : 'info'}>
                         {wo.status}
                       </GlassBadge>
                       <GlassBadge variant="default">{wo.category}</GlassBadge>
                       {wo.qrVerified && <GlassBadge variant="lime">QR Onaylı</GlassBadge>}
                     </div>
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      {formatRelativeTime(wo.updatedAt)}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {formatRelativeTime(wo.updatedAt)}
+                      </span>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          aria-label="İş Emrini Sil"
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'İş Emrini Sil',
+                              message: `"${wo.title}" iş emrini silmek istiyor musunuz?`,
+                              confirmLabel: 'Sil',
+                              danger: true,
+                            });
+                            if (ok) deleteWorkOrder(wo.id);
+                          }}
+                          className="p-1 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">{wo.title}</h3>
@@ -171,13 +201,14 @@ export const TasksPage: React.FC = () => {
                     <img
                       src={wo.photoDataUrl}
                       alt="İş emri fotoğrafı"
-                      className="mt-3 w-full max-h-40 object-cover rounded-xl border border-[var(--border-glass)]"
+                      loading="lazy"
+                      className="mt-3 w-full max-h-44 object-cover rounded-xl border border-[var(--border-glass)]"
                     />
                   )}
 
                   {wo.closingNote && (
-                    <div className="mt-3 p-2.5 rounded-xl glass-pill text-xs flex items-start gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#CCFF00] shrink-0 mt-0.5" />
+                    <div className="mt-3 p-2.5 rounded-xl bg-[var(--semantic-success-bg)] border border-[var(--semantic-success-border)] text-xs flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[var(--semantic-success)] shrink-0 mt-0.5" />
                       <span>
                         <strong className="text-[var(--text-primary)]">Kapanış Notu:</strong>{' '}
                         {wo.closingNote}
@@ -197,33 +228,29 @@ export const TasksPage: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Management Staff Assignment */}
                   {canAssign && wo.status !== 'Çözüldü' && (
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={wo.assignedToId || ''}
-                        onChange={(e) => {
-                          const staff = supportStaff.find((s) => s.id === e.target.value);
-                          if (!staff) return;
-                          updateWorkOrder(wo.id, {
-                            assignedToId: staff.id,
-                            assignedToName: staff.name,
-                            status: wo.status === 'Açık' ? 'Atandı' : wo.status,
-                          });
-                        }}
-                        className={`${inputClass} py-1.5 text-xs`}
-                      >
-                        <option value="">Personel Ata...</option>
-                        {supportStaff.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({s.title})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <select
+                      value={wo.assignedToId || ''}
+                      onChange={(e) => {
+                        const staff = supportStaff.find((s) => s.id === e.target.value);
+                        if (!staff) return;
+                        updateWorkOrder(wo.id, {
+                          assignedToId: staff.id,
+                          assignedToName: staff.name,
+                          status: wo.status === 'Açık' ? 'Atandı' : wo.status,
+                        });
+                      }}
+                      className={inputClass}
+                    >
+                      <option value="">Destek Personeli Ata...</option>
+                      {supportStaff.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.title})
+                        </option>
+                      ))}
+                    </select>
                   )}
 
-                  {/* Status Step Actions */}
                   {canUpdateStatus && wo.status !== 'Çözüldü' && (
                     <div className="flex flex-wrap gap-2">
                       {wo.status !== 'Sürüyor' && (
@@ -336,10 +363,16 @@ export const TasksPage: React.FC = () => {
           </div>
 
           <div>
-            <label className={labelClass}>Fotoğraf Önizleme (Opsiyonel)</label>
-            <label className="flex items-center justify-center gap-2 p-3 rounded-xl border border-dashed border-[var(--border-strong)] hover:border-[#CCFF00] cursor-pointer text-xs text-[var(--text-secondary)]">
+            <label className={labelClass}>Fotoğraf Ekle (Otomatik Sıkıştırılır)</label>
+            <label className="flex items-center justify-center gap-2 p-3 rounded-xl border border-dashed border-[var(--border-strong)] hover:bg-[var(--surface-hover)] cursor-pointer text-xs text-[var(--text-secondary)]">
               <Camera className="w-4 h-4" />
-              <span>{photoDataUrl ? 'Fotoğrafı Değiştir' : 'Cihazdan Fotoğraf Seç'}</span>
+              <span>
+                {compressing
+                  ? 'Fotoğraf optimize ediliyor...'
+                  : photoDataUrl
+                  ? 'Fotoğrafı Değiştir'
+                  : 'Kameradan Çek veya Galeriden Seç'}
+              </span>
               <input
                 type="file"
                 accept="image/*"
@@ -360,7 +393,7 @@ export const TasksPage: React.FC = () => {
             <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary">
+            <GlassButton type="submit" variant="primary" disabled={compressing}>
               İş Emrini Oluştur
             </GlassButton>
           </div>
@@ -395,6 +428,7 @@ export const TasksPage: React.FC = () => {
           </div>
         </form>
       </GlassModal>
+
       <QrActionModal
         open={qrOrder.open}
         onClose={() => setQrOrder({ open: false, label: '' })}

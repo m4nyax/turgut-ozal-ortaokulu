@@ -12,16 +12,27 @@ export const MessagesPage: React.FC = () => {
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  if (!currentUser) return null;
-
   const visibleChannels = useMemo(() => {
+    if (!currentUser) return [];
     return state.channels.filter(
       (c) => c.type === 'group' || c.participantIds.includes(currentUser.id)
     );
-  }, [state.channels, currentUser.id]);
+  }, [state.channels, currentUser]);
 
   const activeId = searchParams.get('channel') || visibleChannels[0]?.id || '';
   const activeChannel = visibleChannels.find((c) => c.id === activeId) || visibleChannels[0];
+
+  useEffect(() => {
+    if (searchParams.get('channel')) {
+      setMobileShowChat(true);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeChannel?.messages.length, activeChannel?.id]);
+
+  if (!currentUser) return null;
 
   const getChannelDisplay = (ch: (typeof visibleChannels)[number]) => {
     if (ch.type !== 'direct') {
@@ -37,16 +48,6 @@ export const MessagesPage: React.FC = () => {
     }
     return { title: ch.name, subtitle: ch.description };
   };
-
-  useEffect(() => {
-    if (searchParams.get('channel')) {
-      setMobileShowChat(true);
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeChannel?.messages.length, activeChannel?.id]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,14 +67,14 @@ export const MessagesPage: React.FC = () => {
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[68vh]">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-9rem)] min-h-[420px]">
       {/* Channel List */}
       <GlassCard
-        className={`lg:col-span-4 flex flex-col p-3 sm:p-4 ${
+        className={`lg:col-span-4 flex flex-col p-3 sm:p-4 h-full overflow-hidden ${
           mobileShowChat ? 'hidden lg:flex' : 'flex'
         }`}
       >
-        <div className="flex items-center justify-between mb-3 px-1">
+        <div className="flex items-center justify-between mb-3 px-1 shrink-0">
           <h3 className="text-sm font-bold">Kanallar & Mesajlar</h3>
           <GlassBadge variant="outline">{visibleChannels.length}</GlassBadge>
         </div>
@@ -93,8 +94,8 @@ export const MessagesPage: React.FC = () => {
                 }}
                 className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer ${
                   selected
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                    : 'glass-pill hover:border-[#CCFF00]'
+                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15'
+                    : 'glass-pill hover:bg-[var(--surface-hover)]'
                 }`}
               >
                 <div className="flex items-center gap-2">
@@ -118,19 +119,18 @@ export const MessagesPage: React.FC = () => {
         </div>
       </GlassCard>
 
-      {/* Active Chat Panel */}
+      {/* Active Chat Panel (dvh virtual-keyboard resilient!) */}
       <GlassCard
-        className={`lg:col-span-8 flex flex-col p-0 overflow-hidden min-h-[62vh] max-h-[74vh] ${
+        className={`lg:col-span-8 flex flex-col p-0 overflow-hidden h-full ${
           mobileShowChat ? 'flex' : 'hidden lg:flex'
         }`}
       >
-        {/* Chat Header */}
-        <div className="px-4 py-3.5 border-b border-[var(--border-glass)] flex items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-[var(--border-glass)] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileShowChat(false)}
-              className="lg:hidden p-1.5 rounded-xl glass-pill cursor-pointer"
+              className="lg:hidden w-8 h-8 rounded-xl glass-pill flex items-center justify-center cursor-pointer shrink-0"
               aria-label="Kanallara Dön"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -149,8 +149,7 @@ export const MessagesPage: React.FC = () => {
           </GlassBadge>
         </div>
 
-        {/* Messages Feed */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 overscroll-contain">
           {activeChannel.messages.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
               Henüz mesaj yok. İlk resmi mesajı gönderebilirsiniz.
@@ -178,9 +177,9 @@ export const MessagesPage: React.FC = () => {
                         </span>
                       </p>
                     )}
-                    <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>
+                    <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.text}</p>
                     <p
-                      className={`text-[10px] mt-1 text-right ${
+                      className={`text-[10px] mt-1 text-right tabular-nums ${
                         mine ? 'text-[#0A0A0A]/70' : 'text-[var(--text-muted)]'
                       }`}
                     >
@@ -194,10 +193,9 @@ export const MessagesPage: React.FC = () => {
           <div ref={bottomRef} />
         </div>
 
-        {/* Composer */}
         <form
           onSubmit={handleSend}
-          className="p-3 border-t border-[var(--border-glass)] flex items-center gap-2"
+          className="p-2.5 sm:p-3 border-t border-[var(--border-glass)] flex items-center gap-2 shrink-0 bg-[var(--surface-card)]"
         >
           <input
             type="text"
@@ -206,7 +204,7 @@ export const MessagesPage: React.FC = () => {
             placeholder="Resmi mesajınızı yazın..."
             className={inputClass}
           />
-          <GlassButton type="submit" variant="primary" disabled={!text.trim()}>
+          <GlassButton type="submit" variant="primary" disabled={!text.trim()} className="shrink-0">
             <Send className="w-4 h-4" />
             <span className="hidden sm:inline">Gönder</span>
           </GlassButton>

@@ -7,6 +7,7 @@ import {
   Paperclip,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import {
   EmptyState,
@@ -14,6 +15,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  SegmentedRail,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
@@ -42,7 +44,14 @@ const AUDIENCE_LABELS: Record<AnnouncementAudience, string> = {
 };
 
 export const AnnouncementsPage: React.FC = () => {
-  const { state, currentUser, createAnnouncement, markAnnouncementRead } = useApp();
+  const {
+    state,
+    currentUser,
+    createAnnouncement,
+    markAnnouncementRead,
+    deleteAnnouncement,
+    confirmAction,
+  } = useApp();
   const [filter, setFilter] = useState<FilterTab>('all');
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -56,27 +65,38 @@ export const AnnouncementsPage: React.FC = () => {
   const [departmentName, setDepartmentName] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
 
-  if (!currentUser) return null;
-
-  const canCreate = hasPermission(currentUser, 'announcements_create', state.rolePermissions);
-  const mgmt = canCreate;
-
   const filtered = useMemo(() => {
+    if (!currentUser) return [];
     return state.announcements.filter((a) => {
-      if (!isAnnouncementVisibleToUser(a.audience, currentUser, a.targetUserIds)) return false;
+      if (!isAnnouncementVisibleToUser(a.audience, currentUser, a.targetUserIds, a.departmentName)) {
+        return false;
+      }
       if (filter === 'urgent' && a.priority !== 'urgent') return false;
       if (filter !== 'all' && filter !== 'urgent' && a.audience !== filter) return false;
       if (query.trim()) {
-        const q = query.toLowerCase();
+        const q = query.toLocaleLowerCase('tr-TR');
         return (
-          a.title.toLowerCase().includes(q) ||
-          a.content.toLowerCase().includes(q) ||
-          a.authorName.toLowerCase().includes(q)
+          a.title.toLocaleLowerCase('tr-TR').includes(q) ||
+          a.content.toLocaleLowerCase('tr-TR').includes(q) ||
+          a.authorName.toLocaleLowerCase('tr-TR').includes(q)
         );
       }
       return true;
     });
   }, [state.announcements, currentUser, filter, query]);
+
+  const receiptUsers = useMemo(() => {
+    if (!receiptTarget) return { read: [], unread: [] };
+    const targets = state.users.filter((u) => receiptTarget.targetUserIds.includes(u.id));
+    return {
+      read: targets.filter((u) => receiptTarget.readBy.includes(u.id)),
+      unread: targets.filter((u) => !receiptTarget.readBy.includes(u.id)),
+    };
+  }, [receiptTarget, state.users]);
+
+  if (!currentUser) return null;
+
+  const canCreate = hasPermission(currentUser, 'announcements_create', state.rolePermissions);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,18 +118,8 @@ export const AnnouncementsPage: React.FC = () => {
     setCreateOpen(false);
   };
 
-  const receiptUsers = useMemo(() => {
-    if (!receiptTarget) return { read: [], unread: [] };
-    const targets = state.users.filter((u) => receiptTarget.targetUserIds.includes(u.id));
-    return {
-      read: targets.filter((u) => receiptTarget.readBy.includes(u.id)),
-      unread: targets.filter((u) => !receiptTarget.readBy.includes(u.id)),
-    };
-  }, [receiptTarget, state.users]);
-
   return (
     <div className="space-y-4">
-      {/* Top Bar: Search + Create */}
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -122,35 +132,15 @@ export const AnnouncementsPage: React.FC = () => {
           />
         </div>
         {canCreate && (
-          <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
             <Plus className="w-4 h-4" />
             Yeni Duyuru Yayınla
           </GlassButton>
         )}
       </div>
 
-      {/* Filter Pills */}
-      <div className="flex flex-wrap gap-2">
-        {FILTER_TABS.map((tab) => {
-          const active = filter === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
-                active
-                  ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                  : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedRail value={filter} onChange={setFilter} items={FILTER_TABS} />
 
-      {/* Announcements List */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Megaphone className="w-5 h-5" />}
@@ -166,26 +156,51 @@ export const AnnouncementsPage: React.FC = () => {
             const pct = Math.round((readCount / totalTarget) * 100);
 
             return (
-              <GlassCard key={ann.id} highlighted={ann.priority === 'urgent'}>
+              <GlassCard
+                key={ann.id}
+                className={
+                  ann.priority === 'urgent' ? 'border-l-4 border-l-[var(--semantic-danger)]' : ''
+                }
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {ann.priority === 'urgent' && (
-                      <GlassBadge variant="lime">ACİL DUYURU</GlassBadge>
+                      <GlassBadge variant="danger">ACİL DUYURU</GlassBadge>
                     )}
                     <GlassBadge variant="outline">
                       {ann.departmentName || AUDIENCE_LABELS[ann.audience]}
                     </GlassBadge>
                     {isRead ? (
-                      <GlassBadge variant="default">
+                      <GlassBadge variant="success">
                         <CheckCheck className="w-3 h-3" /> Okundu
                       </GlassBadge>
                     ) : (
-                      <GlassBadge variant="inverted">Onay Bekliyor</GlassBadge>
+                      <GlassBadge variant="warning">Onay Bekliyor</GlassBadge>
                     )}
                   </div>
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    {formatRelativeTime(ann.createdAt)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {formatRelativeTime(ann.createdAt)}
+                    </span>
+                    {canCreate && (
+                      <button
+                        type="button"
+                        aria-label="Duyuruyu Sil"
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'Duyuruyu Sil',
+                            message: `"${ann.title}" duyurusunu silmek istediğinize emin misiniz?`,
+                            confirmLabel: 'Sil',
+                            danger: true,
+                          });
+                          if (ok) deleteAnnouncement(ann.id);
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <h3 className="text-base font-bold text-[var(--text-primary)]">{ann.title}</h3>
@@ -195,7 +210,7 @@ export const AnnouncementsPage: React.FC = () => {
 
                 {ann.attachmentName && (
                   <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
-                    <Paperclip className="w-3.5 h-3.5 text-[#CCFF00]" />
+                    <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
                     <span>{ann.attachmentName}</span>
                   </div>
                 )}
@@ -218,13 +233,13 @@ export const AnnouncementsPage: React.FC = () => {
                       </GlassButton>
                     )}
 
-                    {mgmt && (
+                    {canCreate && (
                       <button
                         type="button"
                         onClick={() => setReceiptTarget(ann)}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:border-[#CCFF00] text-xs font-semibold cursor-pointer"
+                        className="min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold cursor-pointer tabular-nums"
                       >
-                        <Eye className="w-3.5 h-3.5 text-[#CCFF00]" />
+                        <Eye className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                         <span>
                           %{pct} Okundu ({readCount}/{totalTarget})
                         </span>
@@ -233,12 +248,11 @@ export const AnnouncementsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Read Progress Bar for Management */}
-                {mgmt && (
+                {canCreate && (
                   <button
                     type="button"
                     onClick={() => setReceiptTarget(ann)}
-                    className="mt-3 w-full text-left group cursor-pointer"
+                    className="mt-3 w-full text-left cursor-pointer"
                     title="Okuyanlar / Okumayanlar detayını aç"
                   >
                     <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
@@ -298,19 +312,19 @@ export const AnnouncementsPage: React.FC = () => {
                 <option value="admin">Sadece İdare</option>
                 <option value="teachers">Öğretmenler</option>
                 <option value="staff">Destek Personeli</option>
-                <option value="department">Zümre</option>
+                <option value="department">Zümre (Branşa Özel)</option>
               </select>
             </div>
           </div>
 
           {audience === 'department' && (
             <div>
-              <label className={labelClass}>Zümre Adı</label>
+              <label className={labelClass}>Zümre / Branş Adı</label>
               <input
                 type="text"
                 value={departmentName}
                 onChange={(e) => setDepartmentName(e.target.value)}
-                placeholder="Örn: Sayısal Zümre / Türkçe Zümresi"
+                placeholder="Örn: Matematik / Türkçe"
                 className={inputClass}
               />
             </div>
@@ -361,7 +375,7 @@ export const AnnouncementsPage: React.FC = () => {
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-2 flex items-center justify-between">
               <span>Okuyanlar</span>
-              <GlassBadge variant="lime">{receiptUsers.read.length}</GlassBadge>
+              <GlassBadge variant="success">{receiptUsers.read.length}</GlassBadge>
             </p>
             <div className="space-y-1.5 max-h-44 overflow-y-auto">
               {receiptUsers.read.map((u) => (
@@ -379,7 +393,7 @@ export const AnnouncementsPage: React.FC = () => {
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-2 flex items-center justify-between">
               <span>Henüz Okumayanlar</span>
-              <GlassBadge variant="outline">{receiptUsers.unread.length}</GlassBadge>
+              <GlassBadge variant="warning">{receiptUsers.unread.length}</GlassBadge>
             </p>
             {receiptUsers.unread.length === 0 ? (
               <p className="text-xs text-[var(--text-secondary)] p-3 rounded-xl glass-pill">

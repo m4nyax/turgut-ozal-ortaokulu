@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, MessageSquare, Search, Users } from 'lucide-react';
-import { EmptyState, GlassBadge, GlassButton, GlassCard, inputClass } from '@/components/ui/GlassUI';
+import { EmptyState, GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { UserRole } from '@/types';
 import { getRoleLabel } from '@/utils/rbac';
@@ -11,8 +11,6 @@ export const DirectoryPage: React.FC = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
-
-  if (!currentUser) return null;
 
   const filtered = useMemo(() => {
     return state.users
@@ -34,6 +32,8 @@ export const DirectoryPage: React.FC = () => {
       });
   }, [state.users, query, roleFilter]);
 
+  if (!currentUser) return null;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
@@ -48,29 +48,16 @@ export const DirectoryPage: React.FC = () => {
           />
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              { id: 'all', label: 'Tümü' },
-              { id: 'admin', label: 'İdare' },
-              { id: 'teacher', label: 'Öğretmenler' },
-              { id: 'staff', label: 'Destek Personeli' },
-            ] as { id: 'all' | UserRole; label: string }[]
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setRoleFilter(f.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-all ${
-                roleFilter === f.id
-                  ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                  : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedRail<'all' | UserRole>
+          value={roleFilter}
+          onChange={setRoleFilter}
+          items={[
+            { id: 'all', label: 'Tümü', badge: state.users.filter((u) => u.role !== 'parent' && u.active).length },
+            { id: 'admin', label: 'İdare' },
+            { id: 'teacher', label: 'Öğretmenler' },
+            { id: 'staff', label: 'Destek Personeli' },
+          ]}
+        />
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)]">

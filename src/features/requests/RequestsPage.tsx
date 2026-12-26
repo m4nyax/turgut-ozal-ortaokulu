@@ -6,6 +6,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  SegmentedRail,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
@@ -28,25 +29,27 @@ export const RequestsPage: React.FC = () => {
   const [reviewTarget, setReviewTarget] = useState<SchoolRequest | null>(null);
   const [reviewNote, setReviewNote] = useState('');
 
-  // Form states
   const [type, setType] = useState<RequestType>('İzin / Rapor Ön Bildirimi');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dateRange, setDateRange] = useState('');
   const [quantity, setQuantity] = useState('');
 
-  if (!currentUser) return null;
-
-  const canReview = hasPermission(currentUser, 'requests_review', state.rolePermissions);
+  const canReview = currentUser
+    ? hasPermission(currentUser, 'requests_review', state.rolePermissions)
+    : false;
 
   const visibleRequests = useMemo(() => {
+    if (!currentUser) return [];
     return state.requests.filter((r) => {
       if (!canReview && r.requesterId !== currentUser.id) return false;
       if (filter === 'mine') return r.requesterId === currentUser.id;
       if (filter === 'pending') return r.status === 'Bekliyor' || r.status === 'İnceleniyor';
       return true;
     });
-  }, [state.requests, canReview, currentUser.id, filter]);
+  }, [state.requests, canReview, currentUser, filter]);
+
+  if (!currentUser) return null;
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,33 +75,31 @@ export const RequestsPage: React.FC = () => {
     setReviewNote('');
   };
 
+  const statusBadgeVariant = (st: RequestStatus) => {
+    if (st === 'Onaylandı' || st === 'Tamamlandı') return 'success';
+    if (st === 'Reddedildi') return 'danger';
+    if (st === 'Bekliyor' || st === 'Revize') return 'warning';
+    return 'info';
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              { id: 'all', label: canReview ? 'Tüm Talepler' : 'Taleplerim' },
-              ...(canReview ? [{ id: 'pending', label: 'Bekleyenler' }] : []),
-              ...(canReview ? [{ id: 'mine', label: 'Kendi Taleplerim' }] : []),
-            ] as { id: 'all' | 'mine' | 'pending'; label: string }[]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
-                filter === tab.id
-                  ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                  : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SegmentedRail
+          value={filter}
+          onChange={setFilter}
+          items={[
+            { id: 'all', label: canReview ? 'Tüm Talepler' : 'Taleplerim' },
+            ...(canReview
+              ? ([
+                  { id: 'pending', label: 'Bekleyenler' },
+                  { id: 'mine', label: 'Kendi Taleplerim' },
+                ] as const)
+              : []),
+          ]}
+        />
 
-        <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+        <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
           <Plus className="w-4 h-4" />
           Yeni Talep Oluştur
         </GlassButton>
@@ -116,17 +117,7 @@ export const RequestsPage: React.FC = () => {
             <GlassCard key={req.id} highlighted={req.status === 'Bekliyor' && canReview}>
               <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <GlassBadge
-                    variant={
-                      req.status === 'Onaylandı' || req.status === 'Tamamlandı'
-                        ? 'lime'
-                        : req.status === 'Bekliyor'
-                        ? 'inverted'
-                        : 'outline'
-                    }
-                  >
-                    {req.status}
-                  </GlassBadge>
+                  <GlassBadge variant={statusBadgeVariant(req.status)}>{req.status}</GlassBadge>
                   <GlassBadge variant="default">{req.type}</GlassBadge>
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">
@@ -149,7 +140,6 @@ export const RequestsPage: React.FC = () => {
                 {req.quantity && <span>• Miktar: {req.quantity}</span>}
               </div>
 
-              {/* Status Timeline */}
               <div className="mt-4 pt-3.5 border-t border-[var(--border-glass)]">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
                   Durum Zaman Çizelgesi
@@ -158,7 +148,7 @@ export const RequestsPage: React.FC = () => {
                   {req.timeline.map((step, idx) => (
                     <div key={idx} className="flex items-start gap-2.5 text-xs">
                       {idx === req.timeline.length - 1 ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#CCFF00] shrink-0 mt-0.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0 mt-0.5" />
                       ) : (
                         <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
                       )}
@@ -276,7 +266,7 @@ export const RequestsPage: React.FC = () => {
         </form>
       </GlassModal>
 
-      {/* Review Request Modal (Management) */}
+      {/* Review Request Modal */}
       <GlassModal
         open={Boolean(reviewTarget)}
         onClose={() => setReviewTarget(null)}
@@ -301,7 +291,7 @@ export const RequestsPage: React.FC = () => {
             <GlassButton variant="outline" onClick={() => handleDecision('Revize')}>
               Revize İste
             </GlassButton>
-            <GlassButton variant="outline" onClick={() => handleDecision('Reddedildi')}>
+            <GlassButton variant="danger" onClick={() => handleDecision('Reddedildi')}>
               Reddet
             </GlassButton>
             <GlassButton variant="primary" onClick={() => handleDecision('Onaylandı')}>

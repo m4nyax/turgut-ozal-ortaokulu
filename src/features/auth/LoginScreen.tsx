@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Lock, Mail, Moon, Shield, Smartphone, Sun } from 'lucide-react';
+import { ArrowRight, Lock, Mail, Shield, Smartphone } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { GlassBadge, GlassButton, inputClass, labelClass } from '@/components/ui/GlassUI';
+import { SolarEclipseToggle } from '@/components/ui/SolarEclipseToggle';
 import { useApp } from '@/context/AppContext';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithCredentials, resolvedTheme, cycleTheme, setPwaModalOpen } = useApp();
+  const { loginWithCredentials, setPwaModalOpen } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -28,30 +29,19 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
+    <div className="min-h-[100dvh] app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
       {/* Top bar */}
       <div className="w-full max-w-4xl mx-auto flex items-center justify-between">
         <GlassBadge variant="outline">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#CCFF00]" />
+          <span className="w-1.5 h-1.5 rounded-full bg-[#CCFF00] border border-black/15" />
           Kurum İçi Yönetim Sistemi
         </GlassBadge>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <GlassButton size="sm" variant="secondary" onClick={() => setPwaModalOpen(true)}>
             <Smartphone className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Telefona Ekle</span>
           </GlassButton>
-          <GlassButton
-            size="sm"
-            variant="secondary"
-            onClick={cycleTheme}
-            aria-label="Tema Değiştir"
-          >
-            {resolvedTheme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5" />
-            ) : (
-              <Moon className="w-3.5 h-3.5" />
-            )}
-          </GlassButton>
+          <SolarEclipseToggle size="sm" />
         </div>
       </div>
 
@@ -105,7 +95,7 @@ export const LoginScreen: React.FC = () => {
             </div>
 
             {error && (
-              <div className="rounded-xl border border-[var(--text-primary)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] font-medium">
+              <div className="rounded-xl border border-[var(--semantic-danger-border)] bg-[var(--semantic-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--semantic-danger)] font-semibold">
                 {error}
               </div>
             )}

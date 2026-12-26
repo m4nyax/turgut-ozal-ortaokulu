@@ -13,6 +13,8 @@ import {
   BellPeriod,
   DayOfWeek,
   ExamPanelState,
+  ExamTrackingFlags,
+  ExamTrackingStatus,
   QrToken,
   QrTokenKind,
   RequestStatus,
@@ -33,6 +35,20 @@ export interface ToastItem {
   id: string;
   title: string;
   description?: string;
+  variant?: 'info' | 'success' | 'warning' | 'danger';
+}
+
+export interface ConfirmDialogOptions {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
 const EMPTY_STATE: AppState = {
@@ -111,12 +127,23 @@ interface AppContextValue {
   resolvedTheme: 'dark' | 'light';
   toasts: ToastItem[];
   pwaModalOpen: boolean;
+  canNativeInstall: boolean;
   swUpdateReady: boolean;
+  confirmState: (ConfirmDialogOptions & { resolve: (ok: boolean) => void }) | null;
   setPwaModalOpen: (open: boolean) => void;
+  triggerNativeInstall: () => Promise<boolean>;
   applySwUpdate: () => void;
-  notify: (title: string, description?: string, soundKind?: 'normal' | 'urgent' | 'message') => void;
+  confirmAction: (opts: ConfirmDialogOptions) => Promise<boolean>;
+  closeConfirm: (accepted: boolean) => void;
+  notify: (
+    title: string,
+    description?: string,
+    soundKind?: 'normal' | 'urgent' | 'message',
+    variant?: ToastItem['variant']
+  ) => void;
   dismissToast: (id: string) => void;
   loginWithCredentials: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   selectAdminRole: (role: UserRole, staffType?: StaffType) => Promise<void>;
   cancelAdminRoleSelect: () => void;
   openAdminRoleSelector: () => void;
@@ -125,7 +152,7 @@ interface AppContextValue {
   cycleTheme: () => void;
   enableWebPush: () => Promise<boolean>;
   sendTestPush: () => Promise<void>;
-  // Domain actions (all real-time synced via backend API + SSE)
+  // Domain actions
   createUser: (payload: Parameters<typeof apiClient.createUser>[0]) => Promise<void>;
   updateUser: (id: string, patch: Partial<User> & { password?: string }) => Promise<void>;
   updateRolePermissions: (matrix: RolePermissionMatrix) => Promise<void>;
@@ -134,6 +161,7 @@ interface AppContextValue {
     payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds' | 'authorId' | 'authorName' | 'authorTitle'>
   ) => Promise<void>;
   markAnnouncementRead: (announcementId: string) => Promise<void>;
+  deleteAnnouncement: (announcementId: string) => Promise<void>;
   createLesson: (payload: Parameters<typeof apiClient.createLesson>[0]) => Promise<void>;
   importLessons: (
     lessons: Parameters<typeof apiClient.importLessons>[0],
@@ -165,6 +193,7 @@ interface AppContextValue {
     orderId: string,
     patch: { status?: TaskStatus; assignedToId?: string; assignedToName?: string; closingNote?: string; qrVerified?: boolean }
   ) => Promise<void>;
+  deleteWorkOrder: (orderId: string) => Promise<void>;
   createRequest: (
     payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline' | 'requesterId' | 'requesterName' | 'requesterTitle'>
   ) => Promise<void>;
@@ -177,6 +206,8 @@ interface AppContextValue {
     location: string;
     agenda: string[];
   }) => Promise<void>;
+  updateMeetingStatus: (meetingId: string, status: 'Yaklaşan' | 'Tamamlandı') => Promise<void>;
+  deleteMeeting: (meetingId: string) => Promise<void>;
   toggleMeetingAction: (meetingId: string, actionId: string) => Promise<void>;
   addMeetingAction: (meetingId: string, text: string, ownerName?: string) => Promise<void>;
   addMeetingDecision: (meetingId: string, decision: string) => Promise<void>;
@@ -189,6 +220,17 @@ interface AppContextValue {
   createQrToken: (payload: { kind: QrTokenKind; targetId?: string; label: string }) => Promise<QrToken>;
   verifyQrCode: (code: string) => Promise<QrToken>;
   saveExamPanel: (examPanel: ExamPanelState, notifyMessage?: string) => Promise<void>;
+  updateExamAvailability: (unavailableKeys: string[], teacherId?: string) => Promise<void>;
+  updateExamTracking: (
+    slotId: string,
+    payload: { flagsPatch?: Partial<ExamTrackingFlags>; trackingStatus?: ExamTrackingStatus }
+  ) => Promise<void>;
+  publishExamTerm: (termId: string) => Promise<void>;
+  syncExamsFromSchedule: () => Promise<{
+    addedClasses: number;
+    addedRooms: number;
+    addedCourses: number;
+  }>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -208,11 +250,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
+  const [deferredInstall, setDeferredInstall] = useState<BeforeInstallPromptEvent | null>(null);
   const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const [confirmState, setConfirmState] = useState<
+    (ConfirmDialogOptions & { resolve: (ok: boolean) => void }) | null
+  >(null);
 
   const prefsRef = useRef(preferences);
   prefsRef.current = preferences;
+  const userRef = useRef(currentUser);
+  userRef.current = currentUser;
 
   const resolvedTheme: 'dark' | 'light' =
     preferences.theme === 'system' ? (systemDark ? 'dark' : 'light') : preferences.theme;
@@ -224,6 +272,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => mq.removeEventListener('change', handler);
   }, []);
 
+  // Capture Android Chrome native install prompt
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstall(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+
+  // Sync HTML theme classes AND dynamic mobile status bar theme-color
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
@@ -231,6 +290,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     root.classList.toggle('compact-mode', preferences.compactMode);
     root.classList.toggle('reduce-motion', preferences.reducedMotion);
     root.classList.toggle('large-text', preferences.fontScale === 'large');
+
+    const themeColor = resolvedTheme === 'dark' ? '#08080A' : '#F6F7F9';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute('content', themeColor);
+    });
   }, [resolvedTheme, preferences.compactMode, preferences.reducedMotion, preferences.fontScale]);
 
   // Register Service Worker & check existing push subscription
@@ -261,10 +325,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const notify = useCallback(
-    (title: string, description?: string, soundKind: 'normal' | 'urgent' | 'message' = 'normal') => {
+    (
+      title: string,
+      description?: string,
+      soundKind: 'normal' | 'urgent' | 'message' = 'normal',
+      variant: ToastItem['variant'] = 'info'
+    ) => {
       if (!prefsRef.current.notificationsEnabled) return;
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, title, description }]);
+      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
       if (prefsRef.current.notificationSound) {
         playAppNotificationSound(soundKind);
       }
@@ -274,6 +343,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     []
   );
+
+  const confirmAction = useCallback((opts: ConfirmDialogOptions): Promise<boolean> => {
+    return new Promise((resolve) => {
+      setConfirmState({ ...opts, resolve });
+    });
+  }, []);
+
+  const closeConfirm = useCallback((accepted: boolean) => {
+    setConfirmState((prev) => {
+      if (prev) prev.resolve(accepted);
+      return null;
+    });
+  }, []);
+
+  const triggerNativeInstall = useCallback(async (): Promise<boolean> => {
+    if (!deferredInstall) return false;
+    try {
+      await deferredInstall.prompt();
+      const choice = await deferredInstall.userChoice;
+      if (choice.outcome === 'accepted') {
+        setDeferredInstall(null);
+        setPwaModalOpen(false);
+        notify('Uygulama kuruluyor', 'Ana ekranınıza başarıyla eklendi.', 'normal', 'success');
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  }, [deferredInstall, notify]);
+
+  const refreshStateSilently = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) return;
+    try {
+      const res = await apiClient.getState();
+      setCurrentUser(res.user);
+      setState(res.state);
+    } catch {
+      // ignore transient offline
+    }
+  }, []);
 
   // Restore session on boot
   useEffect(() => {
@@ -295,6 +406,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .finally(() => setAuthLoading(false));
   }, []);
 
+  // Mobile wake-up & network recovery sync (fixes iOS Safari background tab suspension)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && userRef.current) {
+        refreshStateSilently();
+      }
+    };
+    const onOnline = () => {
+      if (userRef.current) refreshStateSilently();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [refreshStateSilently]);
+
   // Live SSE Real-Time Sync across all devices
   useEffect(() => {
     const token = getStoredToken();
@@ -303,7 +432,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
-    es.onopen = () => setSseConnected(true);
+    let hadOpen = false;
+    es.onopen = () => {
+      setSseConnected(true);
+      if (hadOpen) {
+        refreshStateSilently();
+      }
+      hadOpen = true;
+    };
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
@@ -312,15 +448,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (msg.type === 'sync' && msg.state) {
           setState(msg.state);
           const updatedSelf = (msg.state.users as User[]).find((u) => u.id === currentUser.id);
-          if (updatedSelf) setCurrentUser(updatedSelf);
-          if (msg.event && msg.event.title) {
+          if (updatedSelf) {
+            setCurrentUser((prev) =>
+              prev?.inPerspectivePreview
+                ? {
+                    ...updatedSelf,
+                    role: prev.role,
+                    staffType: prev.staffType,
+                    inPerspectivePreview: true,
+                  }
+                : updatedSelf
+            );
+          }
+          // Only play SSE event toast if triggered by ANOTHER user (prevents duplicate self-toasts)
+          if (msg.event && msg.event.title && msg.actorId !== currentUser.id) {
             const soundKind =
               msg.event.kind === 'urgent'
                 ? 'urgent'
                 : msg.event.kind === 'message'
                 ? 'message'
                 : 'normal';
-            notify(msg.event.title, msg.event.body, soundKind);
+            const variant = msg.event.kind === 'urgent' ? 'danger' : 'info';
+            notify(msg.event.title, msg.event.body, soundKind, variant);
           }
         }
       } catch {
@@ -334,7 +483,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       es.close();
       setSseConnected(false);
     };
-  }, [currentUser?.id, notify]);
+  }, [currentUser?.id, currentUser?.role, notify]);
 
   const applySwUpdate = useCallback(() => {
     if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
@@ -362,12 +511,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const enableWebPush = useCallback(async (): Promise<boolean> => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      notify('Tarayıcı desteklemiyor', 'iOS için uygulamayı önce Ana Ekrana eklemelisiniz.');
+      notify(
+        'Tarayıcı desteklemiyor',
+        'iPhone için uygulamayı önce Safari ile Ana Ekrana eklemelisiniz.',
+        'normal',
+        'warning'
+      );
       return false;
     }
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') {
-      notify('Bildirim izni verilmedi', 'Tarayıcı ayarlarından bildirimlere izin verin.');
+      notify(
+        'Bildirim izni verilmedi',
+        'Tarayıcı ayarlarından bildirimlere izin verin.',
+        'normal',
+        'warning'
+      );
       return false;
     }
     const { publicKey } = await apiClient.getVapidPublicKey();
@@ -378,13 +537,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     await apiClient.subscribePush(sub.toJSON());
     setPushSubscribed(true);
-    notify('Anlık Push Bildirimleri Aktif', 'Telefon kilitliyken bile acil bildirimler ulaşacaktır.');
+    notify(
+      'Anlık Push Bildirimleri Aktif',
+      'Telefon kilitliyken bile acil bildirimler ulaşacaktır.',
+      'normal',
+      'success'
+    );
     return true;
   }, [notify]);
 
   const sendTestPush = useCallback(async () => {
     await apiClient.sendTestPush();
-    notify('Test Push gönderildi');
+    notify('Test Push gönderildi', undefined, 'normal', 'success');
   }, [notify]);
 
   const loginWithCredentials = useCallback(
@@ -396,10 +560,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setState(res.state);
         if (res.requiresRoleSelect) {
           setPendingAdminRoleSelect(true);
-          notify('Yönetici Girişi Doğrulandı', 'Devam etmek istediğiniz rol görünümünü seçin.');
+          notify('Yönetici Girişi Doğrulandı', 'Devam etmek istediğiniz rol görünümünü seçin.', 'normal', 'success');
         } else {
           setPendingAdminRoleSelect(false);
-          notify(`Hoş geldiniz, ${res.user.name}`, res.user.title);
+          notify(`Hoş geldiniz, ${res.user.name}`, res.user.title, 'normal', 'success');
         }
         return { ok: true };
       } catch (err) {
@@ -444,17 +608,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify('Oturum kapatıldı');
   }, [notify]);
 
-  // Wrapped domain actions with error toast
   const runAction = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T> => {
       try {
         return await fn();
       } catch (err) {
-        notify('İşlem başarısız', err instanceof Error ? err.message : 'Beklenmeyen hata');
+        notify(
+          'İşlem başarısız',
+          err instanceof Error ? err.message : 'Beklenmeyen hata',
+          'normal',
+          'danger'
+        );
         throw err;
       }
     },
     [notify]
+  );
+
+  const runMutation = useCallback(
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
+      const result = await runAction(fn);
+      await refreshStateSilently();
+      return result;
+    },
+    [runAction, refreshStateSilently]
   );
 
   return (
@@ -470,12 +647,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resolvedTheme,
         toasts,
         pwaModalOpen,
+        canNativeInstall: Boolean(deferredInstall),
         swUpdateReady,
+        confirmState,
         setPwaModalOpen,
+        triggerNativeInstall,
         applySwUpdate,
+        confirmAction,
+        closeConfirm,
         notify,
         dismissToast,
         loginWithCredentials,
+        changePassword: (cur, next) =>
+          runAction(() => apiClient.changePassword(cur, next).then(() => undefined)),
         selectAdminRole,
         cancelAdminRoleSelect,
         openAdminRoleSelector,
@@ -484,59 +668,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cycleTheme,
         enableWebPush,
         sendTestPush,
-        createUser: (p) => runAction(() => apiClient.createUser(p).then(() => undefined)),
-        updateUser: (id, p) => runAction(() => apiClient.updateUser(id, p).then(() => undefined)),
+        createUser: (p) => runMutation(() => apiClient.createUser(p).then(() => undefined)),
+        updateUser: (id, p) => runMutation(() => apiClient.updateUser(id, p).then(() => undefined)),
         updateRolePermissions: (m) =>
-          runAction(() => apiClient.updateRolePermissions(m).then(() => undefined)),
+          runMutation(() => apiClient.updateRolePermissions(m).then(() => undefined)),
         updateBellSchedule: (s) =>
-          runAction(() => apiClient.updateBellSchedule(s).then(() => undefined)),
+          runMutation(() => apiClient.updateBellSchedule(s).then(() => undefined)),
         createAnnouncement: (p) =>
-          runAction(() => apiClient.createAnnouncement(p).then(() => undefined)),
+          runMutation(() => apiClient.createAnnouncement(p).then(() => undefined)),
         markAnnouncementRead: (id) =>
-          runAction(() => apiClient.markAnnouncementRead(id).then(() => undefined)),
-        createLesson: (p) => runAction(() => apiClient.createLesson(p).then(() => undefined)),
+          runMutation(() => apiClient.markAnnouncementRead(id).then(() => undefined)),
+        deleteAnnouncement: (id) =>
+          runMutation(() => apiClient.deleteAnnouncement(id).then(() => undefined)),
+        createLesson: (p) => runMutation(() => apiClient.createLesson(p).then(() => undefined)),
         importLessons: (l, r) =>
-          runAction(() => apiClient.importLessons(l, r).then(() => undefined)),
-        deleteLesson: (id) => runAction(() => apiClient.deleteLesson(id).then(() => undefined)),
+          runMutation(() => apiClient.importLessons(l, r).then(() => undefined)),
+        deleteLesson: (id) => runMutation(() => apiClient.deleteLesson(id).then(() => undefined)),
         assignSubstitution: (id, sub, note) =>
-          runAction(() => apiClient.assignSubstitution(id, sub, note).then(() => undefined)),
-        createDuty: (p) => runAction(() => apiClient.createDuty(p).then(() => undefined)),
-        deleteDuty: (id) => runAction(() => apiClient.deleteDuty(id).then(() => undefined)),
-        createDutyLog: (p) => runAction(() => apiClient.createDutyLog(p).then(() => undefined)),
-        createDykCourse: (p) => runAction(() => apiClient.createDykCourse(p).then(() => undefined)),
-        deleteDykCourse: (id) => runAction(() => apiClient.deleteDykCourse(id).then(() => undefined)),
-        createWorkOrder: (p) => runAction(() => apiClient.createWorkOrder(p).then(() => undefined)),
+          runMutation(() => apiClient.assignSubstitution(id, sub, note).then(() => undefined)),
+        createDuty: (p) => runMutation(() => apiClient.createDuty(p).then(() => undefined)),
+        deleteDuty: (id) => runMutation(() => apiClient.deleteDuty(id).then(() => undefined)),
+        createDutyLog: (p) => runMutation(() => apiClient.createDutyLog(p).then(() => undefined)),
+        createDykCourse: (p) => runMutation(() => apiClient.createDykCourse(p).then(() => undefined)),
+        deleteDykCourse: (id) => runMutation(() => apiClient.deleteDykCourse(id).then(() => undefined)),
+        createWorkOrder: (p) => runMutation(() => apiClient.createWorkOrder(p).then(() => undefined)),
         updateWorkOrder: (id, p) =>
-          runAction(() => apiClient.updateWorkOrder(id, p).then(() => undefined)),
-        createRequest: (p) => runAction(() => apiClient.createRequest(p).then(() => undefined)),
+          runMutation(() => apiClient.updateWorkOrder(id, p).then(() => undefined)),
+        deleteWorkOrder: (id) =>
+          runMutation(() => apiClient.deleteWorkOrder(id).then(() => undefined)),
+        createRequest: (p) => runMutation(() => apiClient.createRequest(p).then(() => undefined)),
         updateRequestStatus: (id, s, n) =>
-          runAction(() => apiClient.updateRequestStatus(id, s, n).then(() => undefined)),
-        createMeeting: (p) => runAction(() => apiClient.createMeeting(p).then(() => undefined)),
+          runMutation(() => apiClient.updateRequestStatus(id, s, n).then(() => undefined)),
+        createMeeting: (p) => runMutation(() => apiClient.createMeeting(p).then(() => undefined)),
+        updateMeetingStatus: (id, status) =>
+          runMutation(() => apiClient.updateMeetingStatus(id, status).then(() => undefined)),
+        deleteMeeting: (id) =>
+          runMutation(() => apiClient.deleteMeeting(id).then(() => undefined)),
         toggleMeetingAction: (mId, aId) =>
-          runAction(() =>
+          runMutation(() =>
             apiClient.toggleOrAddMeetingAction(mId, { actionId: aId }).then(() => undefined)
           ),
         addMeetingAction: (mId, text, ownerName) =>
-          runAction(() =>
+          runMutation(() =>
             apiClient.toggleOrAddMeetingAction(mId, { text, ownerName }).then(() => undefined)
           ),
         addMeetingDecision: (mId, d) =>
-          runAction(() => apiClient.addMeetingDecision(mId, d).then(() => undefined)),
+          runMutation(() => apiClient.addMeetingDecision(mId, d).then(() => undefined)),
         triggerSafetyAlert: (loc, note) =>
-          runAction(() => apiClient.triggerSafetyAlert(loc, note).then(() => undefined)),
+          runMutation(() => apiClient.triggerSafetyAlert(loc, note).then(() => undefined)),
         updateSafetyAlert: (id, s, note) =>
-          runAction(() => apiClient.updateSafetyAlert(id, s, note).then(() => undefined)),
-        createVisitor: (p) => runAction(() => apiClient.createVisitor(p).then(() => undefined)),
+          runMutation(() => apiClient.updateSafetyAlert(id, s, note).then(() => undefined)),
+        createVisitor: (p) => runMutation(() => apiClient.createVisitor(p).then(() => undefined)),
         checkoutVisitor: (id) =>
-          runAction(() => apiClient.checkoutVisitor(id).then(() => undefined)),
+          runMutation(() => apiClient.checkoutVisitor(id).then(() => undefined)),
         sendMessage: (chId, text) =>
-          runAction(() => apiClient.sendMessage(chId, text).then(() => undefined)),
+          runMutation(() => apiClient.sendMessage(chId, text).then(() => undefined)),
         openDirectChannel: (target) =>
-          runAction(() => apiClient.openDirectChannel(target.id).then((r) => r.channel.id)),
-        createQrToken: (p) => runAction(() => apiClient.createQrToken(p).then((r) => r.qrToken)),
-        verifyQrCode: (code) => runAction(() => apiClient.verifyQrCode(code).then((r) => r.qrToken)),
+          runMutation(() => apiClient.openDirectChannel(target.id).then((r) => r.channel.id)),
+        createQrToken: (p) => runMutation(() => apiClient.createQrToken(p).then((r) => r.qrToken)),
+        verifyQrCode: (code) => runMutation(() => apiClient.verifyQrCode(code).then((r) => r.qrToken)),
         saveExamPanel: (panel, msg) =>
-          runAction(() => apiClient.saveExamPanel(panel, msg).then(() => undefined)),
+          runAction(() =>
+            apiClient.saveExamPanel(panel, msg).then((res) => {
+              setState((prev) => ({ ...prev, examPanel: res.examPanel }));
+            })
+          ),
+        updateExamAvailability: (keys, teacherId) =>
+          runAction(() =>
+            apiClient.updateExamAvailability(keys, teacherId).then((res) => {
+              setState((prev) => ({
+                ...prev,
+                examPanel: { ...prev.examPanel, availability: res.availability },
+              }));
+            })
+          ),
+        updateExamTracking: (slotId, payload) =>
+          runAction(() =>
+            apiClient.updateExamTracking(slotId, payload).then((res) => {
+              setState((prev) => ({
+                ...prev,
+                examPanel: {
+                  ...prev.examPanel,
+                  slots: prev.examPanel.slots.map((s) => (s.id === slotId ? res.slot : s)),
+                },
+              }));
+            })
+          ),
+        publishExamTerm: (termId) =>
+          runAction(() =>
+            apiClient.publishExamTerm(termId).then((res) => {
+              setState((prev) => ({ ...prev, examPanel: res.examPanel }));
+              notify('Sınav Programı Yayınlandı', res.term.title, 'normal', 'success');
+            })
+          ),
+        syncExamsFromSchedule: () =>
+          runAction(() =>
+            apiClient.syncExamsFromSchedule().then((res) => {
+              setState((prev) => ({ ...prev, examPanel: res.examPanel }));
+              notify(
+                'Ders Programından Senkronize Edildi',
+                `+${res.addedClasses} şube, +${res.addedRooms} derslik, +${res.addedCourses} ders`,
+                'normal',
+                'success'
+              );
+              return {
+                addedClasses: res.addedClasses,
+                addedRooms: res.addedRooms,
+                addedCourses: res.addedCourses,
+              };
+            })
+          ),
       }}
     >
       {children}

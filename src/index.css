@@ -2,51 +2,91 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
-  /* Strict 3-Color Palette: Black, White, Electric Lime */
+  /* Brand Signature: Monochrome + Electric Lime */
   --lime: #CCFF00;
-  --lime-hover: #9ECC00;
+  --lime-hover: #B8E600;
   --lime-ink: #0A0A0A;
-  --accent-ink: #0A0A0A;
+  /* High-contrast accent ink on light surfaces (never invisible neon on white!) */
+  --accent-ink: #0D0D0F;
+  --accent-olive: #3F5200;
 
-  /* Light Theme Tokens */
-  --bg-primary: #FFFFFF;
-  --bg-secondary: #F4F4F5;
-  --surface-glass: rgba(255, 255, 255, 0.72);
-  --surface-glass-strong: rgba(255, 255, 255, 0.88);
-  --surface-subtle: rgba(10, 10, 10, 0.04);
-  --surface-hover: rgba(10, 10, 10, 0.07);
-  --border-glass: rgba(10, 10, 10, 0.10);
-  --border-strong: rgba(10, 10, 10, 0.18);
-  --text-primary: #0A0A0A;
-  --text-secondary: rgba(10, 10, 10, 0.60);
-  --text-muted: rgba(10, 10, 10, 0.45);
-  --shadow-glass: 0 12px 36px rgba(10, 10, 10, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-elevated: 0 20px 50px rgba(10, 10, 10, 0.14);
+  /* Light Theme Surfaces */
+  --bg-primary: #F6F7F9;
+  --bg-secondary: #FFFFFF;
+  --surface-card: rgba(255, 255, 255, 0.92);
+  --surface-glass: rgba(255, 255, 255, 0.78);
+  --surface-glass-strong: rgba(255, 255, 255, 0.93);
+  --surface-subtle: rgba(15, 23, 42, 0.045);
+  --surface-hover: rgba(15, 23, 42, 0.075);
+  --border-glass: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --text-primary: #0D0D0F;
+  --text-secondary: #52525C;
+  --text-muted: #71717A;
+  --shadow-glass: 0 10px 30px -10px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-elevated: 0 22px 50px -12px rgba(15, 23, 42, 0.16);
   --lime-glow: 0 0 20px rgba(204, 255, 0, 0.35);
-  --grid-dot: rgba(10, 10, 10, 0.05);
+
+  /* Micro-Semantic Status Tokens */
+  --semantic-danger: #DC2626;
+  --semantic-danger-bg: #FEF2F2;
+  --semantic-danger-border: rgba(220, 38, 38, 0.28);
+
+  --semantic-warning: #D97706;
+  --semantic-warning-bg: #FFFBEB;
+  --semantic-warning-border: rgba(217, 119, 6, 0.30);
+
+  --semantic-success: #059669;
+  --semantic-success-bg: #ECFDF5;
+  --semantic-success-border: rgba(5, 150, 105, 0.28);
+
+  --semantic-info: #2563EB;
+  --semantic-info-bg: #EFF6FF;
+  --semantic-info-border: rgba(37, 99, 235, 0.26);
 }
 
-.dark {
+.dark,
+[data-theme="dark"] {
   color-scheme: dark;
   --accent-ink: #CCFF00;
-  /* Dark Theme Tokens */
-  --bg-primary: #0A0A0A;
-  --bg-secondary: #121212;
-  --surface-glass: rgba(255, 255, 255, 0.05);
-  --surface-glass-strong: rgba(18, 18, 18, 0.84);
-  --surface-subtle: rgba(255, 255, 255, 0.04);
+  --accent-olive: #CCFF00;
+
+  /* OLED Dark Theme Surfaces */
+  --bg-primary: #08080A;
+  --bg-secondary: #111114;
+  --surface-card: rgba(18, 18, 22, 0.92);
+  --surface-glass: rgba(22, 22, 27, 0.76);
+  --surface-glass-strong: rgba(18, 18, 23, 0.92);
+  --surface-subtle: rgba(255, 255, 255, 0.05);
   --surface-hover: rgba(255, 255, 255, 0.09);
-  --border-glass: rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-glass: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.21);
   --text-primary: #FFFFFF;
-  --text-secondary: rgba(255, 255, 255, 0.65);
-  --text-muted: rgba(255, 255, 255, 0.44);
-  --shadow-glass: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  --shadow-elevated: 0 24px 64px rgba(0, 0, 0, 0.72);
-  --lime-glow: 0 0 24px rgba(204, 255, 0, 0.32);
-  --grid-dot: rgba(255, 255, 255, 0.045);
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --shadow-glass: 0 14px 36px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-elevated: 0 26px 64px -12px rgba(0, 0, 0, 0.80);
+  --lime-glow: 0 0 24px rgba(204, 255, 0, 0.30);
+
+  /* Micro-Semantic Status Tokens (Dark) */
+  --semantic-danger: #F87171;
+  --semantic-danger-bg: rgba(239, 68, 68, 0.15);
+  --semantic-danger-border: rgba(248, 113, 113, 0.32);
+
+  --semantic-warning: #FBBF24;
+  --semantic-warning-bg: rgba(245, 158, 11, 0.15);
+  --semantic-warning-border: rgba(251, 191, 36, 0.32);
+
+  --semantic-success: #34D399;
+  --semantic-success-bg: rgba(16, 185, 129, 0.15);
+  --semantic-success-border: rgba(52, 211, 153, 0.32);
+
+  --semantic-info: #60A5FA;
+  --semantic-info-bg: rgba(59, 130, 246, 0.15);
+  --semantic-info-border: rgba(96, 165, 250, 0.32);
 }
 
 @layer base {
@@ -54,7 +94,7 @@
   body {
     margin: 0;
     padding: 0;
-    min-height: 100%;
+    min-height: 100dvh;
     overflow-x: hidden;
     background-color: var(--bg-primary);
     color: var(--text-primary);
@@ -63,6 +103,7 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
   }
 
   * {
@@ -70,58 +111,173 @@
     border-color: var(--border-glass);
   }
 
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
   select option {
-    background-color: var(--bg-primary);
+    background-color: var(--bg-secondary);
     color: var(--text-primary);
   }
 }
 
-/* Ambient monochrome + subtle lime radial atmosphere */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle institutional atmosphere without noisy dot-grid clutter */
 .app-canvas {
   background-color: var(--bg-primary);
   background-image:
-    radial-gradient(circle at 12% -6%, rgba(204, 255, 0, 0.11), transparent 36%),
-    radial-gradient(circle at 92% 108%, rgba(204, 255, 0, 0.07), transparent 32%),
-    radial-gradient(var(--grid-dot) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 24px 24px;
+    radial-gradient(620px circle at 8% -4%, rgba(204, 255, 0, 0.12), transparent 52%),
+    radial-gradient(560px circle at 94% 104%, rgba(59, 130, 246, 0.07), transparent 50%);
 }
 
 .dark .app-canvas {
   background-image:
-    radial-gradient(circle at 12% -6%, rgba(204, 255, 0, 0.09), transparent 38%),
-    radial-gradient(circle at 92% 108%, rgba(204, 255, 0, 0.06), transparent 34%),
-    radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    radial-gradient(580px circle at 8% -4%, rgba(204, 255, 0, 0.11), transparent 54%),
+    radial-gradient(560px circle at 94% 104%, rgba(59, 130, 246, 0.09), transparent 52%);
 }
 
-/* Liquid Glass Surfaces */
+/* ============================================================================
+   60/120 FPS Mobile GPU-Friendly Surfaces:
+   - List cards (.glass-panel, .glass-pill) use specular borders & translucent fill
+     WITHOUT stacking 30+ backdrop-filter blurs during mobile touch scrolling.
+   - Floating shell chrome (.glass-panel-strong, .glass-sidebar) uses real blur.
+   ============================================================================ */
 .glass-panel {
-  background: var(--surface-glass);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: var(--surface-card);
   border: 1px solid var(--border-glass);
   box-shadow: var(--shadow-glass);
 }
 
+@media (min-width: 1024px) {
+  .glass-panel {
+    background: var(--surface-glass);
+    backdrop-filter: blur(16px) saturate(165%);
+    -webkit-backdrop-filter: blur(16px) saturate(165%);
+  }
+}
+
 .glass-panel-strong {
   background: var(--surface-glass-strong);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
   border: 1px solid var(--border-glass);
   box-shadow: var(--shadow-elevated);
 }
 
 .glass-pill {
   background: var(--surface-subtle);
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid var(--border-glass);
+}
+
+/* True Glass Sidebar (Biga MYO Reference) */
+.glass-sidebar {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(255, 255, 255, 0.62) 50%,
+    rgba(248, 250, 252, 0.76) 100%
+  );
+  backdrop-filter: blur(32px) saturate(195%);
+  -webkit-backdrop-filter: blur(32px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 24px 55px -16px rgba(15, 23, 42, 0.14),
+    inset 0 1px 1px rgba(255, 255, 255, 0.98);
+}
+
+.dark .glass-sidebar {
+  background: linear-gradient(
+    145deg,
+    rgba(26, 26, 32, 0.88) 0%,
+    rgba(16, 16, 20, 0.82) 50%,
+    rgba(22, 22, 28, 0.86) 100%
+  );
+  backdrop-filter: blur(32px) saturate(200%);
+  -webkit-backdrop-filter: blur(32px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 28px 65px -14px rgba(0, 0, 0, 0.78),
+    inset 0 1px 1px rgba(255, 255, 255, 0.16);
+}
+
+.glass-tooltip {
+  background: #0D0D0F;
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.35);
+}
+
+.dark .glass-tooltip {
+  background: #FFFFFF;
+  color: #0D0D0F;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.7);
+}
+
+/* Liquid Glass Solar Eclipse Theme Switch */
+.liquid-eclipse-light {
+  background: linear-gradient(145deg, rgba(235, 233, 228, 0.94), rgba(214, 210, 202, 0.88));
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    inset 0 2px 4px rgba(15, 23, 42, 0.10),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.liquid-eclipse-dark {
+  background: linear-gradient(145deg, rgba(24, 24, 30, 0.95), rgba(10, 10, 14, 0.98));
+  border: 1px solid rgba(255, 245, 220, 0.22);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.75),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.liquid-eclipse-thumb-light {
+  background: radial-gradient(circle at 30% 25%, #FFFFFF, #E5E4DF);
+  border: 1px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+}
+
+.liquid-eclipse-thumb-dark {
+  background: radial-gradient(circle at 32% 28%, rgba(68, 66, 76, 0.9), rgba(20, 20, 26, 0.96));
+  border: 1px solid rgba(255, 245, 220, 0.34);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes eclipsePulse {
+  0% { transform: scale(0.86); opacity: 0.75; }
+  50% { transform: scale(1.1); opacity: 1; filter: drop-shadow(0 0 8px rgba(247, 217, 156, 0.95)); }
+  100% { transform: scale(1); opacity: 0.9; }
+}
+
+.liquid-eclipse-corona {
+  animation: eclipsePulse 0.42s ease-in-out;
+}
+
+/* Single-row touch-scrollable pill strip (never wraps into 3 rows on phones!) */
+.pill-rail {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  ms-overflow-style: none;
+}
+.pill-rail::-webkit-scrollbar {
+  display: none;
 }
 
 /* Compact Mode Density */
 .compact-mode .density-pad {
   padding: 0.75rem !important;
 }
-
 .compact-mode .density-gap {
   gap: 0.625rem !important;
 }
@@ -130,32 +286,24 @@
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
-
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-
 .pb-mobile-nav {
-  padding-bottom: calc(6.25rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
 }
 
-/* Custom sleek monochrome scrollbar */
+/* Custom sleek scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
-
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--lime);
 }
 
 /* Reduced motion preference & user toggle */
@@ -179,45 +327,100 @@
   }
 }
 
-/* Accessibility Large Font Scale */
 html.large-text {
-  font-size: 18px;
+  font-size: 17.5px;
 }
 
-/* Vector A4 Print Studio Styles */
-@media print {
-  body {
-    background: #FFFFFF !important;
-    color: #0A0A0A !important;
-  }
-  .no-print {
-    display: none !important;
-  }
-  .print-only {
-    display: block !important;
-  }
-  .glass-panel,
-  .glass-panel-strong,
-  .glass-pill {
-    background: #FFFFFF !important;
-    box-shadow: none !important;
-    backdrop-filter: none !important;
-    border: 1px solid #0A0A0A !important;
-  }
+/* ============================================================================
+   Vector A4 Print Studio Foundations (Exact Biga MYO ScaledPaperSheet Parity)
+   ============================================================================ */
+.print-avoid-break {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.print-page-break {
+  break-after: page;
+  page-break-after: always;
+}
+
+.print-table-fixed {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+}
+.print-table-fixed th,
+.print-table-fixed td {
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .print-only {
   display: none;
 }
 
-/* Pulse ring strictly in Electric Lime */
+@media print {
+  @page {
+    margin: 8mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #0D0D0F !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .app-shell-root,
+  .app-main-print {
+    display: block !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .print-scale-wrapper {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+
+  .print-scale-inner {
+    width: 100% !important;
+    transform: none !important;
+  }
+
+  .print-sheet {
+    width: 100% !important;
+    min-height: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
+
 @keyframes limePulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(204, 255, 0, 0.55);
-  }
-  50% {
-    box-shadow: 0 0 0 10px rgba(204, 255, 0, 0);
-  }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(204, 255, 0, 0.55); }
+  50% { box-shadow: 0 0 0 10px rgba(204, 255, 0, 0); }
 }
 
 .animate-lime-pulse {

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BellRing,
+  KeyRound,
   Monitor,
   Moon,
   Shield,
@@ -9,7 +10,13 @@ import {
   Type,
   Volume2,
 } from 'lucide-react';
-import { GlassBadge, GlassButton, GlassCard } from '@/components/ui/GlassUI';
+import {
+  GlassBadge,
+  GlassButton,
+  GlassCard,
+  inputClass,
+  labelClass,
+} from '@/components/ui/GlassUI';
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { useApp } from '@/context/AppContext';
 import { FontScalePreference, ThemePreference } from '@/types';
@@ -21,10 +28,17 @@ export const SettingsPage: React.FC = () => {
     preferences,
     pushSubscribed,
     updatePreferences,
+    changePassword,
     enableWebPush,
     sendTestPush,
     setPwaModalOpen,
+    notify,
   } = useApp();
+
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
 
   if (!currentUser) return null;
 
@@ -42,6 +56,25 @@ export const SettingsPage: React.FC = () => {
     { id: 'normal', label: 'Normal Yazı', desc: 'Standart yoğunluk' },
     { id: 'large', label: 'Büyük Yazı', desc: 'Yüksek okunabilirlik' },
   ];
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentPw || !newPw) return;
+    if (newPw !== confirmPw) {
+      notify('Şifreler eşleşmiyor', 'Yeni şifre ile tekrarı aynı olmalıdır.', 'normal', 'warning');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      await changePassword(currentPw, newPw);
+      setCurrentPw('');
+      setNewPw('');
+      setConfirmPw('');
+      notify('Şifreniz güncellendi', 'Yeni şifreniz güvenle kaydedildi.', 'normal', 'success');
+    } finally {
+      setPwSaving(false);
+    }
+  };
 
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
@@ -63,8 +96,8 @@ export const SettingsPage: React.FC = () => {
                 onClick={() => updatePreferences({ theme: opt.id })}
                 className={`flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold shadow-[0_6px_24px_rgba(204,255,0,0.28)]'
-                    : 'glass-pill text-[var(--text-primary)] hover:border-[#CCFF00]'
+                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15 font-bold shadow-[0_6px_24px_rgba(204,255,0,0.25)]'
+                    : 'glass-pill text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                 }`}
               >
                 <Icon className="w-5 h-5" />
@@ -73,6 +106,62 @@ export const SettingsPage: React.FC = () => {
             );
           })}
         </div>
+      </GlassCard>
+
+      {/* Self-Service Password Change */}
+      <GlassCard>
+        <div className="flex items-center gap-2 mb-1">
+          <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
+          <h3 className="text-sm font-bold">Hesap Şifremi Değiştir</h3>
+        </div>
+        <p className="text-xs text-[var(--text-secondary)] mb-3.5">
+          Kurumsal giriş şifrenizi istediğiniz zaman güvenle güncelleyebilirsiniz ({currentUser.email}).
+        </p>
+        <form onSubmit={handlePasswordSubmit} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label className={labelClass}>Mevcut Şifre</label>
+            <input
+              type="password"
+              required
+              value={currentPw}
+              onChange={(e) => setCurrentPw(e.target.value)}
+              placeholder="••••••••"
+              autoComplete="current-password"
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Yeni Şifre</label>
+            <input
+              type="password"
+              required
+              minLength={4}
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              placeholder="En az 4 karakter"
+              autoComplete="new-password"
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Yeni Şifre (Tekrar)</label>
+            <input
+              type="password"
+              required
+              minLength={4}
+              value={confirmPw}
+              onChange={(e) => setConfirmPw(e.target.value)}
+              placeholder="Tekrar girin"
+              autoComplete="new-password"
+              className={inputClass}
+            />
+          </div>
+          <div className="sm:col-span-3 flex justify-end">
+            <GlassButton type="submit" size="sm" variant="primary" disabled={pwSaving}>
+              {pwSaving ? 'Kaydediliyor...' : 'Şifremi Güncelle'}
+            </GlassButton>
+          </div>
+        </form>
       </GlassCard>
 
       {/* Accessibility Font Size */}
@@ -94,8 +183,8 @@ export const SettingsPage: React.FC = () => {
                 onClick={() => updatePreferences({ fontScale: f.id })}
                 className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
-                    : 'glass-pill text-[var(--text-primary)] hover:border-[#CCFF00]'
+                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15 font-bold'
+                    : 'glass-pill text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                 }`}
               >
                 <p className="text-xs font-bold">{f.label}</p>
@@ -121,10 +210,10 @@ export const SettingsPage: React.FC = () => {
               Gerçek Web Push & Özel Bildirim Sesi
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Telefon kilitliyken bile acil güvenlik, ikame ve duyuru bildirimlerini alın.
+              Telefon kilitliyken bile acil güvenlik, sınav yayını, ikame ve duyuru bildirimlerini alın.
             </p>
           </div>
-          <GlassBadge variant={pushSubscribed ? 'lime' : 'outline'}>
+          <GlassBadge variant={pushSubscribed ? 'success' : 'outline'}>
             {pushSubscribed ? 'Push Aktif' : 'Kapalı'}
           </GlassBadge>
         </div>
@@ -246,13 +335,13 @@ export const SettingsPage: React.FC = () => {
         </div>
         <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
           Bu sistemde personel kişisel telefon numaraları görüntülenmez; öğrenci T.C. kimlik
-          numarası, sağlık bilgisi veya not verisi kesinlikle saklanmaz. Faz 2 kapsamında açılacak
-          Veli (`parent`) rolü yalnızca genel okul duyuruları, akademik takvim ve randevu
-          işlemleriyle sınırlandırılmıştır.
+          numarası, sağlık bilgisi veya not verisi sunucuda kesinlikle saklanmaz. Kelebek kapı ve
+          yoklama listelerinde kullanılan öğrenci adları yalnızca tarayıcı belleğinde anlık baskı
+          için işlenir.
         </p>
       </GlassCard>
 
-      {/* Required Credit: ONLY at the bottom of /settings, small and understated */}
+      {/* Required Credit */}
       <div className="pt-4 pb-2 text-center">
         <p className="text-[11px] text-[var(--text-muted)] tracking-wide">
           Sayın Studio tarafından yapılmıştır.

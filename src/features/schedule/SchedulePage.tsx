@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   GraduationCap,
+  LayoutGrid,
+  List,
   MapPin,
   Plus,
   Printer,
@@ -20,6 +22,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  SegmentedRail,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
@@ -43,12 +46,15 @@ export const SchedulePage: React.FC = () => {
     createDutyLog,
     createDykCourse,
     deleteDykCourse,
+    confirmAction,
     notify,
   } = useApp();
 
   const [tab, setTab] = useState<'lessons' | 'duties' | 'dyk' | 'substitutions'>('lessons');
+  const [lessonLayout, setLessonLayout] = useState<'daily' | 'matrix'>('daily');
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(() => getTodayTurkishDay());
   const [teacherFilter, setTeacherFilter] = useState<string>('all');
+  const [classFilter, setClassFilter] = useState<string>('all');
   const [subModalLesson, setSubModalLesson] = useState<LessonSlot | null>(null);
   const [subNote, setSubNote] = useState('');
 
@@ -62,7 +68,7 @@ export const SchedulePage: React.FC = () => {
   const [lTeacher, setLTeacher] = useState('');
   const [lRoom, setLRoom] = useState('');
 
-  // Bilsa / Progmatic CSV Import modal
+  // Bilsa / Progmatic CSV & Excel Import modal
   const [importOpen, setImportOpen] = useState(false);
   const [csvText, setCsvText] = useState('');
   const [replaceExisting, setReplaceExisting] = useState(false);
@@ -95,31 +101,43 @@ export const SchedulePage: React.FC = () => {
   const [dykRoom, setDykRoom] = useState('');
   const [dykTeacher, setDykTeacher] = useState('');
 
-  if (!currentUser) return null;
-
-  const canSchedule = hasPermission(currentUser, 'schedule_manage', state.rolePermissions);
-  const canDuty = hasPermission(currentUser, 'duty_manage', state.rolePermissions);
-  const canQr = hasPermission(currentUser, 'qr_manage', state.rolePermissions);
-
   const teachers = useMemo(
-    () => state.users.filter((u) => u.active && (u.role === 'teacher' || u.role === 'admin' || u.role === 'principal')),
+    () =>
+      state.users.filter(
+        (u) => u.active && (u.role === 'teacher' || u.role === 'admin' || u.role === 'principal')
+      ),
     [state.users]
   );
 
-  const dayLessons = useMemo(() => {
-    return state.lessons
-      .filter((l) => l.day === selectedDay)
-      .filter((l) => {
-        if (teacherFilter === 'mine') {
-          return l.teacherId === currentUser.id || l.substituteTeacherId === currentUser.id;
-        }
-        if (teacherFilter !== 'all') {
-          return l.teacherId === teacherFilter || l.substituteTeacherId === teacherFilter;
-        }
-        return true;
-      })
-      .sort((a, b) => a.period - b.period);
-  }, [state.lessons, selectedDay, teacherFilter, currentUser.id]);
+  const uniqueClasses = useMemo(
+    () =>
+      Array.from(new Set(state.lessons.map((l) => l.className).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'tr-TR')
+      ),
+    [state.lessons]
+  );
+
+  const filteredAllLessons = useMemo(() => {
+    if (!currentUser) return [];
+    return state.lessons.filter((l) => {
+      if (classFilter !== 'all' && l.className !== classFilter) return false;
+      if (teacherFilter === 'mine') {
+        return l.teacherId === currentUser.id || l.substituteTeacherId === currentUser.id;
+      }
+      if (teacherFilter !== 'all') {
+        return l.teacherId === teacherFilter || l.substituteTeacherId === teacherFilter;
+      }
+      return true;
+    });
+  }, [state.lessons, classFilter, teacherFilter, currentUser]);
+
+  const dayLessons = useMemo(
+    () =>
+      filteredAllLessons
+        .filter((l) => l.day === selectedDay)
+        .sort((a, b) => a.period - b.period),
+    [filteredAllLessons, selectedDay]
+  );
 
   const dayDuties = useMemo(
     () => state.duties.filter((d) => d.day === selectedDay),
@@ -136,7 +154,6 @@ export const SchedulePage: React.FC = () => {
     return teachers.filter((t) => t.id !== subModalLesson.teacherId && !busyIds.has(t.id));
   }, [subModalLesson, state.lessons, teachers]);
 
-  // Monthly Substitution / Ek Ders Summary
   const substitutionSummary = useMemo(() => {
     const subs = state.lessons.filter((l) => Boolean(l.substituteTeacherId));
     const counts: Record<string, { teacherName: string; count: number; details: string[] }> = {};
@@ -150,6 +167,21 @@ export const SchedulePage: React.FC = () => {
     return Object.values(counts).sort((a, b) => b.count - a.count);
   }, [state.lessons, state.users]);
 
+  const periodsList = useMemo(() => {
+    if (state.bellSchedule.length > 0) return state.bellSchedule;
+    return Array.from({ length: 7 }, (_, i) => ({
+      period: i + 1,
+      label: `${i + 1}. Ders`,
+      start: '08:30',
+      end: '09:10',
+    }));
+  }, [state.bellSchedule]);
+
+  if (!currentUser) return null;
+
+  const canSchedule = hasPermission(currentUser, 'schedule_manage', state.rolePermissions);
+  const canDuty = hasPermission(currentUser, 'duty_manage', state.rolePermissions);
+  const canQr = hasPermission(currentUser, 'qr_manage', state.rolePermissions);
   const getUserName = (id?: string) => state.users.find((u) => u.id === id)?.name || '—';
 
   const handleAddLesson = async (e: React.FormEvent) => {
@@ -170,10 +202,9 @@ export const SchedulePage: React.FC = () => {
     setAddLessonOpen(false);
   };
 
-  // Bilsa / Progmatic CSV parser: Gün;SaatNo;SaatAralığı;Şube;Ders;ÖğretmenAdı;Derslik
-  const handleCsvImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const lines = csvText
+  const parseAndImportText = async (rawText: string) => {
+    const lines = rawText
+      .replace(/^\uFEFF/, '')
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
@@ -181,12 +212,15 @@ export const SchedulePage: React.FC = () => {
 
     for (const line of lines) {
       if (line.toLowerCase().startsWith('gün') || line.toLowerCase().startsWith('gun')) continue;
-      const cols = line.split(/[;,]/).map((c) => c.trim().replace(/^"|"$/g, ''));
+      const cols = line.split(/[\t;,]/).map((c) => c.trim().replace(/^"|"$/g, ''));
       if (cols.length < 5) continue;
       const [dayRaw, periodRaw, timeRange, cls, subject, teacherName, room] = cols;
-      const day = (DAYS.find((d) => d.toLowerCase() === dayRaw.toLowerCase()) || 'Pazartesi') as DayOfWeek;
+      const day = (DAYS.find((d) => d.toLocaleLowerCase('tr-TR') === dayRaw.toLocaleLowerCase('tr-TR')) ||
+        'Pazartesi') as DayOfWeek;
       const matchedTeacher = state.users.find(
-        (u) => teacherName && u.name.toLowerCase().includes(teacherName.toLowerCase())
+        (u) =>
+          teacherName &&
+          u.name.toLocaleLowerCase('tr-TR').includes(teacherName.toLocaleLowerCase('tr-TR'))
       );
       parsed.push({
         day,
@@ -200,12 +234,42 @@ export const SchedulePage: React.FC = () => {
     }
 
     if (parsed.length === 0) {
-      notify('Geçerli satır bulunamadı', 'Format: Pazartesi;1;08:30 - 09:10;8-A;Matematik;Ad Soyad;201');
+      notify(
+        'Geçerli satır bulunamadı',
+        'Format: Pazartesi;1;08:30 - 09:10;8-A;Matematik;Ad Soyad;201',
+        'normal',
+        'warning'
+      );
       return;
     }
     await importLessons(parsed, replaceExisting);
     setCsvText('');
     setImportOpen(false);
+  };
+
+  const handleExcelFile = async (file?: File) => {
+    if (!file) return;
+    if (file.name.toLowerCase().endsWith('.csv') || file.name.toLowerCase().endsWith('.txt')) {
+      setCsvText(await file.text());
+      return;
+    }
+    try {
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await file.arrayBuffer());
+      const ws = wb.worksheets[0];
+      if (!ws) return;
+      const lines: string[] = [];
+      ws.eachRow((row) => {
+        const vals = (Array.isArray(row.values) ? row.values.slice(1) : []).map((v) =>
+          String(v ?? '').trim()
+        );
+        if (vals.filter(Boolean).length >= 5) lines.push(vals.join(';'));
+      });
+      setCsvText(lines.join('\n'));
+    } catch {
+      notify('Excel okunamadı', 'Geçerli bir .xlsx veya .csv seçin.', 'normal', 'danger');
+    }
   };
 
   const exportSubstitutionsCsv = () => {
@@ -226,36 +290,53 @@ export const SchedulePage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Mode Switcher */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              { id: 'lessons', label: 'Ders Programı' },
-              { id: 'duties', label: 'Nöbet & Defter' },
-              { id: 'dyk', label: `DYK / Etüt (${state.dykCourses.length})` },
-              { id: 'substitutions', label: `Aylık İkame Özeti (${substitutionSummary.reduce((s, x) => s + x.count, 0)})` },
-            ] as { id: typeof tab; label: string }[]
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
-                tab === t.id
-                  ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                  : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SegmentedRail
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: 'lessons', label: 'Ders Programı', badge: state.lessons.length },
+            { id: 'duties', label: 'Nöbet & Defter', badge: state.duties.length },
+            { id: 'dyk', label: 'DYK / Etüt', badge: state.dykCourses.length },
+            {
+              id: 'substitutions',
+              label: 'Aylık İkame Özeti',
+              badge: substitutionSummary.reduce((s, x) => s + x.count, 0),
+            },
+          ]}
+        />
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0">
+          {tab === 'lessons' && (
+            <div className="inline-flex p-0.5 rounded-xl glass-pill">
+              <button
+                type="button"
+                onClick={() => setLessonLayout('daily')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                  lessonLayout === 'daily'
+                    ? 'bg-[#CCFF00] text-[#0A0A0A]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" /> Günlük
+              </button>
+              <button
+                type="button"
+                onClick={() => setLessonLayout('matrix')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                  lessonLayout === 'matrix'
+                    ? 'bg-[#CCFF00] text-[#0A0A0A]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Haftalık Tablo
+              </button>
+            </div>
+          )}
           {tab === 'lessons' && canSchedule && (
             <>
               <GlassButton size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
-                <Upload className="w-3.5 h-3.5" /> Bilsa / CSV İçe Aktar
+                <Upload className="w-3.5 h-3.5" /> Bilsa / Excel
               </GlassButton>
               <GlassButton size="sm" variant="primary" onClick={() => setAddLessonOpen(true)}>
                 <Plus className="w-3.5 h-3.5" /> Ders Ekle
@@ -284,58 +365,143 @@ export const SchedulePage: React.FC = () => {
           )}
           {tab === 'substitutions' && (
             <GlassButton size="sm" variant="primary" onClick={exportSubstitutionsCsv}>
-              <FileSpreadsheet className="w-3.5 h-3.5" /> Excel / CSV Dışa Aktar
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Excel / CSV İndir
             </GlassButton>
           )}
         </div>
       </div>
 
-      {/* Day Pills for Lessons & Duties */}
+      {/* Filters & Day Pills */}
       {(tab === 'lessons' || tab === 'duties') && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
-            {DAYS.map((day) => (
-              <button
-                key={day}
-                type="button"
-                onClick={() => setSelectedDay(day)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
-                  selectedDay === day
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00]'
-                    : 'glass-pill text-[var(--text-secondary)]'
-                }`}
-              >
-                {day}
-              </button>
-            ))}
-          </div>
+        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {(tab === 'duties' || lessonLayout === 'daily') && (
+            <SegmentedRail
+              value={selectedDay}
+              onChange={setSelectedDay}
+              items={DAYS.map((d) => ({ id: d, label: d }))}
+            />
+          )}
 
           {tab === 'lessons' && (
-            <select
-              value={teacherFilter}
-              onChange={(e) => setTeacherFilter(e.target.value)}
-              className={`${inputClass} sm:w-64`}
-            >
-              <option value="all">Tüm Öğretmenler</option>
-              <option value="mine">Sadece Benim Derslerim</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} {t.branch ? `(${t.branch})` : ''}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+              <select
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                className={`${inputClass} sm:w-40`}
+              >
+                <option value="all">Tüm Şubeler</option>
+                {uniqueClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={teacherFilter}
+                onChange={(e) => setTeacherFilter(e.target.value)}
+                className={`${inputClass} sm:w-56`}
+              >
+                <option value="all">Tüm Öğretmenler</option>
+                <option value="mine">Benim Derslerim</option>
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>
       )}
 
-      {/* TAB 1: LESSONS */}
+      {/* TAB 1: LESSONS (DAILY CARDS OR 5-DAY WEEKLY MATRIX) */}
       {tab === 'lessons' && (
         <>
-          {dayLessons.length === 0 ? (
+          {state.lessons.length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="w-5 h-5" />}
               title="Ders kaydı bulunamadı"
-              description="Yetkili idareci 'Ders Ekle' veya 'Bilsa / CSV İçe Aktar' ile haftalık programı oluşturabilir."
+              description="Yetkili idareci 'Ders Ekle' veya 'Bilsa / Excel' butonuyla haftalık programı oluşturabilir."
+            />
+          ) : lessonLayout === 'matrix' ? (
+            <GlassCard className="p-0 overflow-x-auto">
+              <table className="w-full border-collapse text-xs min-w-[680px]">
+                <thead>
+                  <tr className="bg-[var(--surface-subtle)]">
+                    <th className="p-2.5 border-b border-r border-[var(--border-glass)] text-left w-24">
+                      Ders Saati
+                    </th>
+                    {DAYS.map((day) => (
+                      <th
+                        key={day}
+                        className="p-2.5 border-b border-r last:border-r-0 border-[var(--border-glass)] text-center font-bold"
+                      >
+                        {day}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {periodsList.map((bp) => (
+                    <tr key={bp.period} className="border-b last:border-b-0 border-[var(--border-glass)]">
+                      <td className="p-2 border-r border-[var(--border-glass)] bg-[var(--surface-subtle)]/40 tabular-nums">
+                        <p className="font-bold">{bp.label}</p>
+                        <p className="text-[10px] text-[var(--text-muted)]">
+                          {bp.start} - {bp.end}
+                        </p>
+                      </td>
+                      {DAYS.map((day) => {
+                        const cellLessons = filteredAllLessons.filter(
+                          (l) => l.day === day && l.period === bp.period
+                        );
+                        return (
+                          <td
+                            key={day}
+                            className="p-1.5 border-r last:border-r-0 border-[var(--border-glass)] align-top space-y-1.5"
+                          >
+                            {cellLessons.map((les) => {
+                              const sub = les.substituteTeacherId
+                                ? state.users.find((u) => u.id === les.substituteTeacherId)
+                                : null;
+                              return (
+                                <div
+                                  key={les.id}
+                                  onClick={() => {
+                                    if (canSchedule) {
+                                      setSubModalLesson(les);
+                                      setSubNote(les.substitutionNote || '');
+                                    }
+                                  }}
+                                  className={`p-2 rounded-xl border text-[11px] ${
+                                    sub
+                                      ? 'bg-[var(--semantic-warning-bg)] border-[var(--semantic-warning-border)]'
+                                      : 'glass-pill'
+                                  } ${canSchedule ? 'cursor-pointer hover:border-[var(--border-strong)]' : ''}`}
+                                >
+                                  <div className="font-extrabold">
+                                    {les.className} • {les.subject}
+                                  </div>
+                                  <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                                    {sub ? `İkame: ${sub.name}` : getUserName(les.teacherId)}
+                                    {les.room && les.room !== '-' ? ` (${les.room})` : ''}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </GlassCard>
+          ) : dayLessons.length === 0 ? (
+            <EmptyState
+              icon={<CalendarDays className="w-5 h-5" />}
+              title={`${selectedDay} günü için ders bulunamadı`}
+              description="Filtreyi değiştirebilir veya Haftalık Tablo görünümüne geçebilirsiniz."
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -347,14 +513,14 @@ export const SchedulePage: React.FC = () => {
                   <GlassCard key={lesson.id} highlighted={Boolean(sub)}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-sm flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-sm tabular-nums flex items-center justify-center shrink-0">
                           {lesson.period}.
                         </div>
                         <div className="min-w-0">
                           <p className="text-sm font-extrabold truncate">
                             {lesson.className} • {lesson.subject}
                           </p>
-                          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                          <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
                             {lesson.timeRange} • Derslik {lesson.room}
                           </p>
                           <p className="text-xs font-medium mt-1">
@@ -365,7 +531,7 @@ export const SchedulePage: React.FC = () => {
                           </p>
                           {sub && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              <GlassBadge variant="lime">İKAME: {sub.name}</GlassBadge>
+                              <GlassBadge variant="warning">İKAME: {sub.name}</GlassBadge>
                               {lesson.substitutionNote && (
                                 <span className="text-[11px] text-[var(--text-secondary)]">
                                   {lesson.substitutionNote}
@@ -388,13 +554,21 @@ export const SchedulePage: React.FC = () => {
                             }}
                           >
                             <UserCheck className="w-3.5 h-3.5" />
-                            {sub ? 'Değiştir' : 'İkame Ata'}
+                            {sub ? 'Değiştir' : 'İkame'}
                           </GlassButton>
                           <button
                             type="button"
-                            onClick={() => deleteLesson(lesson.id)}
+                            onClick={async () => {
+                              const ok = await confirmAction({
+                                title: 'Dersi Sil',
+                                message: `${lesson.className} ${lesson.subject} dersini silmek istiyor musunuz?`,
+                                confirmLabel: 'Sil',
+                                danger: true,
+                              });
+                              if (ok) deleteLesson(lesson.id);
+                            }}
                             aria-label="Dersi Sil"
-                            className="p-1.5 rounded-xl glass-pill hover:border-[#CCFF00] cursor-pointer"
+                            className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -409,7 +583,7 @@ export const SchedulePage: React.FC = () => {
         </>
       )}
 
-      {/* TAB 2: DUTIES & DUTY LOGS (WITH QR CHECK-IN + PRINTABLE WEEKLY PDF) */}
+      {/* TAB 2: DUTIES */}
       {tab === 'duties' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -428,7 +602,9 @@ export const SchedulePage: React.FC = () => {
                     <GlassBadge variant={duty.userId === currentUser.id ? 'lime' : 'outline'}>
                       {duty.roleLabel}
                     </GlassBadge>
-                    <span className="text-xs text-[var(--text-secondary)]">{duty.timeRange}</span>
+                    <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                      {duty.timeRange}
+                    </span>
                   </div>
                   <h4 className="text-sm font-bold">{duty.location}</h4>
                   <p className="text-xs text-[var(--text-secondary)] mt-1">
@@ -451,9 +627,17 @@ export const SchedulePage: React.FC = () => {
                     {canDuty && (
                       <button
                         type="button"
-                        onClick={() => deleteDuty(duty.id)}
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'Nöbeti Sil',
+                            message: `${duty.day} ${duty.location} nöbet kaydını silmek istiyor musunuz?`,
+                            confirmLabel: 'Sil',
+                            danger: true,
+                          });
+                          if (ok) deleteDuty(duty.id);
+                        }}
                         aria-label="Nöbeti Sil"
-                        className="p-1.5 rounded-xl glass-pill cursor-pointer"
+                        className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -464,7 +648,6 @@ export const SchedulePage: React.FC = () => {
             )}
           </div>
 
-          {/* Nöbet Defteri Gün Sonu Onay Kayıtları */}
           <GlassCard>
             <h3 className="text-sm font-bold mb-3">Nöbet Defteri Gün Sonu Onayları</h3>
             {state.dutyLogs.length === 0 ? (
@@ -475,13 +658,18 @@ export const SchedulePage: React.FC = () => {
             ) : (
               <div className="space-y-2">
                 {state.dutyLogs.map((log) => (
-                  <div key={log.id} className="p-3 rounded-2xl glass-pill flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div
+                    key={log.id}
+                    className="p-3 rounded-2xl glass-pill flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                        <GlassBadge variant={log.status === 'Sorunsuz Tamamlandı' ? 'lime' : 'inverted'}>
+                        <GlassBadge
+                          variant={log.status === 'Sorunsuz Tamamlandı' ? 'success' : 'warning'}
+                        >
                           {log.status}
                         </GlassBadge>
-                        {log.qrVerified && <GlassBadge variant="outline">QR Onaylı</GlassBadge>}
+                        {log.qrVerified && <GlassBadge variant="info">QR Onaylı</GlassBadge>}
                         <span className="font-bold">{log.location}</span>
                       </div>
                       <p className="text-[var(--text-secondary)]">
@@ -517,16 +705,24 @@ export const SchedulePage: React.FC = () => {
                     {canSchedule && (
                       <button
                         type="button"
-                        onClick={() => deleteDykCourse(c.id)}
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'DYK Kursunu Sil',
+                            message: `${c.title} kursunu silmek istiyor musunuz?`,
+                            confirmLabel: 'Sil',
+                            danger: true,
+                          });
+                          if (ok) deleteDykCourse(c.id);
+                        }}
                         aria-label="DYK Sil"
-                        className="p-1.5 rounded-xl glass-pill cursor-pointer"
+                        className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
                   <h4 className="text-sm font-extrabold">{c.title}</h4>
-                  <p className="text-xs text-[var(--text-secondary)] mt-1">
+                  <p className="text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
                     {c.day} • {c.timeRange} • Derslik {c.room}
                   </p>
                   <p className="text-xs font-semibold mt-1.5">Öğretmen: {getUserName(c.teacherId)}</p>
@@ -548,7 +744,10 @@ export const SchedulePage: React.FC = () => {
           ) : (
             <div className="space-y-2.5">
               {substitutionSummary.map((row, idx) => (
-                <div key={idx} className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
                   <div>
                     <p className="text-sm font-bold">{row.teacherName}</p>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -612,21 +811,37 @@ export const SchedulePage: React.FC = () => {
         </form>
       </GlassModal>
 
-      {/* BILSA / PROGMATIC CSV IMPORT MODAL */}
+      {/* BILSA / EXCEL / CSV IMPORT MODAL */}
       <GlassModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="Bilsa / Progmatic CSV Toplu İçe Aktar"
-        subtitle="Excel veya Bilsa çıktısını yapıştırın (Gün;SaatNo;SaatAralığı;Şube;Ders;Öğretmen;Derslik)"
+        title="Bilsa / e-Okul Excel & CSV Toplu İçe Aktar"
+        subtitle="Excel (.xlsx) dosyası seçin veya tabloyu yapıştırın (Gün;SaatNo;SaatAralığı;Şube;Ders;Öğretmen;Derslik)"
       >
-        <form onSubmit={handleCsvImport} className="space-y-3.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            parseAndImportText(csvText);
+          }}
+          className="space-y-3.5"
+        >
+          <label className="block border border-dashed border-[var(--border-strong)] rounded-2xl p-3.5 text-center cursor-pointer hover:bg-[var(--surface-hover)]">
+            <Upload className="w-5 h-5 mx-auto text-[var(--text-secondary)] mb-1" />
+            <span className="text-xs font-bold block">Excel (.xlsx) veya CSV Dosyası Yükle</span>
+            <input
+              type="file"
+              accept=".xlsx,.csv,.txt"
+              className="hidden"
+              onChange={(e) => handleExcelFile(e.target.files?.[0])}
+            />
+          </label>
           <textarea
-            rows={6}
+            rows={5}
             required
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
             placeholder={'Pazartesi;1;08:30 - 09:10;8-A;Türkçe;Ahmet Yılmaz;201\nPazartesi;2;09:20 - 10:00;7-B;Matematik;Ayşe Kaya;108'}
-            className={inputClass}
+            className={`${inputClass} font-mono`}
           />
           <label className="flex items-center gap-2 text-xs cursor-pointer">
             <input
@@ -787,30 +1002,61 @@ export const SchedulePage: React.FC = () => {
         open={Boolean(subModalLesson)}
         onClose={() => setSubModalLesson(null)}
         title="Boş Ders / İkame Öğretmen Ata"
-        subtitle={subModalLesson ? `${subModalLesson.day} • ${subModalLesson.period}. Ders • ${subModalLesson.className} ${subModalLesson.subject}` : ''}
+        subtitle={
+          subModalLesson
+            ? `${subModalLesson.day} • ${subModalLesson.period}. Ders • ${subModalLesson.className} ${subModalLesson.subject}`
+            : ''
+        }
       >
         {subModalLesson && (
           <div className="space-y-4">
             <div>
               <label className={labelClass}>İkame Nedeni / Not</label>
-              <input type="text" value={subNote} onChange={(e) => setSubNote(e.target.value)} placeholder="Örn: Raporlu / Seminer" className={inputClass} />
+              <input
+                type="text"
+                value={subNote}
+                onChange={(e) => setSubNote(e.target.value)}
+                placeholder="Örn: Raporlu / Seminer"
+                className={inputClass}
+              />
             </div>
             {subModalLesson.substituteTeacherId && (
-              <div className="flex items-center justify-between p-3 rounded-2xl glass-pill border-[#CCFF00]">
-                <span className="text-xs font-bold">Mevcut: {getUserName(subModalLesson.substituteTeacherId)}</span>
-                <GlassButton size="sm" variant="outline" onClick={async () => { await assignSubstitution(subModalLesson.id, undefined); setSubModalLesson(null); }}>
+              <div className="flex items-center justify-between p-3 rounded-2xl glass-pill">
+                <span className="text-xs font-bold">
+                  Mevcut: {getUserName(subModalLesson.substituteTeacherId)}
+                </span>
+                <GlassButton
+                  size="sm"
+                  variant="danger"
+                  onClick={async () => {
+                    await assignSubstitution(subModalLesson.id, undefined);
+                    setSubModalLesson(null);
+                  }}
+                >
                   <UserX className="w-3.5 h-3.5" /> Kaldır
                 </GlassButton>
               </div>
             )}
             <div className="space-y-2 max-h-60 overflow-y-auto">
               {availableTeachers.map((t) => (
-                <div key={t.id} className="flex items-center justify-between gap-2 p-3 rounded-2xl glass-pill">
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 p-3 rounded-2xl glass-pill"
+                >
                   <div>
                     <p className="text-xs font-bold">{t.name}</p>
-                    <p className="text-[11px] text-[var(--text-secondary)]">{t.branch || t.title}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {t.branch || t.title}
+                    </p>
                   </div>
-                  <GlassButton size="sm" variant="primary" onClick={async () => { await assignSubstitution(subModalLesson.id, t.id, subNote); setSubModalLesson(null); }}>
+                  <GlassButton
+                    size="sm"
+                    variant="primary"
+                    onClick={async () => {
+                      await assignSubstitution(subModalLesson.id, t.id, subNote);
+                      setSubModalLesson(null);
+                    }}
+                  >
                     Tek Tıkla Ata
                   </GlassButton>
                 </div>

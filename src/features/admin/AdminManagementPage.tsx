@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { Clock, Plus, ShieldCheck, UserCog, UserPlus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Clock, Plus, Search, ShieldCheck, UserCog, UserPlus } from 'lucide-react';
 import {
   GlassBadge,
   GlassButton,
   GlassCard,
   GlassModal,
+  SegmentedRail,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
@@ -24,6 +25,7 @@ export const AdminManagementPage: React.FC = () => {
   } = useApp();
 
   const [tab, setTab] = useState<'users' | 'roles' | 'bells'>('users');
+  const [searchQuery, setSearchQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editUser, setEditUser] = useState<User | null>(null);
 
@@ -39,17 +41,35 @@ export const AdminManagementPage: React.FC = () => {
   const [room, setRoom] = useState('');
   const [customRespText, setCustomRespText] = useState('');
 
-  // Edit user extra perms & responsibilities
+  // Edit user fields (now includes branch, staffType, active, canInvigilate, maxDailyExams!)
+  const [editName, setEditName] = useState('');
   const [editPerms, setEditPerms] = useState<PermissionKey[]>([]);
   const [editResps, setEditResps] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('teacher');
+  const [editStaffType, setEditStaffType] = useState<StaffType>('memur');
   const [editTitle, setEditTitle] = useState('');
+  const [editBranch, setEditBranch] = useState('');
   const [editShift, setEditShift] = useState('');
   const [editRoom, setEditRoom] = useState('');
+  const [editCanInvig, setEditCanInvig] = useState(true);
+  const [editMaxDaily, setEditMaxDaily] = useState('2');
+  const [editActive, setEditActive] = useState(true);
   const [editPassword, setEditPassword] = useState('');
 
   // Bell schedule local editor
   const [bells, setBells] = useState<BellPeriod[]>(() => state.bellSchedule);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return state.users;
+    return state.users.filter(
+      (u) =>
+        u.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        u.email.toLocaleLowerCase('tr-TR').includes(q) ||
+        u.title.toLocaleLowerCase('tr-TR').includes(q) ||
+        (u.branch && u.branch.toLocaleLowerCase('tr-TR').includes(q))
+    );
+  }, [state.users, searchQuery]);
 
   if (!currentUser) return null;
   const canManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
@@ -79,6 +99,8 @@ export const AdminManagementPage: React.FC = () => {
       branch: branch.trim() || undefined,
       shift: shift.trim() || undefined,
       room: room.trim() || undefined,
+      canInvigilate: role === 'teacher',
+      maxDailyExams: 2,
       customResponsibilities: customRespText
         .split(',')
         .map((s) => s.trim())
@@ -97,12 +119,18 @@ export const AdminManagementPage: React.FC = () => {
 
   const openEditModal = (u: User) => {
     setEditUser(u);
+    setEditName(u.name);
     setEditPerms(u.extraPermissions || []);
     setEditResps((u.customResponsibilities || []).join(', '));
     setEditRole(u.role);
+    setEditStaffType(u.staffType || 'memur');
     setEditTitle(u.title);
+    setEditBranch(u.branch || '');
     setEditShift(u.shift || '');
     setEditRoom(u.room || '');
+    setEditCanInvig(u.canInvigilate ?? (u.role === 'teacher'));
+    setEditMaxDaily(String(u.maxDailyExams || 2));
+    setEditActive(u.active);
     setEditPassword('');
   };
 
@@ -110,10 +138,16 @@ export const AdminManagementPage: React.FC = () => {
     e.preventDefault();
     if (!editUser) return;
     await updateUser(editUser.id, {
+      name: editName.trim() || editUser.name,
       role: editUser.isSuperAdmin ? editUser.role : editRole,
+      staffType: editRole === 'staff' ? editStaffType : undefined,
       title: editTitle,
-      shift: editShift || undefined,
-      room: editRoom || undefined,
+      branch: editBranch.trim(),
+      shift: editShift.trim(),
+      room: editRoom.trim(),
+      canInvigilate: editCanInvig,
+      maxDailyExams: Number(editMaxDaily) || 2,
+      active: editUser.isSuperAdmin ? true : editActive,
       extraPermissions: editPerms,
       customResponsibilities: editResps
         .split(',')
@@ -137,42 +171,22 @@ export const AdminManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-2xl glass-pill">
-          <button
-            type="button"
-            onClick={() => setTab('users')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-              tab === 'users' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            Personel & Sorumluluklar ({state.users.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('roles')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-              tab === 'roles' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            Rol Yetki Matrisi
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setBells(state.bellSchedule);
-              setTab('bells');
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-              tab === 'bells' ? 'bg-[#CCFF00] text-[#0A0A0A]' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            Zil Saatleri
-          </button>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SegmentedRail
+          value={tab}
+          onChange={(next) => {
+            if (next === 'bells') setBells(state.bellSchedule);
+            setTab(next);
+          }}
+          items={[
+            { id: 'users', label: 'Personel & Sorumluluklar', badge: state.users.length },
+            { id: 'roles', label: 'Rol Yetki Matrisi' },
+            { id: 'bells', label: 'Zil Saatleri', badge: state.bellSchedule.length },
+          ]}
+        />
 
         {tab === 'users' && (
-          <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
             <UserPlus className="w-4 h-4" />
             Yeni Personel Ekle
           </GlassButton>
@@ -181,54 +195,72 @@ export const AdminManagementPage: React.FC = () => {
 
       {/* TAB 1: USERS */}
       {tab === 'users' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {state.users.map((u) => (
-            <GlassCard key={u.id} highlighted={u.isSuperAdmin}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-xs flex items-center justify-center shrink-0">
-                    {u.avatarInitials}
-                  </div>
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-bold truncate">{u.name}</h4>
-                    <p className="text-xs text-[var(--text-secondary)] truncate">{u.email}</p>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">{u.title}</p>
-                  </div>
-                </div>
-                <GlassBadge variant={u.isSuperAdmin ? 'lime' : 'outline'}>
-                  {getRoleLabel(u.role, u.staffType)}
-                </GlassBadge>
-              </div>
+        <div className="space-y-3.5">
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Ad, e-posta, ünvan veya branş ara..."
+              className={`${inputClass} pl-10`}
+            />
+          </div>
 
-              {(u.customResponsibilities?.length || u.extraPermissions?.length) ? (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {u.customResponsibilities?.map((r, i) => (
-                    <GlassBadge key={`r-${i}`} variant="lime">
-                      {r}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {filteredUsers.map((u) => (
+              <GlassCard key={u.id} highlighted={u.isSuperAdmin}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-xs flex items-center justify-center shrink-0">
+                      {u.avatarInitials}
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-bold truncate">{u.name}</h4>
+                      <p className="text-xs text-[var(--text-secondary)] truncate">{u.email}</p>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        {u.title} {u.branch ? `• ${u.branch}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <GlassBadge variant={u.isSuperAdmin ? 'lime' : 'outline'}>
+                      {getRoleLabel(u.role, u.staffType)}
                     </GlassBadge>
-                  ))}
-                  {u.extraPermissions?.map((p) => {
-                    const meta = ALL_PERMISSIONS.find((x) => x.key === p);
-                    return (
-                      <GlassBadge key={p} variant="default">
-                        +{meta?.label || p}
-                      </GlassBadge>
-                    );
-                  })}
+                    {!u.active && <GlassBadge variant="danger">Pasif</GlassBadge>}
+                  </div>
                 </div>
-              ) : null}
 
-              <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex items-center justify-between gap-2">
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {u.active ? 'Aktif Hesap' : 'Pasif'}
-                </span>
-                <GlassButton size="sm" variant="secondary" onClick={() => openEditModal(u)}>
-                  <UserCog className="w-3.5 h-3.5" />
-                  Yetki & Sorumluluk Ata
-                </GlassButton>
-              </div>
-            </GlassCard>
-          ))}
+                {(u.customResponsibilities?.length || u.extraPermissions?.length) ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {u.customResponsibilities?.map((r, i) => (
+                      <GlassBadge key={`r-${i}`} variant="lime">
+                        {r}
+                      </GlassBadge>
+                    ))}
+                    {u.extraPermissions?.map((p) => {
+                      const meta = ALL_PERMISSIONS.find((x) => x.key === p);
+                      return (
+                        <GlassBadge key={p} variant="info">
+                          +{meta?.label || p}
+                        </GlassBadge>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {u.canInvigilate === false ? 'Gözetmenlik Muaf' : `Maks. ${u.maxDailyExams || 2} sınav/gün`}
+                  </span>
+                  <GlassButton size="sm" variant="secondary" onClick={() => openEditModal(u)}>
+                    <UserCog className="w-3.5 h-3.5" />
+                    Düzenle & Yetki Ata
+                  </GlassButton>
+                </div>
+              </GlassCard>
+            ))}
+          </div>
         </div>
       )}
 
@@ -241,8 +273,8 @@ export const AdminManagementPage: React.FC = () => {
               <h3 className="text-sm font-bold">Dinamik Rol Yetki Matrisi</h3>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              Burada yaptığınız değişiklikler tüm bağlı cihazlarda anında senkronize olur. Okul
-              Müdürü her zaman tam yetkiye sahiptir; Veli (`parent`) rolü Faz 1 kapsamında kapalıdır.
+              Değişiklikler tüm bağlı telefon ve bilgisayarlarda anında senkronize olur. Okul Müdürü
+              her zaman tam yetkiye sahiptir.
             </p>
           </GlassCard>
 
@@ -276,14 +308,14 @@ export const AdminManagementPage: React.FC = () => {
       {/* TAB 3: BELL SCHEDULE */}
       {tab === 'bells' && (
         <GlassCard className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
-                Okul Zil Saatleri (Canlı Geri Sayım Şeridi)
+                Okul Zil Saatleri (Canlı Geri Sayım & Sınav Seansları)
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Üst bardaki canlı ders/teneffüs göstergesi bu saatlere göre çalışır.
+                Üst bardaki canlı ders/teneffüs göstergesi ve Sınav Panosu seansları bu saatleri baz alır.
               </p>
             </div>
             <GlassButton
@@ -344,7 +376,7 @@ export const AdminManagementPage: React.FC = () => {
                 />
                 <GlassButton
                   size="sm"
-                  variant="outline"
+                  variant="danger"
                   onClick={() => setBells((prev) => prev.filter((_, i) => i !== idx))}
                 >
                   Sil
@@ -449,7 +481,7 @@ export const AdminManagementPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelClass}>Branş (Opsiyonel)</label>
+              <label className={labelClass}>Branş / Zümre (Opsiyonel)</label>
               <input
                 type="text"
                 value={branch}
@@ -505,16 +537,26 @@ export const AdminManagementPage: React.FC = () => {
         </form>
       </GlassModal>
 
-      {/* EDIT USER PERMISSIONS & RESPONSIBILITIES MODAL */}
+      {/* EDIT USER MODAL */}
       <GlassModal
         open={Boolean(editUser)}
         onClose={() => setEditUser(null)}
-        title="Yetki & Sorumluluk Atama"
+        title="Personel Bilgisi, Gözetmenlik & Yetki Düzenle"
         subtitle={editUser ? `${editUser.name} (${editUser.email})` : ''}
       >
         {editUser && (
-          <form onSubmit={handleSaveUserEdit} className="space-y-4">
+          <form onSubmit={handleSaveUserEdit} className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelClass}>Ad Soyad</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
               {!editUser.isSuperAdmin && (
                 <div>
                   <label className={labelClass}>Rol</label>
@@ -530,12 +572,40 @@ export const AdminManagementPage: React.FC = () => {
                   </select>
                 </div>
               )}
+            </div>
+
+            {editRole === 'staff' && (
+              <div>
+                <label className={labelClass}>Destek Personeli Türü</label>
+                <select
+                  value={editStaffType}
+                  onChange={(e) => setEditStaffType(e.target.value as StaffType)}
+                  className={inputClass}
+                >
+                  <option value="memur">Memur</option>
+                  <option value="hizmetli">Hizmetli</option>
+                  <option value="guvenlik">Güvenlik</option>
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className={labelClass}>Ünvan</label>
                 <input
                   type="text"
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Branş / Zümre</label>
+                <input
+                  type="text"
+                  value={editBranch}
+                  onChange={(e) => setEditBranch(e.target.value)}
+                  placeholder="Örn: Matematik"
                   className={inputClass}
                 />
               </div>
@@ -552,14 +622,35 @@ export const AdminManagementPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className={labelClass}>Vardiya</label>
+                <label className={labelClass}>Günlük Maks. Sınav Gözetmenliği</label>
                 <input
-                  type="text"
-                  value={editShift}
-                  onChange={(e) => setEditShift(e.target.value)}
+                  type="number"
+                  min={1}
+                  max={6}
+                  value={editMaxDaily}
+                  onChange={(e) => setEditMaxDaily(e.target.value)}
                   className={inputClass}
                 />
               </div>
+            </div>
+
+            <div className="p-3 rounded-2xl glass-pill space-y-3">
+              <LiquidGlassToggle
+                size="sm"
+                checked={editCanInvig}
+                onChange={setEditCanInvig}
+                label="Sınav Gözetmenliği Havuzuna Dahil"
+                description="Kapatıldığında otomatik gözetmen dağıtımından muaf tutulur"
+              />
+              {!editUser.isSuperAdmin && (
+                <LiquidGlassToggle
+                  size="sm"
+                  checked={editActive}
+                  onChange={setEditActive}
+                  label="Aktif Personel Hesabı"
+                  description="Kapatıldığında personel sisteme giriş yapamaz"
+                />
+              )}
             </div>
 
             <div>
@@ -568,13 +659,13 @@ export const AdminManagementPage: React.FC = () => {
                 type="text"
                 value={editResps}
                 onChange={(e) => setEditResps(e.target.value)}
-                placeholder="Örn: Ders Programı Sorumlusu, Sınav Komisyonu"
+                placeholder="Örn: Sınav Koordinatörü, DYK Sorumlusu"
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Yeni Şifre (Değiştirmek istemiyorsanız boş bırakın)</label>
+              <label className={labelClass}>Yeni Şifre Belirle (Değişmeyecekse boş bırakın)</label>
               <input
                 type="password"
                 value={editPassword}

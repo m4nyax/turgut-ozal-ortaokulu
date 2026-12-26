@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { Calendar, CheckSquare, MapPin, Plus, QrCode, Square, Users } from 'lucide-react';
+import {
+  Calendar,
+  CheckCircle2,
+  CheckSquare,
+  MapPin,
+  Plus,
+  QrCode,
+  Square,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
@@ -14,15 +24,26 @@ import { useApp } from '@/context/AppContext';
 import { hasPermission } from '@/utils/rbac';
 
 export const MeetingsPage: React.FC = () => {
-  const { state, currentUser, createMeeting, toggleMeetingAction, addMeetingDecision } = useApp();
+  const {
+    state,
+    currentUser,
+    createMeeting,
+    updateMeetingStatus,
+    deleteMeeting,
+    toggleMeetingAction,
+    addMeetingAction,
+    addMeetingDecision,
+    confirmAction,
+  } = useApp();
+
   const [decisionInputs, setDecisionInputs] = useState<Record<string, string>>({});
+  const [actionInputs, setActionInputs] = useState<Record<string, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [qrMeeting, setQrMeeting] = useState<{ open: boolean; id?: string; label: string }>({
     open: false,
     label: '',
   });
 
-  // Create form state
   const [title, setTitle] = useState('');
   const [group, setGroup] = useState('Tüm Öğretmenler & İdare');
   const [date, setDate] = useState('');
@@ -38,6 +59,13 @@ export const MeetingsPage: React.FC = () => {
     if (!val) return;
     addMeetingDecision(meetingId, val);
     setDecisionInputs((prev) => ({ ...prev, [meetingId]: '' }));
+  };
+
+  const handleAddAction = (meetingId: string) => {
+    const val = actionInputs[meetingId]?.trim();
+    if (!val) return;
+    addMeetingAction(meetingId, val, currentUser.name);
+    setActionInputs((prev) => ({ ...prev, [meetingId]: '' }));
   };
 
   const handleCreateMeeting = (e: React.FormEvent) => {
@@ -65,7 +93,7 @@ export const MeetingsPage: React.FC = () => {
     <div className="space-y-4">
       {mgmt && (
         <div className="flex justify-end">
-          <GlassButton variant="primary" onClick={() => setCreateOpen(true)}>
+          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
             <Plus className="w-4 h-4" />
             Yeni Toplantı Oluştur
           </GlassButton>
@@ -86,13 +114,13 @@ export const MeetingsPage: React.FC = () => {
           <GlassCard key={meeting.id} highlighted={meeting.status === 'Yaklaşan'}>
             <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
               <div className="flex flex-wrap items-center gap-1.5">
-                <GlassBadge variant={meeting.status === 'Yaklaşan' ? 'lime' : 'default'}>
+                <GlassBadge variant={meeting.status === 'Yaklaşan' ? 'lime' : 'success'}>
                   {meeting.status}
                 </GlassBadge>
                 <GlassBadge variant="outline">{meeting.group}</GlassBadge>
               </div>
-              <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
-                <span className="inline-flex items-center gap-1">
+              <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1 tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   {meeting.date} • {meeting.time}
                 </span>
@@ -100,30 +128,64 @@ export const MeetingsPage: React.FC = () => {
                   <MapPin className="w-3.5 h-3.5" />
                   {meeting.location}
                 </span>
+                {mgmt && (
+                  <button
+                    type="button"
+                    aria-label="Toplantıyı Sil"
+                    onClick={async () => {
+                      const ok = await confirmAction({
+                        title: 'Toplantıyı Sil',
+                        message: `"${meeting.title}" kaydını silmek istiyor musunuz?`,
+                        confirmLabel: 'Sil',
+                        danger: true,
+                      });
+                      if (ok) deleteMeeting(meeting.id);
+                    }}
+                    className="p-1 rounded-lg hover:bg-[var(--semantic-danger-bg)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
             <h3 className="text-base font-bold text-[var(--text-primary)]">{meeting.title}</h3>
-            <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
               <p className="text-xs text-[var(--text-secondary)]">
                 Düzenleyen: {meeting.organizerName} • Katılımcı: {(meeting.attendees || []).length}
               </p>
               {mgmt && (
-                <GlassButton
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    setQrMeeting({ open: true, id: meeting.id, label: `Yoklama: ${meeting.title}` })
-                  }
-                >
-                  <QrCode className="w-3.5 h-3.5" /> QR Yoklama Aç
-                </GlassButton>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <GlassButton
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      updateMeetingStatus(
+                        meeting.id,
+                        meeting.status === 'Yaklaşan' ? 'Tamamlandı' : 'Yaklaşan'
+                      )
+                    }
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {meeting.status === 'Yaklaşan' ? 'Tamamlandı Yap' : 'Yaklaşan Yap'}
+                  </GlassButton>
+                  <GlassButton
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setQrMeeting({ open: true, id: meeting.id, label: `Yoklama: ${meeting.title}` })
+                    }
+                  >
+                    <QrCode className="w-3.5 h-3.5" /> QR Yoklama
+                  </GlassButton>
+                </div>
               )}
             </div>
+
             {(meeting.attendees || []).length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {(meeting.attendees || []).map((att, idx) => (
-                  <GlassBadge key={idx} variant={att.viaQr ? 'lime' : 'default'}>
+                  <GlassBadge key={idx} variant={att.viaQr ? 'success' : 'default'}>
                     <Users className="w-3 h-3" /> {att.name} {att.viaQr ? '(QR)' : ''}
                   </GlassBadge>
                 ))}
@@ -131,7 +193,6 @@ export const MeetingsPage: React.FC = () => {
             )}
 
             <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Agenda & Decisions */}
               <div className="space-y-3">
                 <div className="p-3.5 rounded-2xl glass-pill">
                   <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-2">
@@ -176,8 +237,7 @@ export const MeetingsPage: React.FC = () => {
                           }
                         }}
                         placeholder="Yeni karar notu ekle..."
-                        aria-label="Yeni karar notu"
-                        className={`${inputClass} py-1.5 text-xs`}
+                        className={inputClass}
                       />
                       <GlassButton
                         size="sm"
@@ -192,8 +252,7 @@ export const MeetingsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Action Items Checklist */}
-              <div className="p-3.5 rounded-2xl glass-pill flex flex-col justify-between">
+              <div className="p-3.5 rounded-2xl glass-pill flex flex-col justify-between gap-3">
                 <div>
                   <div className="flex items-center justify-between mb-2.5">
                     <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
@@ -208,7 +267,7 @@ export const MeetingsPage: React.FC = () => {
                       Bu toplantı için tanımlı aksiyon maddesi yok.
                     </p>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       {meeting.actionItems.map((ai) => (
                         <button
                           key={ai.id}
@@ -217,7 +276,7 @@ export const MeetingsPage: React.FC = () => {
                           className="w-full flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-[var(--surface-hover)] text-left cursor-pointer transition-colors"
                         >
                           {ai.completed ? (
-                            <CheckSquare className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" />
+                            <CheckSquare className="w-4 h-4 text-[var(--semantic-success)] shrink-0 mt-0.5" />
                           ) : (
                             <Square className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                           )}
@@ -240,6 +299,37 @@ export const MeetingsPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {mgmt && (
+                  <div className="flex gap-2 pt-2 border-t border-[var(--border-glass)]">
+                    <input
+                      type="text"
+                      value={actionInputs[meeting.id] || ''}
+                      onChange={(e) =>
+                        setActionInputs((prev) => ({
+                          ...prev,
+                          [meeting.id]: e.target.value,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddAction(meeting.id);
+                        }
+                      }}
+                      placeholder="Yeni aksiyon görevi ekle..."
+                      className={inputClass}
+                    />
+                    <GlassButton
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Aksiyon Ekle"
+                      onClick={() => handleAddAction(meeting.id)}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </GlassButton>
+                  </div>
+                )}
               </div>
             </div>
           </GlassCard>
@@ -261,7 +351,7 @@ export const MeetingsPage: React.FC = () => {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Örn: Mart Ayı Zümre Başkanları Kurulu"
+              placeholder="Örn: Zümre Başkanları Kurulu"
               className={inputClass}
             />
           </div>
@@ -291,22 +381,20 @@ export const MeetingsPage: React.FC = () => {
             <div>
               <label className={labelClass}>Tarih</label>
               <input
-                type="text"
+                type="date"
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                placeholder="Örn: Gelecek Çarşamba"
                 className={inputClass}
               />
             </div>
             <div>
               <label className={labelClass}>Saat</label>
               <input
-                type="text"
+                type="time"
                 required
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                placeholder="15:15"
                 className={inputClass}
               />
             </div>
@@ -317,7 +405,7 @@ export const MeetingsPage: React.FC = () => {
               rows={3}
               value={agendaText}
               onChange={(e) => setAgendaText(e.target.value)}
-              placeholder={'1. Dönem içi ölçme-değerlendirme\n2. Nöbet düzeni değerlendirmesi'}
+              placeholder={'1. Ortak yazılı değerlendirmesi\n2. Nöbet düzeni'}
               className={inputClass}
             />
           </div>
@@ -331,6 +419,7 @@ export const MeetingsPage: React.FC = () => {
           </div>
         </form>
       </GlassModal>
+
       <QrActionModal
         open={qrMeeting.open}
         onClose={() => setQrMeeting({ open: false, label: '' })}

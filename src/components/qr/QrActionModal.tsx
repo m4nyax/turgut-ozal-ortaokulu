@@ -15,6 +15,14 @@ interface QrActionModalProps {
   defaultLabel?: string;
 }
 
+const QR_KIND_LABELS: Record<QrTokenKind, string> = {
+  duty_checkin: 'Nöbet Kontrol Noktası',
+  meeting_attendance: 'Toplantı Katılım Yoklaması',
+  task_close: 'Saha İş Emri Kapanış Onayı',
+  visitor_pass: 'Ziyaretçi Geçiş Onayı',
+  exam_envelope: 'Sınav Evrak Zarfı Teslim Onayı',
+};
+
 export const QrActionModal: React.FC<QrActionModalProps> = ({
   open,
   onClose,
@@ -31,18 +39,26 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
   const [codeInput, setCodeInput] = useState('');
   const [verifiedToken, setVerifiedToken] = useState<QrToken | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+  const verifyingRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       setMode(initialMode);
       setLabel(defaultLabel);
+      setToken(null);
       setVerifiedToken(null);
       setCodeInput('');
+      setCameraError(null);
     } else {
       stopCamera();
     }
+    return () => stopCamera();
   }, [open, initialMode, defaultLabel]);
 
   useEffect(() => {
@@ -58,6 +74,11 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
   const stopCamera = () => {
     setCameraActive(false);
+    verifyingRef.current = false;
+    if (scanTimerRef.current) {
+      window.clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -71,46 +92,100 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
   const handleVerify = async (codeToCheck?: string) => {
     const c = (codeToCheck ?? codeInput).trim();
-    if (!c) return;
-    const res = await verifyQrCode(c);
-    setVerifiedToken(res);
-    setCodeInput('');
-    stopCamera();
+    if (!c || verifyingRef.current) return;
+    verifyingRef.current = true;
+    try {
+      const res = await verifyQrCode(c);
+      setVerifiedToken(res);
+      setCodeInput('');
+      stopCamera();
+    } finally {
+      verifyingRef.current = false;
+    }
   };
 
+  /**
+   * Universal iOS Safari/PWA + Android Chrome Camera QR Scanner:
+   * - Uses native BarcodeDetector when available (Android Chrome)
+   * - Uses pure-JS Canvas jsQR frame decoding on iPhone / iPad Safari & PWA!
+   */
   const startCameraScan = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) return;
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Tarayıcınız kamera erişimini desteklemiyor. 6 haneli kodu elle girebilirsiniz.');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
       });
       streamRef.current = stream;
       setCameraActive(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      // Native BarcodeDetector (Chrome/Edge/Android)
-      const BD = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-      if (BD && videoRef.current) {
-        const detector = new BD({ formats: ['qr_code'] });
-        const scanLoop = async () => {
-          if (!streamRef.current || !videoRef.current) return;
+
+      // Wait a microtask so <video> is mounted
+      await new Promise((r) => window.setTimeout(r, 50));
+      const video = videoRef.current;
+      if (!video) return;
+      video.setAttribute('playsinline', 'true');
+      video.srcObject = stream;
+      await video.play();
+
+      const NativeBD = (
+        window as unknown as {
+          BarcodeDetector?: new (opts: { formats: string[] }) => {
+            detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
+          };
+        }
+      ).BarcodeDetector;
+
+      const detector = NativeBD ? new NativeBD({ formats: ['qr_code'] }) : null;
+      const { default: jsQR } = await import('jsqr');
+
+      scanTimerRef.current = window.setInterval(async () => {
+        if (!streamRef.current || !videoRef.current || verifyingRef.current) return;
+        const vid = videoRef.current;
+        if (vid.readyState < 2 || vid.videoWidth === 0) return;
+
+        // 1. Fast path: Native BarcodeDetector (Android / Desktop Chrome)
+        if (detector) {
           try {
-            const codes = await detector.detect(videoRef.current);
+            const codes = await detector.detect(vid);
             if (codes.length > 0 && codes[0].rawValue) {
               await handleVerify(codes[0].rawValue);
               return;
             }
           } catch {
-            // continue scanning
+            // fall through to jsQR canvas fallback
           }
-          requestAnimationFrame(scanLoop);
-        };
-        requestAnimationFrame(scanLoop);
-      }
+        }
+
+        // 2. Universal path: jsQR canvas decoding (100% compatible with iOS Safari & iPhone PWA!)
+        try {
+          if (!canvasRef.current) {
+            canvasRef.current = document.createElement('canvas');
+          }
+          const canvas = canvasRef.current;
+          const scale = Math.min(1, 480 / Math.max(vid.videoWidth, vid.videoHeight));
+          const w = Math.max(1, Math.round(vid.videoWidth * scale));
+          const h = Math.max(1, Math.round(vid.videoHeight * scale));
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(vid, 0, 0, w, h);
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const found = jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
+          if (found && found.data) {
+            await handleVerify(found.data);
+          }
+        } catch {
+          // continue next frame
+        }
+      }, 140);
     } catch {
       stopCamera();
+      setCameraError('Kamera izni verilmedi veya kamera kullanılamıyor. 6 haneli kodu elle girebilirsiniz.');
     }
   };
 
@@ -122,7 +197,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
         onClose();
       }}
       title="QR Kodlu Onay & Doğrulama"
-      subtitle="Nöbet, toplantı yoklaması, saha iş emri ve ziyaretçi geçiş onayı"
+      subtitle="Nöbet, toplantı yoklaması, sınav evrak zarfı, iş emri ve ziyaretçi geçiş onayı"
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl glass-pill">
@@ -132,7 +207,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
               stopCamera();
               setMode('generate');
             }}
-            className={`py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer ${
+            className={`min-h-[38px] py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
               mode === 'generate'
                 ? 'bg-[#CCFF00] text-[#0A0A0A]'
                 : 'text-[var(--text-secondary)]'
@@ -143,7 +218,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
           <button
             type="button"
             onClick={() => setMode('verify')}
-            className={`py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer ${
+            className={`min-h-[38px] py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
               mode === 'verify'
                 ? 'bg-[#CCFF00] text-[#0A0A0A]'
                 : 'text-[var(--text-secondary)]'
@@ -155,6 +230,10 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
         {mode === 'generate' ? (
           <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[var(--text-secondary)]">Onay Türü:</span>
+              <GlassBadge variant="info">{QR_KIND_LABELS[kind]}</GlassBadge>
+            </div>
             <div>
               <label className={labelClass}>Onay Noktası / Açıklama</label>
               <input
@@ -181,7 +260,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                 )}
                 <div className="text-center">
                   <p className="text-xs text-[var(--text-secondary)]">6 Haneli Manuel Doğrulama Kodu</p>
-                  <p className="text-2xl font-extrabold tracking-[0.25em] mt-0.5">{token.code}</p>
+                  <p className="text-2xl font-extrabold tracking-[0.25em] tabular-nums mt-0.5">{token.code}</p>
                   <p className="text-xs text-[var(--text-secondary)] mt-1">{token.label}</p>
                 </div>
                 <GlassButton size="sm" variant="secondary" onClick={() => setToken(null)}>
@@ -194,12 +273,19 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
           <div className="space-y-4">
             {cameraActive ? (
               <div className="space-y-2">
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  className="w-full h-56 object-cover rounded-2xl border-2 border-[#CCFF00] bg-black"
-                />
+                <div className="relative rounded-2xl overflow-hidden border-2 border-[#CCFF00] bg-black">
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    autoPlay
+                    muted
+                    className="w-full h-56 object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-6 border-2 border-[#CCFF00]/60 rounded-xl" />
+                </div>
+                <p className="text-[11px] text-center text-[var(--text-secondary)]">
+                  QR kodu çerçeve içine hizalayın (iPhone & Android otomatik algılar)
+                </p>
                 <GlassButton size="sm" variant="outline" className="w-full" onClick={stopCamera}>
                   Kamerayı Kapat
                 </GlassButton>
@@ -207,8 +293,14 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
             ) : (
               <GlassButton variant="secondary" className="w-full" onClick={startCameraScan}>
                 <Camera className="w-4 h-4" />
-                Kamerayla QR Tara
+                Kamerayla QR Tara (iOS & Android)
               </GlassButton>
+            )}
+
+            {cameraError && (
+              <div className="p-3 rounded-xl bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)] text-xs">
+                {cameraError}
+              </div>
             )}
 
             <div className="space-y-2">
@@ -219,7 +311,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
                   placeholder="Örn: A4F92C"
-                  className={`${inputClass} uppercase tracking-widest font-bold`}
+                  className={`${inputClass} uppercase tracking-widest font-bold tabular-nums`}
                 />
                 <GlassButton variant="primary" onClick={() => handleVerify()}>
                   <ScanLine className="w-4 h-4" />
@@ -229,8 +321,8 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
             </div>
 
             {verifiedToken && (
-              <div className="p-3.5 rounded-2xl border border-[#CCFF00] bg-[#CCFF00]/10 flex items-start gap-2.5">
-                <CheckCircle2 className="w-5 h-5 text-[var(--accent-ink)] shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-2xl border border-[var(--semantic-success-border)] bg-[var(--semantic-success-bg)] flex items-start gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-[var(--semantic-success)] shrink-0 mt-0.5" />
                 <div className="text-xs">
                   <p className="font-bold text-[var(--text-primary)]">
                     QR Onayı Başarıyla Kaydedildi!
@@ -238,7 +330,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                   <p className="text-[var(--text-secondary)] mt-0.5">
                     {verifiedToken.label} • Saat {formatTimeClock(new Date().toISOString())}
                   </p>
-                  <GlassBadge variant="lime" className="mt-1.5">
+                  <GlassBadge variant="success" className="mt-1.5">
                     Kod: {verifiedToken.code}
                   </GlassBadge>
                 </div>

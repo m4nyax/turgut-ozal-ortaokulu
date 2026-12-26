@@ -1,4 +1,4 @@
-const CACHE_NAME = 'too-pwa-v3';
+const CACHE_NAME = 'too-pwa-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -84,8 +84,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // Never cache live API or SSE endpoints
-  if (url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
+    return;
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith(
