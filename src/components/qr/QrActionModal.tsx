@@ -4,15 +4,20 @@ import QRCode from 'qrcode';
 import {
   ArrowRight,
   Camera,
+  Check,
   CheckCircle2,
+  ClipboardCheck,
+  ClipboardList,
   Copy,
   Download,
+  MapPin,
   Maximize2,
   Minimize2,
   Printer,
   QrCode,
   RefreshCw,
   ScanLine,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import {
@@ -44,6 +49,29 @@ interface QrActionModalProps {
   defaultLabel?: string;
 }
 
+const QR_USE_CASE_CARDS = [
+  {
+    icon: MapPin,
+    title: 'Nöbet Kontrolü',
+    desc: 'Kat ve bahçe nöbet noktası onayı',
+  },
+  {
+    icon: ClipboardList,
+    title: 'Toplantı Yoklaması',
+    desc: 'Kurul ve zümre dijital katılım imzası',
+  },
+  {
+    icon: ClipboardCheck,
+    title: 'Sınav Zarfı Teslimi',
+    desc: 'Gözetmene teslim ve idareye iade',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Ziyaretçi & Saha',
+    desc: 'Kapı çıkış fişi ve derslik arıza etiketi',
+  },
+];
+
 export const QrActionModal: React.FC<QrActionModalProps> = ({
   open,
   onClose,
@@ -65,6 +93,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
   const [generating, setGenerating] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [fullscreenBoard, setFullscreenBoard] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   const [codeInput, setCodeInput] = useState('');
   const [verifyResult, setVerifyResult] = useState<QrVerifyResponse | null>(null);
@@ -77,7 +106,6 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
   const scanTimerRef = useRef<number | null>(null);
   const verifyingRef = useRef(false);
 
-  // Live SSE-synced token so smartboard/admin sees live attendees/scans in real time!
   const existingMatch = useMemo(() => {
     return state.qrTokens.find((q) => {
       if (tokenId && q.id === tokenId) return true;
@@ -103,6 +131,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       setCodeInput('');
       setCameraError(null);
       setFullscreenBoard(false);
+      setCodeCopied(false);
       setTokenId(null);
       setFallbackToken(null);
     } else {
@@ -112,7 +141,6 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
     return () => stopCamera();
   }, [open, initialMode, defaultLabel, kind, targetId, locationName]);
 
-  // Automatically create/reuse token when opened in generate mode for a specific target or location
   useEffect(() => {
     if (!open || mode !== 'generate') return;
     if (activeToken || generating) return;
@@ -129,7 +157,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
     }
     const deepLink = buildQrDeepLink(activeToken.code);
     QRCode.toDataURL(deepLink, {
-      width: 360,
+      width: 400,
       margin: 2,
       color: { dark: '#0A0A0A', light: '#FFFFFF' },
     })
@@ -183,9 +211,6 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
     }
   };
 
-  /**
-   * Universal iOS Safari/PWA + Android Chrome Camera QR Scanner
-   */
   const startCameraScan = async () => {
     setCameraError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -199,7 +224,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
         video: {
           facingMode: { ideal: 'environment' },
           width: { ideal: 640 },
-          height: { ideal: 480 },
+          height: { ideal: 640 },
         },
         audio: false,
       });
@@ -279,6 +304,14 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
     a.click();
   };
 
+  const handleCopyManualCode = () => {
+    if (!activeToken) return;
+    navigator.clipboard.writeText(activeToken.code);
+    setCodeCopied(true);
+    notify('6 haneli doğrulama kodu kopyalandı', activeToken.code, 'normal', 'success');
+    window.setTimeout(() => setCodeCopied(false), 2000);
+  };
+
   const handleCopyLink = () => {
     if (!activeToken) return;
     navigator.clipboard.writeText(buildQrDeepLink(activeToken.code));
@@ -311,11 +344,36 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
           setFullscreenBoard(false);
           onClose();
         }}
-        title="Evrensel QR Onay & Saha Doğrulama"
-        subtitle="Telefonun normal kamerasıyla veya uygulama içi tarayıcıyla tek saniyede çalışır"
+        title="Hızlı QR Onay Merkezi"
+        subtitle="Telefonunuzun normal kamerasıyla veya buradan okutarak tek saniyede onaylayın"
         maxWidth="max-w-xl"
       >
         <div className="space-y-4">
+          {/* Visual Mini-Cards Clearly Explaining What QR Is Used For */}
+          <div className="grid grid-cols-2 gap-2">
+            {QR_USE_CASE_CARDS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="p-2.5 rounded-2xl glass-pill flex items-start gap-2.5"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-[var(--text-primary)] leading-tight">
+                      {item.title}
+                    </p>
+                    <p className="text-[10px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                      {item.desc}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl glass-pill">
             <button
               type="button"
@@ -323,9 +381,9 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                 stopCamera();
                 setMode('generate');
               }}
-              className={`min-h-[38px] py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+              className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] ${
                 mode === 'generate'
-                  ? 'bg-[#CCFF00] text-[#0A0A0A]'
+                  ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
                   : 'text-[var(--text-secondary)]'
               }`}
             >
@@ -334,9 +392,9 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
             <button
               type="button"
               onClick={() => setMode('verify')}
-              className={`min-h-[38px] py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+              className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] ${
                 mode === 'verify'
-                  ? 'bg-[#CCFF00] text-[#0A0A0A]'
+                  ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
                   : 'text-[var(--text-secondary)]'
               }`}
             >
@@ -347,14 +405,14 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
           {mode === 'generate' ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-[var(--text-secondary)]">QR Kullanım Amacı:</span>
+                <span className="text-xs text-[var(--text-secondary)]">Seçili İşlem Türü:</span>
                 <div className="flex items-center gap-1.5">
                   {persistent && <GlassBadge variant="lime">Sabit Etiket</GlassBadge>}
                   <GlassBadge variant="info">{QR_KIND_LABELS[kind]}</GlassBadge>
                 </div>
               </div>
 
-              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed p-2.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)]">
+              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed p-2.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)]">
                 {QR_KIND_INSTRUCTIONS[kind]}
               </p>
 
@@ -381,26 +439,49 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex flex-col items-center gap-3 p-4 rounded-2xl glass-pill">
-                    {qrDataUrl && (
-                      <img
-                        src={qrDataUrl}
-                        alt="QR Onay Kodu"
-                        className="w-52 h-52 rounded-2xl border-4 border-[#CCFF00] bg-white p-1.5 shadow-md"
-                      />
-                    )}
-                    <div className="text-center">
+                  <div className="flex flex-col items-center gap-3.5 p-4 rounded-2xl glass-pill">
+                    {/* STRICT 1:1 SQUARE QR FRAME (Zero Aspect Ratio Distortion) */}
+                    <div className="w-52 h-52 aspect-square shrink-0 rounded-2xl border-4 border-[var(--accent-color)] bg-white p-2 shadow-md flex items-center justify-center overflow-hidden">
+                      {qrDataUrl ? (
+                        <img
+                          src={qrDataUrl}
+                          alt="QR Onay Kodu"
+                          className="w-full h-full aspect-square object-contain block"
+                        />
+                      ) : (
+                        <QrCode className="w-16 h-16 text-zinc-300 animate-pulse" />
+                      )}
+                    </div>
+
+                    <div className="text-center w-full max-w-xs">
                       <p className="text-[11px] text-[var(--text-secondary)]">
                         6 Haneli Manuel Doğrulama Kodu
                       </p>
-                      <p className="text-2xl font-extrabold tracking-[0.25em] tabular-nums mt-0.5">
-                        {activeToken.code}
-                      </p>
-                      <p className="text-xs font-semibold text-[var(--text-primary)] mt-1">
+                      <div className="mt-1.5 inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-strong)]">
+                        <span className="text-xl sm:text-2xl font-extrabold tracking-[0.22em] tabular-nums">
+                          {activeToken.code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyManualCode}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[11px] font-bold inline-flex items-center gap-1 active:scale-[0.96] cursor-pointer transition-transform"
+                          title="6 haneli kodu kopyala"
+                        >
+                          {codeCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              Kopyalandı
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              Kopyala
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <p className="text-xs font-semibold text-[var(--text-primary)] mt-2">
                         {activeToken.label}
-                      </p>
-                      <p className="text-[10px] font-mono text-[var(--text-muted)] mt-0.5 break-all">
-                        {buildQrDeepLink(activeToken.code)}
                       </p>
                     </div>
 
@@ -419,11 +500,11 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                       </GlassButton>
                       <GlassButton size="sm" variant="secondary" onClick={handleDownloadPng}>
                         <Download className="w-3.5 h-3.5" />
-                        PNG İndir
+                        Görsel İndir
                       </GlassButton>
                       <GlassButton size="sm" variant="outline" onClick={handleCopyLink}>
                         <Copy className="w-3.5 h-3.5" />
-                        Link
+                        Bağlantı
                       </GlassButton>
                       <GlassButton
                         size="sm"
@@ -438,17 +519,17 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                   </div>
 
                   {/* Real-Time Live Verifications Feed */}
-                  <div className="p-3 rounded-2xl glass-pill space-y-2">
+                  <div className="p-3.5 rounded-2xl glass-pill space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold inline-flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                         Canlı Okutanlar ({activeToken.verifications.length})
                       </span>
-                      <GlassBadge variant="success">Canlı Senkron</GlassBadge>
+                      <GlassBadge variant="success">Canlı</GlassBadge>
                     </div>
                     {activeToken.verifications.length === 0 ? (
                       <p className="text-[11px] text-[var(--text-secondary)]">
-                        Henüz okutan olmadı. Telefon kamerasıyla okutulduğu an burada canlı görünür.
+                        Henüz okutan olmadı. Telefon kamerasıyla okutulduğu an isimler burada canlı görünür.
                       </p>
                     ) : (
                       <div className="max-h-32 overflow-y-auto space-y-1.5">
@@ -481,38 +562,39 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
             <div className="space-y-4">
               {cameraActive ? (
                 <div className="space-y-2">
-                  <div className="relative rounded-2xl overflow-hidden border-2 border-[#CCFF00] bg-black">
+                  {/* Strict 1:1 square camera scanner viewfinder */}
+                  <div className="relative w-64 h-64 aspect-square mx-auto rounded-3xl overflow-hidden border-2 border-[var(--accent-color)] bg-black">
                     <video
                       ref={videoRef}
                       playsInline
                       autoPlay
                       muted
-                      className="w-full h-56 object-cover"
+                      className="w-full h-full aspect-square object-cover"
                     />
-                    <div className="pointer-events-none absolute inset-6 border-2 border-[#CCFF00]/60 rounded-xl" />
+                    <div className="pointer-events-none absolute inset-6 border-2 border-[var(--accent-color)]/70 rounded-2xl" />
                   </div>
                   <p className="text-[11px] text-center text-[var(--text-secondary)]">
-                    QR kodu çerçeve içine hizalayın (iPhone & Android otomatik algılar)
+                    QR kodu kare çerçeve içine hizalayın; otomatik algılanır.
                   </p>
                   <GlassButton size="sm" variant="outline" className="w-full" onClick={stopCamera}>
                     Kamerayı Kapat
                   </GlassButton>
                 </div>
               ) : (
-                <GlassButton variant="secondary" className="w-full" onClick={startCameraScan}>
+                <GlassButton variant="primary" className="w-full" onClick={startCameraScan}>
                   <Camera className="w-4 h-4" />
-                  Kamerayla QR Tara (iOS & Android)
+                  Telefon Kamerasıyla QR Okut
                 </GlassButton>
               )}
 
               {cameraError && (
-                <div className="p-3 rounded-xl bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)] text-xs">
+                <div className="p-3 rounded-2xl bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)] text-xs">
                   {cameraError}
                 </div>
               )}
 
               <div className="space-y-2">
-                <label className={labelClass}>Veya 6 Haneli QR Onay Kodunu Girin</label>
+                <label className={labelClass}>Veya 6 Haneli Doğrulama Kodunu Yazın</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -527,7 +609,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                     placeholder="Örn: A4F92C"
                     className={`${inputClass} uppercase tracking-widest font-bold tabular-nums`}
                   />
-                  <GlassButton variant="primary" onClick={() => handleVerify()}>
+                  <GlassButton variant="secondary" onClick={() => handleVerify()}>
                     <ScanLine className="w-4 h-4" />
                     Onayla
                   </GlassButton>
@@ -578,10 +660,10 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
       {/* FULLSCREEN SMARTBOARD / MEETING PROJECTION OVERLAY */}
       {fullscreenBoard && activeToken && (
-        <div className="fixed inset-0 z-[80] bg-[#08080A] text-white flex flex-col justify-between p-6 sm:p-10 safe-top safe-bottom">
+        <div className="fixed inset-0 z-[80] bg-[#000000] text-white flex flex-col justify-between p-6 sm:p-10 safe-top safe-bottom">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#CCFF00]">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent-color)]">
                 TURGUT ÖZAL ORTAOKULU • CANLI QR EKRANI
               </p>
               <h2 className="text-xl sm:text-3xl font-extrabold mt-1">{activeToken.label}</h2>
@@ -594,27 +676,35 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
           <div className="my-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center max-w-6xl mx-auto w-full">
             <div className="lg:col-span-6 flex flex-col items-center text-center">
-              {qrDataUrl && (
-                <img
-                  src={qrDataUrl}
-                  alt="Akıllı Tahta QR"
-                  className="w-72 h-72 sm:w-96 sm:h-96 rounded-3xl border-8 border-[#CCFF00] bg-white p-2 shadow-[0_0_60px_rgba(204,255,0,0.25)]"
-                />
-              )}
+              <div className="w-72 h-72 sm:w-88 sm:h-88 aspect-square shrink-0 rounded-3xl border-8 border-[var(--accent-color)] bg-white p-2.5 shadow-[0_0_60px_var(--accent-glow)] flex items-center justify-center">
+                {qrDataUrl && (
+                  <img
+                    src={qrDataUrl}
+                    alt="Akıllı Tahta QR"
+                    className="w-full h-full aspect-square object-contain block"
+                  />
+                )}
+              </div>
               <p className="text-xs uppercase tracking-[0.2em] text-zinc-400 mt-5">
-                TELEFON KAMERANIZI TUTUN VEYA KODU GİRİN
+                TELEFON KAMERANIZI TUTUN VEYA KODU YAZIN
               </p>
-              <p className="text-4xl sm:text-5xl font-black tracking-[0.28em] text-[#CCFF00] tabular-nums mt-1">
-                {activeToken.code}
-              </p>
+              <div className="mt-2 inline-flex items-center gap-3">
+                <p className="text-4xl sm:text-5xl font-black tracking-[0.25em] text-[var(--accent-color)] tabular-nums">
+                  {activeToken.code}
+                </p>
+                <GlassButton size="sm" variant="secondary" onClick={handleCopyManualCode}>
+                  <Copy className="w-4 h-4" />
+                  Kopyala
+                </GlassButton>
+              </div>
             </div>
 
-            <div className="lg:col-span-6 rounded-3xl border border-white/15 bg-white/5 p-6 max-h-[65dvh] flex flex-col">
+            <div className="lg:col-span-6 rounded-3xl border border-white/15 bg-[#0D0E10] p-6 max-h-[65dvh] flex flex-col">
               <div className="flex items-center justify-between pb-3 border-b border-white/10">
                 <span className="text-base font-extrabold">
                   Canlı Katılan / Okutanlar ({activeToken.verifications.length})
                 </span>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#CCFF00] text-[#0A0A0A]">
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[var(--accent-color)] text-[var(--accent-contrast)]">
                   Anlık Güncellenir
                 </span>
               </div>
@@ -627,13 +717,13 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                   activeToken.verifications.map((v, i) => (
                     <div
                       key={`${v.userId}-${v.timestamp}-${i}`}
-                      className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-white/10"
+                      className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-white/8"
                     >
                       <div>
                         <p className="text-sm font-bold text-white">{v.userName}</p>
                         <p className="text-xs text-zinc-300">{v.userTitle}</p>
                       </div>
-                      <span className="text-xs font-mono text-[#CCFF00]">
+                      <span className="text-xs font-mono text-[var(--accent-color)]">
                         {formatTimeClock(v.timestamp)}
                       </span>
                     </div>

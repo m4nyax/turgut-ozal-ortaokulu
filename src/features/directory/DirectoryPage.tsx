@@ -4,13 +4,22 @@ import { MapPin, MessageSquare, Search, Users } from 'lucide-react';
 import { EmptyState, GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { UserRole } from '@/types';
-import { getRoleLabel } from '@/utils/rbac';
+import { getRoleLabel, getUserBranches } from '@/utils/rbac';
 
 export const DirectoryPage: React.FC = () => {
   const { state, currentUser, openDirectChannel } = useApp();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
+  const [branchFilter, setBranchFilter] = useState<string>('all');
+
+  const allBranches = useMemo(() => {
+    const set = new Set<string>();
+    state.users
+      .filter((u) => u.active && u.role !== 'parent')
+      .forEach((u) => getUserBranches(u).forEach((b) => set.add(b)));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr-TR'));
+  }, [state.users]);
 
   const filtered = useMemo(() => {
     return state.users
@@ -21,16 +30,23 @@ export const DirectoryPage: React.FC = () => {
         return true;
       })
       .filter((u) => {
+        if (branchFilter === 'all') return true;
+        return getUserBranches(u).some(
+          (b) => b.toLocaleLowerCase('tr-TR') === branchFilter.toLocaleLowerCase('tr-TR')
+        );
+      })
+      .filter((u) => {
         if (!query.trim()) return true;
-        const q = query.toLowerCase();
+        const q = query.toLocaleLowerCase('tr-TR');
+        const branches = getUserBranches(u);
         return (
-          u.name.toLowerCase().includes(q) ||
-          u.title.toLowerCase().includes(q) ||
-          (u.branch && u.branch.toLowerCase().includes(q)) ||
-          (u.room && u.room.toLowerCase().includes(q))
+          u.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          u.title.toLocaleLowerCase('tr-TR').includes(q) ||
+          branches.some((b) => b.toLocaleLowerCase('tr-TR').includes(q)) ||
+          (u.room && u.room.toLocaleLowerCase('tr-TR').includes(q))
         );
       });
-  }, [state.users, query, roleFilter]);
+  }, [state.users, query, roleFilter, branchFilter]);
 
   if (!currentUser) return null;
 
@@ -43,42 +59,63 @@ export const DirectoryPage: React.FC = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="İsim, ünvan, branş veya oda ara..."
+            placeholder="İsim, görev, branş veya oda ara..."
             className={`${inputClass} pl-10`}
           />
         </div>
 
-        <SegmentedRail<'all' | UserRole>
-          value={roleFilter}
-          onChange={setRoleFilter}
-          items={[
-            { id: 'all', label: 'Tümü', badge: state.users.filter((u) => u.role !== 'parent' && u.active).length },
-            { id: 'admin', label: 'İdare' },
-            { id: 'teacher', label: 'Öğretmenler' },
-            { id: 'staff', label: 'Destek Personeli' },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedRail<'all' | UserRole>
+            value={roleFilter}
+            onChange={setRoleFilter}
+            items={[
+              {
+                id: 'all',
+                label: 'Tümü',
+                badge: state.users.filter((u) => u.role !== 'parent' && u.active).length,
+              },
+              { id: 'admin', label: 'İdare' },
+              { id: 'teacher', label: 'Öğretmenler' },
+              { id: 'staff', label: 'Destek Personeli' },
+            ]}
+          />
+          {allBranches.length > 0 && (
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              aria-label="Branşa Göre Filtrele"
+              className={`${inputClass} !w-auto text-xs`}
+            >
+              <option value="all">Tüm Branşlar</option>
+              {allBranches.map((br) => (
+                <option key={br} value={br}>
+                  {br}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)]">
-        KVKK ve kişisel gizlilik gereği kişisel telefon numaraları görüntülenmez; kurum içi resmi
-        mesajlaşma kanalı kullanılır.
+        KVKK ve kişisel gizlilik gereği kişisel telefon numaraları görüntülenmez; okul içi mesajlaşma kullanılır.
       </p>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Users className="w-5 h-5" />}
           title="Personel bulunamadı"
-          description="Arama filtrenizi değiştirerek tekrar deneyin."
+          description="Arama veya branş filtrenizi değiştirerek tekrar deneyin."
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filtered.map((person) => {
             const isSelf = person.id === currentUser.id;
+            const branches = getUserBranches(person);
             return (
               <GlassCard key={person.id} className="flex flex-col justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-xs flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-extrabold text-xs flex items-center justify-center shrink-0">
                     {person.avatarInitials}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -92,7 +129,11 @@ export const DirectoryPage: React.FC = () => {
                       <GlassBadge variant="outline">
                         {getRoleLabel(person.role, person.staffType)}
                       </GlassBadge>
-                      {person.branch && <GlassBadge variant="default">{person.branch}</GlassBadge>}
+                      {branches.map((br) => (
+                        <GlassBadge key={br} variant="default">
+                          {br}
+                        </GlassBadge>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -100,9 +141,13 @@ export const DirectoryPage: React.FC = () => {
                 <div className="pt-3 border-t border-[var(--border-glass)] flex items-center justify-between gap-2">
                   <span className="text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1 truncate">
                     <MapPin className="w-3 h-3 shrink-0" />
-                    {person.room || 'Kampüs'}
+                    {person.room || 'Okul Binası'}
                   </span>
-                  {!isSelf && (
+                  {isSelf ? (
+                    <span className="px-2.5 py-0.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[11px] font-bold">
+                      Siz
+                    </span>
+                  ) : (
                     <GlassButton
                       size="sm"
                       variant="secondary"

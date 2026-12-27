@@ -3,12 +3,19 @@ import {
   AppPreferences,
   AppState,
   BellPeriod,
+  ChatMessage,
+  ChatMessageReply,
   DayOfWeek,
+  DutySlot,
   ExamPanelState,
   ExamSlot,
   ExamTerm,
   ExamTrackingFlags,
   ExamTrackingStatus,
+  LessonAttendanceRecord,
+  LessonSlot,
+  Meeting,
+  MessageChannel,
   PermissionKey,
   PublicExamScheduleDTO,
   QrToken,
@@ -18,8 +25,12 @@ import {
   RolePermissionMatrix,
   SafetyLocation,
   SafetyStatus,
+  ScheduleStudioState,
   SchoolRequest,
   StaffType,
+  StudentOperationalLog,
+  StudentOperationalLogType,
+  StudentRecord,
   TaskStatus,
   User,
   UserRole,
@@ -31,6 +42,7 @@ const PREFS_KEY = 'too_app_prefs_v2';
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: 'system',
+  accentTheme: 'lime',
   fontScale: 'normal',
   notificationsEnabled: true,
   notificationSound: true,
@@ -38,6 +50,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   reducedMotion: false,
   sidebarDefaultCollapsed: false,
   pwaGuideDismissed: false,
+  onboardingCompleted: false,
+  notificationPromptDismissed: false,
 };
 
 export function getStoredToken(): string | null {
@@ -71,6 +85,7 @@ export function savePreferences(prefs: AppPreferences): void {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     localStorage.setItem('too_theme_pref', prefs.theme);
+    localStorage.setItem('too_accent_pref', prefs.accentTheme || 'lime');
   } catch {
     // ignore
   }
@@ -126,7 +141,7 @@ export const apiClient = {
     }),
   sendTestPush: () => request<{ ok: boolean }>('/api/push/test', { method: 'POST' }),
 
-  // Users & Dynamic RBAC
+  // Users & Dynamic RBAC (supports multi-branch `branches`)
   createUser: (payload: {
     name: string;
     email: string;
@@ -135,6 +150,7 @@ export const apiClient = {
     staffType?: StaffType;
     title: string;
     branch?: string;
+    branches?: string[];
     shift?: string;
     room?: string;
     extraPermissions?: PermissionKey[];
@@ -239,6 +255,24 @@ export const apiClient = {
 
   deleteDykCourse: (id: string) => request(`/api/dyk/${id}`, { method: 'DELETE' }),
 
+  // Drag-and-Drop Lesson Schedule Studio Atomic Save
+  saveScheduleStudio: (payload: {
+    scheduleStudio?: ScheduleStudioState;
+    lessons?: LessonSlot[];
+    bellSchedule?: BellPeriod[];
+    duties?: DutySlot[];
+    notifyMessage?: string;
+  }) =>
+    request<{
+      scheduleStudio: ScheduleStudioState;
+      lessons: LessonSlot[];
+      bellSchedule: BellPeriod[];
+      duties: DutySlot[];
+    }>('/api/schedule-studio', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
   // Work Orders
   createWorkOrder: (
     payload: Omit<WorkOrder, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'createdById' | 'createdByName'>
@@ -260,18 +294,22 @@ export const apiClient = {
   updateRequestStatus: (id: string, status: RequestStatus, note?: string) =>
     request(`/api/requests/${id}`, { method: 'PATCH', body: JSON.stringify({ status, note }) }),
 
-  // Meetings
+  // Meetings & ŞÖK Student Notes
   createMeeting: (payload: {
     title: string;
     group: string;
+    targetClassName?: string;
     date: string;
     time: string;
     location: string;
     agenda: string[];
-  }) => request('/api/meetings', { method: 'POST', body: JSON.stringify(payload) }),
+  }) => request<{ meeting: Meeting }>('/api/meetings', { method: 'POST', body: JSON.stringify(payload) }),
 
-  updateMeetingStatus: (id: string, status: 'Yaklaşan' | 'Tamamlandı') =>
-    request(`/api/meetings/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateMeetingStatus: (id: string, status: 'Yaklaşan' | 'Tamamlandı', targetClassName?: string) =>
+    request<{ meeting: Meeting }>(`/api/meetings/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, ...(targetClassName !== undefined ? { targetClassName } : {}) }),
+    }),
 
   deleteMeeting: (id: string) =>
     request<{ ok: boolean }>(`/api/meetings/${id}`, { method: 'DELETE' }),
@@ -284,6 +322,17 @@ export const apiClient = {
 
   toggleOrAddMeetingAction: (id: string, payload: { actionId?: string; text?: string; ownerName?: string }) =>
     request(`/api/meetings/${id}/action`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  addMeetingStudentNote: (meetingId: string, studentId: string, note: string) =>
+    request<{ meeting: Meeting }>(`/api/meetings/${meetingId}/student-notes`, {
+      method: 'POST',
+      body: JSON.stringify({ studentId, note }),
+    }),
+
+  deleteMeetingStudentNote: (meetingId: string, noteId: string) =>
+    request<{ meeting: Meeting }>(`/api/meetings/${meetingId}/student-notes/${noteId}`, {
+      method: 'DELETE',
+    }),
 
   // Safety & Visitors
   triggerSafetyAlert: (location: SafetyLocation, note?: string) =>
@@ -301,17 +350,152 @@ export const apiClient = {
   checkoutVisitor: (id: string) =>
     request(`/api/visitors/${id}/checkout`, { method: 'PATCH' }),
 
-  // Messages
+  // Next-Gen Messaging (Principal Channels, Role Permissions, Typing, Reply, 30s Edit, Delete)
+  createChannel: (payload: {
+    name: string;
+    description?: string;
+    readRoles: UserRole[];
+    writeRoles: UserRole[];
+  }) =>
+    request<{ channel: MessageChannel }>('/api/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateChannel: (
+    channelId: string,
+    patch: {
+      name?: string;
+      description?: string;
+      readRoles?: UserRole[];
+      writeRoles?: UserRole[];
+    }
+  ) =>
+    request<{ channel: MessageChannel }>(`/api/channels/${channelId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteChannel: (channelId: string) =>
+    request<{ ok: boolean }>(`/api/channels/${channelId}`, {
+      method: 'DELETE',
+    }),
+
+  markChannelRead: (channelId: string) =>
+    request<{ ok: boolean }>(`/api/channels/${channelId}/read`, {
+      method: 'POST',
+    }),
+
+  sendTyping: (channelId: string) =>
+    request<{ ok: boolean }>(`/api/channels/${channelId}/typing`, {
+      method: 'POST',
+    }),
+
   openDirectChannel: (targetUserId: string) =>
     request<{ channel: { id: string } }>('/api/channels/direct', {
       method: 'POST',
       body: JSON.stringify({ targetUserId }),
     }),
 
-  sendMessage: (channelId: string, text: string) =>
-    request(`/api/channels/${channelId}/messages`, {
+  sendMessage: (channelId: string, text: string, replyTo?: ChatMessageReply) =>
+    request<{ message: ChatMessage }>(`/api/channels/${channelId}/messages`, {
       method: 'POST',
+      body: JSON.stringify({ text, replyTo }),
+    }),
+
+  editMessage: (channelId: string, msgId: string, text: string) =>
+    request<{ message: ChatMessage }>(`/api/channels/${channelId}/messages/${msgId}`, {
+      method: 'PATCH',
       body: JSON.stringify({ text }),
+    }),
+
+  deleteMessage: (channelId: string, msgId: string) =>
+    request<{ ok: boolean }>(`/api/channels/${channelId}/messages/${msgId}`, {
+      method: 'DELETE',
+    }),
+
+  // Class Student Roster, 10-Second Attendance & Quick Student Slips (KVKK)
+  upsertStudents: (
+    students: {
+      studentNo: string;
+      fullName: string;
+      className: string;
+      grade?: string;
+      gender?: 'K' | 'E';
+      frontRowPreferred?: boolean;
+      specialNeedsNote?: string;
+      parentContactNote?: string;
+    }[]
+  ) =>
+    request<{ added: number; updated: number; total: number }>('/api/students', {
+      method: 'POST',
+      body: JSON.stringify({ students }),
+    }),
+
+  updateStudent: (
+    id: string,
+    patch: Partial<
+      Pick<
+        StudentRecord,
+        | 'studentNo'
+        | 'fullName'
+        | 'className'
+        | 'gender'
+        | 'frontRowPreferred'
+        | 'specialNeedsNote'
+        | 'parentContactNote'
+      >
+    >
+  ) =>
+    request<{ student: StudentRecord }>(`/api/students/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteStudent: (id: string) =>
+    request<{ ok: boolean }>(`/api/students/${id}`, {
+      method: 'DELETE',
+    }),
+
+  clearClassStudents: (className: string) =>
+    request<{ ok: boolean }>('/api/students/clear-class', {
+      method: 'POST',
+      body: JSON.stringify({ className }),
+    }),
+
+  saveAttendance: (payload: {
+    date: string;
+    day: string;
+    period: number;
+    className: string;
+    subject: string;
+    kind: 'lesson' | 'dyk';
+    sourceId?: string;
+    absentStudentIds: string[];
+    lateStudentIds: string[];
+    excusedStudentIds: string[];
+    note?: string;
+  }) =>
+    request<{ attendance: LessonAttendanceRecord }>('/api/attendance', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createStudentLog: (payload: {
+    studentId: string;
+    type: StudentOperationalLogType;
+    note?: string;
+    date?: string;
+    time?: string;
+  }) =>
+    request<{ studentLog: StudentOperationalLog }>('/api/student-logs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteStudentLog: (id: string) =>
+    request<{ ok: boolean }>(`/api/student-logs/${id}`, {
+      method: 'DELETE',
     }),
 
   // QR Approvals & Deep-Link Tokens

@@ -942,7 +942,9 @@ export const ExamsPage: React.FC = () => {
                   ))}
                 </select>
               ) : (
-                <h2 className="text-base sm:text-lg font-extrabold truncate">{activeTerm.title}</h2>
+                <h2 className="text-base sm:text-lg font-extrabold line-clamp-2 leading-snug">
+                  {activeTerm.title}
+                </h2>
               )}
 
               <button

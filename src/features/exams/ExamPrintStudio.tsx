@@ -363,15 +363,25 @@ export const ExamPrintStudio: React.FC<{
     return termSlots.filter((s) => s.date === activeSlot.date && s.time === activeSlot.time);
   }, [activeSlot, combineButterflyWindow, termSlots]);
 
+  const effectiveStudents = useMemo<EphemeralStudent[]>(() => {
+    if (ephemeralStudents.length > 0) return ephemeralStudents;
+    return (state.students || []).map((s) => ({
+      className: s.className,
+      studentNo: s.studentNo,
+      fullName: s.fullName,
+      frontRowPreferred: s.frontRowPreferred,
+    }));
+  }, [ephemeralStudents, state.students]);
+
   const butterflyPlans = useMemo(
     () =>
       generateButterflySeatingPlan(
         targetButterflySlots,
         panel,
         state.users,
-        ephemeralStudents
+        effectiveStudents
       ),
-    [targetButterflySlots, panel, state.users, ephemeralStudents]
+    [targetButterflySlots, panel, state.users, effectiveStudents]
   );
 
   // Parse ephemeral student list (Şube | Öğrenci No | Ad Soyad)

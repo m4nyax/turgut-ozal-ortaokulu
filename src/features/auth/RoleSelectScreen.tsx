@@ -91,7 +91,7 @@ export const RoleSelectScreen: React.FC = () => {
     <div className="min-h-[100dvh] app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
       <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <BrandLogo variant="mark" size="sm" />
+          <BrandLogo variant="tile" size="sm" />
           <GlassBadge variant="lime">Yönetici Oturumu</GlassBadge>
         </div>
         <div className="flex items-center gap-2.5">
@@ -111,13 +111,13 @@ export const RoleSelectScreen: React.FC = () => {
       >
         <div className="text-center max-w-xl mx-auto">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent-ink)] mb-2">
-            SİSTEM YÖNETİCİSİ • ROL SEÇİMİ
+            SİSTEM YÖNETİCİSİ • GÖREV GÖRÜNÜMÜ SEÇİMİ
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
             Hangi Rol ile Giriş Yapmak İstersiniz?
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
-            Canlı okul veritabanına bağlı olarak seçtiğiniz rol görünümüyle devam edin.
+            Canlı okul sistemine bağlı olarak seçtiğiniz görev görünümüyle devam edin.
           </p>
         </div>
 
@@ -129,11 +129,11 @@ export const RoleSelectScreen: React.FC = () => {
                 key={`${card.role}-${card.staffType || 'base'}`}
                 type="button"
                 onClick={() => selectAdminRole(card.role, card.staffType)}
-                className="group glass-panel rounded-3xl p-5 text-left hover:border-[#CCFF00] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 hover:shadow-[0_0_28px_rgba(204,255,0,0.16)]"
+                className="group glass-panel rounded-3xl p-5 text-left hover:border-[var(--accent-color)] active:scale-[0.98] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 hover:shadow-[0_0_28px_var(--accent-glow)]"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3.5">
-                    <div className="w-11 h-11 rounded-2xl glass-pill group-hover:bg-[#CCFF00] group-hover:text-[#0A0A0A] group-hover:border-[#CCFF00] flex items-center justify-center transition-colors">
+                    <div className="w-11 h-11 rounded-2xl glass-pill group-hover:bg-[var(--accent-color)] group-hover:text-[var(--accent-contrast)] group-hover:border-[var(--accent-color)] flex items-center justify-center transition-colors">
                       <Icon className="w-5 h-5" />
                     </div>
                     <GlassBadge variant="outline">{card.badge}</GlassBadge>

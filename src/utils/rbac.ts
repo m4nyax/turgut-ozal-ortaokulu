@@ -94,6 +94,20 @@ export function hasPermission(
   return false;
 }
 
+export function getUserBranches(user?: Pick<User, 'branch' | 'branches'> | null): string[] {
+  if (!user) return [];
+  if (Array.isArray(user.branches) && user.branches.length > 0) {
+    return user.branches.map((b) => b.trim()).filter(Boolean);
+  }
+  if (user.branch) {
+    return user.branch
+      .split(/[,•;/|]+/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export function isAnnouncementVisibleToUser(
   audience: string,
   user: User,
@@ -108,12 +122,16 @@ export function isAnnouncementVisibleToUser(
   if (audience === 'department') {
     if (user.role !== 'teacher') return false;
     if (!departmentName || departmentName === 'Genel Zümre') return true;
-    if (user.branch) {
+    const branches = getUserBranches(user);
+    if (branches.length > 0) {
       const normDept = departmentName.toLocaleLowerCase('tr-TR');
-      const normBranch = user.branch.toLocaleLowerCase('tr-TR');
-      if (normDept.includes(normBranch) || normBranch.includes(normDept)) return true;
+      const matched = branches.some((b) => {
+        const nb = b.toLocaleLowerCase('tr-TR');
+        return normDept.includes(nb) || nb.includes(normDept);
+      });
+      if (matched) return true;
     }
-    return targetUserIds ? targetUserIds.includes(user.id) : true;
+    return targetUserIds ? targetUserIds.includes(user.id) : false;
   }
   if (targetUserIds && targetUserIds.includes(user.id)) return true;
   return false;

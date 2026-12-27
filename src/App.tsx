@@ -1,8 +1,11 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
+import { OnboardingModal } from '@/components/onboarding/OnboardingModal';
+import { NotificationPromptModal } from '@/components/pwa/NotificationPromptModal';
 import { PwaInstallModal } from '@/components/pwa/PwaInstallModal';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { SplashScreen } from '@/components/ui/SplashScreen';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { LoginScreen } from '@/features/auth/LoginScreen';
 import { RoleSelectScreen } from '@/features/auth/RoleSelectScreen';
@@ -26,6 +29,9 @@ const AnnouncementsPage = lazy(() =>
 );
 const SchedulePage = lazy(() =>
   import('@/features/schedule/SchedulePage').then((m) => ({ default: m.SchedulePage }))
+);
+const StudentsPage = lazy(() =>
+  import('@/features/students/StudentsPage').then((m) => ({ default: m.StudentsPage }))
 );
 const TasksPage = lazy(() =>
   import('@/features/tasks/TasksPage').then((m) => ({ default: m.TasksPage }))
@@ -59,13 +65,13 @@ const QrDeepLinkPage = lazy(() =>
 
 const PageFallback: React.FC = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-3">
-    <BrandLogo variant="mark" size="md" />
+    <BrandLogo variant="tile" size="md" />
     <p className="text-xs font-semibold text-[var(--text-secondary)]">Yükleniyor...</p>
   </div>
 );
 
 const AppRoutes: React.FC = () => {
-  const { currentUser, authLoading, pendingAdminRoleSelect } = useApp();
+  const { currentUser, authLoading, pendingAdminRoleSelect, preferences } = useApp();
   const location = useLocation();
 
   // Unauthenticated public student/parent exam schedule (/p/:publicCode)
@@ -79,58 +85,55 @@ const AppRoutes: React.FC = () => {
     );
   }
 
-  if (authLoading) {
-    return (
-      <div className="min-h-[100dvh] app-canvas flex flex-col items-center justify-center gap-4">
-        <BrandLogo variant="mark" size="lg" />
-        <p className="text-xs font-semibold text-[var(--text-secondary)]">
-          Bağlanıyor...
-        </p>
-      </div>
-    );
-  }
-
-  if (pendingAdminRoleSelect) {
-    return (
-      <>
-        <RoleSelectScreen />
-        <PwaInstallModal />
-      </>
-    );
-  }
-
-  if (!currentUser) {
-    return (
-      <>
-        <LoginScreen />
-        <PwaInstallModal />
-      </>
-    );
-  }
-
   return (
     <>
-      <AppShell>
-        <Suspense fallback={<PageFallback />}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/qr/:code" element={<QrDeepLinkPage />} />
-            <Route path="/exams" element={<ExamsPage />} />
-            <Route path="/announcements" element={<AnnouncementsPage />} />
-            <Route path="/schedule" element={<SchedulePage />} />
-            <Route path="/tasks" element={<TasksPage />} />
-            <Route path="/requests" element={<RequestsPage />} />
-            <Route path="/meetings" element={<MeetingsPage />} />
-            <Route path="/safety" element={<SafetyPage />} />
-            <Route path="/directory" element={<DirectoryPage />} />
-            <Route path="/messages" element={<MessagesPage />} />
-            <Route path="/admin" element={<AdminManagementPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </AppShell>
-      <PwaInstallModal />
+      <SplashScreen reducedMotion={preferences.reducedMotion} />
+
+      {authLoading ? (
+        <div className="min-h-[100dvh] app-canvas flex flex-col items-center justify-center gap-4">
+          <BrandLogo variant="tile" size="lg" />
+          <p className="text-xs font-semibold text-[var(--text-secondary)]">
+            Bağlanıyor...
+          </p>
+        </div>
+      ) : pendingAdminRoleSelect ? (
+        <>
+          <RoleSelectScreen />
+          <PwaInstallModal />
+        </>
+      ) : !currentUser ? (
+        <>
+          <LoginScreen />
+          <PwaInstallModal />
+        </>
+      ) : (
+        <>
+          <AppShell>
+            <Suspense fallback={<PageFallback />}>
+              <Routes>
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/qr/:code" element={<QrDeepLinkPage />} />
+                <Route path="/exams" element={<ExamsPage />} />
+                <Route path="/announcements" element={<AnnouncementsPage />} />
+                <Route path="/schedule" element={<SchedulePage />} />
+                <Route path="/students" element={<StudentsPage />} />
+                <Route path="/tasks" element={<TasksPage />} />
+                <Route path="/requests" element={<RequestsPage />} />
+                <Route path="/meetings" element={<MeetingsPage />} />
+                <Route path="/safety" element={<SafetyPage />} />
+                <Route path="/directory" element={<DirectoryPage />} />
+                <Route path="/messages" element={<MessagesPage />} />
+                <Route path="/admin" element={<AdminManagementPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </AppShell>
+          <OnboardingModal />
+          <NotificationPromptModal />
+          <PwaInstallModal />
+        </>
+      )}
     </>
   );
 };

@@ -11,13 +11,6 @@ interface LiquidGlassToggleProps {
   ariaLabel?: string;
 }
 
-/**
- * Custom Liquid Glass Toggle
- * - Frosted glass capsule with specular highlight
- * - Tactile squash-and-stretch (scaleX) on press/touch
- * - Electric Lime (#CCFF00) inner glow when active
- * - Respects prefers-reduced-motion
- */
 export const LiquidGlassToggle: React.FC<LiquidGlassToggleProps> = ({
   checked,
   onChange,
@@ -31,7 +24,7 @@ export const LiquidGlassToggle: React.FC<LiquidGlassToggleProps> = ({
 
   const dims =
     size === 'sm'
-      ? { trackW: 44, trackH: 26, thumb: 20, pad: 3 }
+      ? { trackW: 46, trackH: 28, thumb: 22, pad: 3 }
       : { trackW: 54, trackH: 30, thumb: 24, pad: 3 };
 
   const travel = dims.trackW - dims.thumb - dims.pad * 2;
@@ -81,19 +74,17 @@ export const LiquidGlassToggle: React.FC<LiquidGlassToggleProps> = ({
           height: dims.trackH,
           padding: dims.pad,
         }}
-        className={`relative shrink-0 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#CCFF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-primary)] cursor-pointer overflow-hidden border ${
+        className={`relative shrink-0 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-primary)] cursor-pointer overflow-hidden border ${
           checked
-            ? 'bg-[#CCFF00]/22 border-[#CCFF00]/75 shadow-[inset_0_0_14px_rgba(204,255,0,0.45),0_0_16px_rgba(204,255,0,0.22)]'
+            ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] shadow-[0_0_16px_var(--accent-glow)]'
             : 'bg-[var(--surface-glass)] border-[var(--border-strong)] shadow-[inset_0_2px_6px_rgba(0,0,0,0.16)]'
         }`}
       >
-        {/* Top glass specular reflection */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-1.5 top-[1px] h-[42%] rounded-full bg-gradient-to-b from-white/35 to-transparent"
         />
 
-        {/* Active inner electric lime core glow */}
         <span
           aria-hidden="true"
           className={`pointer-events-none absolute inset-0 rounded-full transition-opacity duration-200 ${
@@ -101,17 +92,16 @@ export const LiquidGlassToggle: React.FC<LiquidGlassToggleProps> = ({
           }`}
           style={{
             background:
-              'radial-gradient(circle at 75% 50%, rgba(204,255,0,0.55), transparent 68%)',
+              'radial-gradient(circle at 75% 50%, var(--accent-glow), transparent 68%)',
           }}
         />
 
-        {/* Liquid Glass Thumb */}
         <motion.span
           aria-hidden="true"
           animate={{
             x: checked ? travel : 0,
-            scaleX: pressed ? 1.22 : 1,
-            scaleY: pressed ? 0.9 : 1,
+            scaleX: pressed ? 1.2 : 1,
+            scaleY: pressed ? 0.92 : 1,
           }}
           transition={{
             type: 'spring',
@@ -124,14 +114,13 @@ export const LiquidGlassToggle: React.FC<LiquidGlassToggleProps> = ({
             height: dims.thumb,
             transformOrigin: checked ? 'right center' : 'left center',
           }}
-          className={`relative block rounded-full border backdrop-blur-md ${
+          className={`relative block rounded-full border ${
             checked
-              ? 'bg-[#CCFF00] border-white/70 shadow-[0_2px_10px_rgba(204,255,0,0.55),inset_0_1.5px_2px_rgba(255,255,255,0.85)]'
-              : 'bg-[var(--bg-primary)] dark:bg-white/90 border-[var(--border-strong)] shadow-[0_2px_8px_rgba(0,0,0,0.25),inset_0_1px_2px_rgba(255,255,255,0.8)]'
+              ? 'bg-[var(--accent-color)] border-white/70 shadow-[0_2px_10px_var(--accent-glow),inset_0_1.5px_2px_rgba(255,255,255,0.75)]'
+              : 'bg-[var(--bg-secondary)] dark:bg-white/90 border-[var(--border-strong)] shadow-[0_2px_8px_rgba(0,0,0,0.25),inset_0_1px_2px_rgba(255,255,255,0.8)]'
           }`}
         >
-          {/* Specular droplet sheen */}
-          <span className="pointer-events-none absolute top-[2px] left-[4px] right-[4px] h-[38%] rounded-full bg-white/55" />
+          <span className="pointer-events-none absolute top-[2px] left-[4px] right-[4px] h-[38%] rounded-full bg-white/50" />
         </motion.span>
       </button>
     </div>

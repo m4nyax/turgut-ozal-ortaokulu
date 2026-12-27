@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import {
   BellRing,
+  Check,
   KeyRound,
   Monitor,
   Moon,
+  Palette,
   Shield,
   Smartphone,
+  Sparkles,
   Sun,
   Type,
   Volume2,
@@ -19,8 +22,25 @@ import {
 } from '@/components/ui/GlassUI';
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { useApp } from '@/context/AppContext';
-import { FontScalePreference, ThemePreference } from '@/types';
+import { AccentTheme, FontScalePreference, ThemePreference } from '@/types';
+import { getRoleLabel, getUserBranches } from '@/utils/rbac';
 import { playAppNotificationSound } from '@/utils/sound';
+
+const ACCENT_OPTIONS: {
+  id: AccentTheme;
+  label: string;
+  swatch: string;
+  isDefault?: boolean;
+}[] = [
+  { id: 'lime', label: 'Elektro Limon', swatch: '#CCFF00', isDefault: true },
+  { id: 'matte_yellow', label: 'Mat Sarı', swatch: '#EAB308' },
+  { id: 'matte_pink', label: 'Mat Pembe', swatch: '#DB7093' },
+  { id: 'bright_pink', label: 'Parlak Pembe', swatch: '#FF2D78' },
+  { id: 'red', label: 'Kırmızı', swatch: '#EF4444' },
+  { id: 'blue', label: 'Mavi', swatch: '#2563EB' },
+  { id: 'purple', label: 'Mor', swatch: '#8B5CF6' },
+  { id: 'emerald', label: 'Zümrüt / Turkuaz', swatch: '#10B981' },
+];
 
 export const SettingsPage: React.FC = () => {
   const {
@@ -28,10 +48,12 @@ export const SettingsPage: React.FC = () => {
     preferences,
     pushSubscribed,
     updatePreferences,
+    setThemeWithTransition,
     changePassword,
     enableWebPush,
     sendTestPush,
     setPwaModalOpen,
+    setOnboardingOpen,
     notify,
   } = useApp();
 
@@ -42,19 +64,22 @@ export const SettingsPage: React.FC = () => {
 
   if (!currentUser) return null;
 
+  const userBranches = getUserBranches(currentUser);
+
   const themeOptions: {
     id: ThemePreference;
     label: string;
+    sublabel: string;
     icon: React.FC<{ className?: string }>;
   }[] = [
-    { id: 'system', label: 'Otomatik', icon: Monitor },
-    { id: 'dark', label: 'Koyu', icon: Moon },
-    { id: 'light', label: 'Açık', icon: Sun },
+    { id: 'system', label: 'Cihaz Ayarı', sublabel: 'Otomatik uyum', icon: Monitor },
+    { id: 'dark', label: 'Koyu Mod', sublabel: 'Gerçek OLED Siyah', icon: Moon },
+    { id: 'light', label: 'Açık Mod', sublabel: 'Gün ışığı görünüm', icon: Sun },
   ];
 
   const fontOptions: { id: FontScalePreference; label: string; desc: string }[] = [
-    { id: 'normal', label: 'Normal Yazı', desc: 'Standart yoğunluk' },
-    { id: 'large', label: 'Büyük Yazı', desc: 'Yüksek okunabilirlik' },
+    { id: 'normal', label: 'Standart Yazı', desc: 'Dengeli ekran yoğunluğu' },
+    { id: 'large', label: 'Büyük Yazı', desc: 'Daha rahat ve iri okuma' },
   ];
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -70,7 +95,7 @@ export const SettingsPage: React.FC = () => {
       setCurrentPw('');
       setNewPw('');
       setConfirmPw('');
-      notify('Şifreniz güncellendi', 'Yeni şifreniz güvenle kaydedildi.', 'normal', 'success');
+      notify('Şifreniz güncellendi', 'Yeni giriş şifreniz güvenle kaydedildi.', 'normal', 'success');
     } finally {
       setPwSaving(false);
     }
@@ -78,33 +103,205 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
-      {/* Theme Selector */}
-      <GlassCard>
-        <h3 className="text-sm font-bold mb-1">Görünüm ve Tema</h3>
-        <p className="text-xs text-[var(--text-secondary)] mb-4">
-          Cihaz temanıza otomatik uyum sağlar veya Koyu / Açık tema arasında anında geçiş yapar.
-        </p>
+      {/* User Summary & Multi-Branch Badges */}
+      <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-extrabold text-sm flex items-center justify-center shrink-0 shadow-[0_6px_18px_-4px_var(--accent-glow)]">
+            {currentUser.avatarInitials}
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)] truncate">
+              {currentUser.name}
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] truncate">
+              {currentUser.title} • {getRoleLabel(currentUser.role, currentUser.staffType)}
+            </p>
+            {userBranches.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {userBranches.map((br) => (
+                  <GlassBadge key={br} variant="lime">
+                    {br}
+                  </GlassBadge>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <GlassButton
+          size="sm"
+          variant="secondary"
+          onClick={() => setOnboardingOpen(true)}
+          className="shrink-0"
+        >
+          <Sparkles className="w-4 h-4 text-[var(--accent-ink)]" />
+          Kullanım Rehberini Aç
+        </GlassButton>
+      </GlassCard>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          {themeOptions.map((opt) => {
-            const Icon = opt.icon;
-            const active = preferences.theme === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => updatePreferences({ theme: opt.id })}
-                className={`flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15 font-bold shadow-[0_6px_24px_rgba(204,255,0,0.25)]'
-                    : 'glass-pill text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-xs">{opt.label}</span>
-              </button>
-            );
-          })}
+      {/* Theme Mode (Telegram Circular View Transition) + 8-Color Accent Engine */}
+      <GlassCard className="space-y-5">
+        <div>
+          <h3 className="text-sm font-bold mb-1">Görünüm ve Tema</h3>
+          <p className="text-xs text-[var(--text-secondary)] mb-3.5">
+            Dokunduğunuz noktadan tüm ekrana akıcı olarak yayılan tema geçişi. Koyu mod telefon pilini koruyan gerçek OLED siyahtır.
+          </p>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            {themeOptions.map((opt) => {
+              const Icon = opt.icon;
+              const active = preferences.theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={(e) =>
+                    setThemeWithTransition(opt.id, {
+                      clientX: e.clientX,
+                      clientY: e.clientY,
+                    })
+                  }
+                  className={`min-h-[76px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border transition-all active:scale-[0.97] cursor-pointer ${
+                    active
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/15 font-bold shadow-[0_6px_22px_-4px_var(--accent-glow)]'
+                      : 'glass-pill text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="text-xs font-bold">{opt.label}</span>
+                  <span
+                    className={`text-[10px] ${
+                      active ? 'opacity-80' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {opt.sublabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[var(--border-glass)]">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <h4 className="text-sm font-bold flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
+              Vurgu Rengi
+            </h4>
+            <GlassBadge variant="lime">
+              {ACCENT_OPTIONS.find((a) => a.id === (preferences.accentTheme || 'lime'))?.label ||
+                'Elektro Limon'}
+            </GlassBadge>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)] mb-3.5">
+            Seçtiğiniz renk tüm aktif butonlara, rozetlere ve göstergelere otomatik uygulanır.
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {ACCENT_OPTIONS.map((item) => {
+              const active = (preferences.accentTheme || 'lime') === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => updatePreferences({ accentTheme: item.id })}
+                  className={`min-h-[48px] flex items-center gap-2.5 px-3 py-2 rounded-2xl border text-left transition-all active:scale-[0.97] cursor-pointer ${
+                    active
+                      ? 'border-[var(--accent-color)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-border)]'
+                      : 'glass-pill hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  <span
+                    className="w-6 h-6 rounded-full shrink-0 border border-black/20 flex items-center justify-center shadow-sm"
+                    style={{ backgroundColor: item.swatch }}
+                  >
+                    {active && (
+                      <Check
+                        className="w-3.5 h-3.5"
+                        style={{
+                          color:
+                            item.id === 'lime' ||
+                            item.id === 'matte_yellow' ||
+                            item.id === 'emerald'
+                              ? '#0A0A0A'
+                              : '#FFFFFF',
+                        }}
+                      />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      {item.label}
+                    </p>
+                    {item.isDefault && (
+                      <p className="text-[10px] text-[var(--text-secondary)]">Varsayılan</p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </GlassCard>
+
+      {/* Background Phone Notifications & 3 Custom Sounds (Plain Turkish) */}
+      <GlassCard className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-[var(--accent-ink)]" />
+              Telefon Bildirimleri ve Özel Uyarı Sesleri
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Uygulama kapalı veya ekranınız kilitliyken bile sınav görevi, duyuru, mesaj ve acil güvenlik uyarılarını alın.
+            </p>
+          </div>
+          <GlassBadge variant={pushSubscribed ? 'success' : 'outline'}>
+            {pushSubscribed ? 'Bildirimler Açık' : 'İzin Bekleniyor'}
+          </GlassBadge>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <GlassButton size="sm" variant="primary" onClick={enableWebPush}>
+            <BellRing className="w-3.5 h-3.5" />
+            {pushSubscribed ? 'Bildirim Bağlantısını Yenile' : 'Anlık Bildirimleri Aç'}
+          </GlassButton>
+          {pushSubscribed && (
+            <GlassButton size="sm" variant="secondary" onClick={sendTestPush}>
+              Deneme Bildirimi Gönder
+            </GlassButton>
+          )}
+        </div>
+
+        <div className="pt-3 border-t border-[var(--border-glass)]">
+          <p className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
+            Özel Bildirim Seslerini Dinle:
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <GlassButton
+              size="sm"
+              variant="secondary"
+              onClick={() => playAppNotificationSound('normal')}
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              Duyuru & Görev Sesi
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              variant="secondary"
+              onClick={() => playAppNotificationSound('message')}
+            >
+              <Volume2 className="w-3.5 h-3.5 text-sky-500" />
+              Yeni Mesaj Sesi
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              variant="danger"
+              onClick={() => playAppNotificationSound('urgent')}
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              Acil Güvenlik Sesi
+            </GlassButton>
+          </div>
         </div>
       </GlassCard>
 
@@ -112,10 +309,10 @@ export const SettingsPage: React.FC = () => {
       <GlassCard>
         <div className="flex items-center gap-2 mb-1">
           <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
-          <h3 className="text-sm font-bold">Hesap Şifremi Değiştir</h3>
+          <h3 className="text-sm font-bold">Giriş Şifremi Değiştir</h3>
         </div>
         <p className="text-xs text-[var(--text-secondary)] mb-3.5">
-          Kurumsal giriş şifrenizi istediğiniz zaman güvenle güncelleyebilirsiniz ({currentUser.email}).
+          Hesap şifrenizi istediğiniz zaman güvenle güncelleyebilirsiniz ({currentUser.email}).
         </p>
         <form onSubmit={handlePasswordSubmit} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div>
@@ -151,7 +348,7 @@ export const SettingsPage: React.FC = () => {
               minLength={4}
               value={confirmPw}
               onChange={(e) => setConfirmPw(e.target.value)}
-              placeholder="Tekrar girin"
+              placeholder="Tekrar yazın"
               autoComplete="new-password"
               className={inputClass}
             />
@@ -168,10 +365,10 @@ export const SettingsPage: React.FC = () => {
       <GlassCard>
         <div className="flex items-center gap-2 mb-1">
           <Type className="w-4 h-4 text-[var(--accent-ink)]" />
-          <h3 className="text-sm font-bold">Erişilebilirlik — Yazı Boyutu</h3>
+          <h3 className="text-sm font-bold">Yazı Boyutu</h3>
         </div>
         <p className="text-xs text-[var(--text-secondary)] mb-3.5">
-          Tüm ekranlarda daha rahat okuma için Büyük Yazı modunu etkinleştirebilirsiniz.
+          Tüm ekranları daha iri harflerle okumak için Büyük Yazı seçeneğini kullanabilirsiniz.
         </p>
         <div className="grid grid-cols-2 gap-2.5">
           {fontOptions.map((f) => {
@@ -181,16 +378,16 @@ export const SettingsPage: React.FC = () => {
                 key={f.id}
                 type="button"
                 onClick={() => updatePreferences({ fontScale: f.id })}
-                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                className={`min-h-[60px] p-3.5 rounded-2xl border text-left transition-all active:scale-[0.97] cursor-pointer ${
                   active
-                    ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15 font-bold'
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/15 font-bold'
                     : 'glass-pill text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                 }`}
               >
                 <p className="text-xs font-bold">{f.label}</p>
                 <p
                   className={`text-[11px] mt-0.5 ${
-                    active ? 'text-[#0A0A0A]/80' : 'text-[var(--text-secondary)]'
+                    active ? 'opacity-80' : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   {f.desc}
@@ -201,56 +398,12 @@ export const SettingsPage: React.FC = () => {
         </div>
       </GlassCard>
 
-      {/* Real Web Push & Signature Notification Sound */}
-      <GlassCard className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold flex items-center gap-2">
-              <BellRing className="w-4 h-4 text-[var(--accent-ink)]" />
-              Gerçek Web Push & Özel Bildirim Sesi
-            </h3>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Telefon kilitliyken bile acil güvenlik, sınav yayını, ikame ve duyuru bildirimlerini alın.
-            </p>
-          </div>
-          <GlassBadge variant={pushSubscribed ? 'success' : 'outline'}>
-            {pushSubscribed ? 'Push Aktif' : 'Kapalı'}
-          </GlassBadge>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <GlassButton size="sm" variant="primary" onClick={enableWebPush}>
-            <BellRing className="w-3.5 h-3.5" />
-            {pushSubscribed ? 'Push Aboneliğini Yenile' : 'Anlık Bildirimleri Aç'}
-          </GlassButton>
-          {pushSubscribed && (
-            <GlassButton size="sm" variant="secondary" onClick={sendTestPush}>
-              Test Push Gönder
-            </GlassButton>
-          )}
-          <GlassButton
-            size="sm"
-            variant="secondary"
-            onClick={() => playAppNotificationSound('normal')}
-          >
-            <Volume2 className="w-3.5 h-3.5" /> Normal Ses Testi
-          </GlassButton>
-          <GlassButton
-            size="sm"
-            variant="outline"
-            onClick={() => playAppNotificationSound('urgent')}
-          >
-            <Volume2 className="w-3.5 h-3.5" /> Acil Ses Testi
-          </GlassButton>
-        </div>
-      </GlassCard>
-
       {/* Liquid Glass Toggle Preferences */}
       <GlassCard className="space-y-4">
         <div>
-          <h3 className="text-sm font-bold">Bildirim ve Arayüz Tercihleri</h3>
+          <h3 className="text-sm font-bold">Ekran ve Ses Tercihleri</h3>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Tercihleriniz cihazınızda yerel olarak saklanır.
+            Seçimleriniz kullandığınız bu cihazda otomatik hatırlanır.
           </p>
         </div>
 
@@ -259,61 +412,60 @@ export const SettingsPage: React.FC = () => {
             <LiquidGlassToggle
               checked={preferences.notificationsEnabled}
               onChange={(v) => updatePreferences({ notificationsEnabled: v })}
-              label="Uygulama İçi Bildirimler"
-              description="Yeni duyuru, sınav güncellemesi, ikame ve güvenlik çağrılarında anlık uyarı göster"
+              label="Ekran İçi Uyarı Kartları"
+              description="Yeni duyuru, sınav, mesaj ve güvenlik bildirimlerini ekran köşesinde göster"
             />
           </div>
           <div className="pt-4">
             <LiquidGlassToggle
               checked={preferences.notificationSound}
               onChange={(v) => updatePreferences({ notificationSound: v })}
-              label="Uygulamaya Özel Bildirim Sesi"
-              description="Normal ve acil olaylarda ayırt edici okul bildirim sesi çal"
+              label="Bildirim Sesleri"
+              description="Duyuru, yeni mesaj ve acil güvenlik çağrılarında özel ses çal"
             />
           </div>
           <div className="pt-4">
             <LiquidGlassToggle
               checked={preferences.compactMode}
               onChange={(v) => updatePreferences({ compactMode: v })}
-              label="Kompakt Görünüm"
-              description="Kart içi boşlukları daraltarak ekranda daha fazla veri göster"
+              label="Sıkılaştırılmış Liste Görünümü"
+              description="Kart boşluklarını azaltarak ekrana daha fazla satır sığdır"
             />
           </div>
           <div className="pt-4">
             <LiquidGlassToggle
               checked={preferences.reducedMotion}
               onChange={(v) => updatePreferences({ reducedMotion: v })}
-              label="Hareketi Azalt"
-              description="Geçiş ve yay animasyonlarını en aza indir"
+              label="Animasyonları Azalt"
+              description="Ekran ve tema geçiş animasyonlarını sadeleştir"
             />
           </div>
           <div className="pt-4">
             <LiquidGlassToggle
               checked={preferences.sidebarDefaultCollapsed}
               onChange={(v) => updatePreferences({ sidebarDefaultCollapsed: v })}
-              label="Yan Menüyü Daraltılmış Başlat"
-              description="Masaüstünde açılışta sadece ikon görünümünü kullan"
+              label="Bilgisayarda Yan Menüyü Dar Başlat"
+              description="Geniş ekranlarda sol menüyü sadece simge görünümünde aç"
             />
           </div>
         </div>
       </GlassCard>
 
-      {/* PWA Install Center */}
+      {/* Home Screen Install & Interactive Tutorial Cards */}
       <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <img
             src="/icons/icon-192.png"
-            alt="Uygulama İkonu"
-            className="w-12 h-12 rounded-2xl border border-[var(--border-strong)] shrink-0"
+            alt="Uygulama Simgesi"
+            className="w-12 h-12 aspect-square object-contain rounded-2xl border border-[var(--border-strong)] shrink-0"
           />
           <div>
             <h3 className="text-sm font-bold flex items-center gap-2">
-              PWA Kurulum Merkezi
-              <GlassBadge variant="lime">iOS & Android</GlassBadge>
+              Ana Ekrana Uygulama Olarak Ekle
+              <GlassBadge variant="lime">iPhone & Android</GlassBadge>
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-              Safari veya Chrome üzerinden “Ana Ekrana Ekle” adımıyla uygulamayı telefonunuza tam
-              ekran olarak kurun.
+              Telefonunuzun ana ekranına ekleyerek mağaza indirmesi olmadan tam ekran uygulama gibi kullanın.
             </p>
           </div>
         </div>
@@ -323,21 +475,20 @@ export const SettingsPage: React.FC = () => {
           className="shrink-0"
         >
           <Smartphone className="w-4 h-4" />
-          Kurulum Rehberini Aç
+          Adımları Göster
         </GlassButton>
       </GlassCard>
 
-      {/* KVKK & Phase 2 Governance Card */}
+      {/* KVKK Governance Card */}
       <GlassCard>
         <div className="flex items-center gap-2 mb-1.5">
           <Shield className="w-4 h-4 text-[var(--accent-ink)]" />
-          <h3 className="text-sm font-bold">KVKK & Kurumsal Gizlilik Politikası</h3>
+          <h3 className="text-sm font-bold">KVKK ve Kişisel Veri Güvencesi</h3>
         </div>
         <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-          Bu sistemde personel kişisel telefon numaraları görüntülenmez; öğrenci T.C. kimlik
-          numarası, sağlık bilgisi veya not verisi sunucuda kesinlikle saklanmaz. Kelebek kapı ve
-          yoklama listelerinde kullanılan öğrenci adları yalnızca tarayıcı belleğinde anlık baskı
-          için işlenir.
+          Okul rehberinde kişisel telefon numaraları yer almaz; öğrenci listelerinde T.C. kimlik
+          numarası kesinlikle tutulmaz ve öğrenci kayıtları yalnızca idare ile öğretmenlerin
+          yetkili ekranlarında görüntülenir.
         </p>
       </GlassCard>
 

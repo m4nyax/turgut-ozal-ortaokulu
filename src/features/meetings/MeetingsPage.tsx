@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
   CheckSquare,
+  GraduationCap,
   MapPin,
   Plus,
   QrCode,
@@ -33,11 +34,15 @@ export const MeetingsPage: React.FC = () => {
     toggleMeetingAction,
     addMeetingAction,
     addMeetingDecision,
+    addMeetingStudentNote,
+    deleteMeetingStudentNote,
     confirmAction,
   } = useApp();
 
   const [decisionInputs, setDecisionInputs] = useState<Record<string, string>>({});
   const [actionInputs, setActionInputs] = useState<Record<string, string>>({});
+  const [selectedStudentByMeeting, setSelectedStudentByMeeting] = useState<Record<string, string>>({});
+  const [studentNoteByMeeting, setStudentNoteByMeeting] = useState<Record<string, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [qrMeeting, setQrMeeting] = useState<{
     open: boolean;
@@ -51,13 +56,28 @@ export const MeetingsPage: React.FC = () => {
 
   const [title, setTitle] = useState('');
   const [group, setGroup] = useState('Tüm Öğretmenler & İdare');
+  const [targetClassName, setTargetClassName] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('15:15');
   const [location, setLocation] = useState('Konferans Salonu');
   const [agendaText, setAgendaText] = useState('');
 
+  const allClasses = useMemo(() => {
+    const set = new Set<string>();
+    (state.students || []).forEach((s) => set.add(s.className));
+    (state.examPanel.classes || []).forEach((c) => set.add(c.name));
+    (state.lessons || []).forEach((l) => set.add(l.className));
+    return Array.from(set)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, 'tr-TR', { numeric: true }));
+  }, [state.students, state.examPanel.classes, state.lessons]);
+
   if (!currentUser) return null;
   const mgmt = hasPermission(currentUser, 'meetings_manage', state.rolePermissions);
+  const isAcademic =
+    currentUser.role === 'principal' ||
+    currentUser.role === 'admin' ||
+    currentUser.role === 'teacher';
 
   const handleAddDecision = (meetingId: string) => {
     const val = decisionInputs[meetingId]?.trim();
@@ -73,6 +93,14 @@ export const MeetingsPage: React.FC = () => {
     setActionInputs((prev) => ({ ...prev, [meetingId]: '' }));
   };
 
+  const handleAddStudentNote = async (meetingId: string) => {
+    const stuId = selectedStudentByMeeting[meetingId];
+    const note = studentNoteByMeeting[meetingId]?.trim();
+    if (!stuId || !note) return;
+    await addMeetingStudentNote(meetingId, stuId, note);
+    setStudentNoteByMeeting((prev) => ({ ...prev, [meetingId]: '' }));
+  };
+
   const handleCreateMeeting = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !date.trim()) return;
@@ -83,12 +111,14 @@ export const MeetingsPage: React.FC = () => {
     createMeeting({
       title,
       group,
+      targetClassName: targetClassName || undefined,
       date,
       time,
       location,
       agenda: agenda.length > 0 ? agenda : ['Genel değerlendirme ve gündem maddeleri'],
     });
     setTitle('');
+    setTargetClassName('');
     setDate('');
     setAgendaText('');
     setCreateOpen(false);
@@ -100,7 +130,7 @@ export const MeetingsPage: React.FC = () => {
         <div className="flex justify-end">
           <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
             <Plus className="w-4 h-4" />
-            Yeni Toplantı Oluştur
+            Yeni Toplantı / ŞÖK Oluştur
           </GlassButton>
         </div>
       )}
@@ -109,12 +139,20 @@ export const MeetingsPage: React.FC = () => {
         <EmptyState
           icon={<Calendar className="w-5 h-5" />}
           title="Henüz toplantı oluşturulmadı"
-          description="Zümre veya öğretmenler kurulu toplantısı oluşturarak QR kodlu katılım yoklaması alabilirsiniz."
+          description="Zümre, ŞÖK veya öğretmenler kurulu toplantısı oluşturarak QR kodlu katılım yoklaması ve öğrenci değerlendirme notları alabilirsiniz."
         />
       )}
 
       {state.meetings.map((meeting) => {
         const doneCount = meeting.actionItems.filter((a) => a.completed).length;
+        const classStudents = meeting.targetClassName
+          ? (state.students || []).filter(
+              (s) =>
+                s.className.toLocaleLowerCase('tr-TR') ===
+                meeting.targetClassName!.toLocaleLowerCase('tr-TR')
+            )
+          : state.students || [];
+
         return (
           <GlassCard key={meeting.id} highlighted={meeting.status === 'Yaklaşan'}>
             <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
@@ -123,6 +161,11 @@ export const MeetingsPage: React.FC = () => {
                   {meeting.status}
                 </GlassBadge>
                 <GlassBadge variant="outline">{meeting.group}</GlassBadge>
+                {meeting.targetClassName && (
+                  <GlassBadge variant="info">
+                    <GraduationCap className="w-3 h-3" /> ŞÖK Şubesi: {meeting.targetClassName}
+                  </GlassBadge>
+                )}
               </div>
               <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
                 <span className="inline-flex items-center gap-1 tabular-nums">
@@ -146,7 +189,7 @@ export const MeetingsPage: React.FC = () => {
                       });
                       if (ok) deleteMeeting(meeting.id);
                     }}
-                    className="p-1 rounded-lg hover:bg-[var(--semantic-danger-bg)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                    className="p-1.5 rounded-xl hover:bg-[var(--semantic-danger-bg)] hover:text-[var(--semantic-danger)] cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -287,7 +330,7 @@ export const MeetingsPage: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-2.5">
                     <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                      Aksiyon Kontrol Listesi
+                      Yapılacaklar Listesi
                     </p>
                     <GlassBadge variant="outline">
                       {doneCount}/{meeting.actionItems.length}
@@ -295,7 +338,7 @@ export const MeetingsPage: React.FC = () => {
                   </div>
                   {meeting.actionItems.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Bu toplantı için tanımlı aksiyon maddesi yok.
+                      Bu toplantı için tanımlı görev maddesi yok.
                     </p>
                   ) : (
                     <div className="space-y-1.5">
@@ -348,13 +391,13 @@ export const MeetingsPage: React.FC = () => {
                           handleAddAction(meeting.id);
                         }
                       }}
-                      placeholder="Yeni aksiyon görevi ekle..."
+                      placeholder="Yeni görev maddesi ekle..."
                       className={inputClass}
                     />
                     <GlassButton
                       size="sm"
                       variant="secondary"
-                      aria-label="Aksiyon Ekle"
+                      aria-label="Görev Ekle"
                       onClick={() => handleAddAction(meeting.id)}
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -363,6 +406,106 @@ export const MeetingsPage: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {/* ŞÖK STUDENT OBSERVATION & PEDAGOGICAL DECISION NOTES (KVKK ACADEMIC STAFF ONLY) */}
+            {isAcademic && (meeting.targetClassName || (meeting.studentNotes && meeting.studentNotes.length > 0)) && (
+              <div className="mt-4 p-3.5 rounded-2xl glass-pill space-y-3 border border-[var(--accent-border)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-[var(--text-primary)]">
+                    <GraduationCap className="w-4 h-4 text-[var(--accent-ink)]" />
+                    ŞÖK Öğrenci Değerlendirme ve Gözlem Notları
+                    {meeting.targetClassName ? ` (${meeting.targetClassName})` : ''}
+                  </p>
+                  <GlassBadge variant="lime">
+                    {(meeting.studentNotes || []).length} Öğrenci Notu
+                  </GlassBadge>
+                </div>
+
+                {(meeting.studentNotes || []).length > 0 && (
+                  <div className="space-y-1.5">
+                    {(meeting.studentNotes || []).map((sn) => (
+                      <div
+                        key={sn.id}
+                        className="p-2.5 rounded-xl bg-[var(--surface-subtle)] flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-[var(--text-primary)]">
+                            #{sn.studentNo} {sn.studentName}{' '}
+                            <span className="font-normal text-[var(--text-secondary)]">
+                              ({sn.className}) — {sn.authorName}
+                            </span>
+                          </p>
+                          <p className="text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                            {sn.note}
+                          </p>
+                        </div>
+                        {mgmt && (
+                          <button
+                            type="button"
+                            onClick={() => deleteMeetingStudentNote(meeting.id, sn.id)}
+                            className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer shrink-0"
+                            aria-label="Öğrenci Notunu Sil"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {classStudents.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <select
+                      value={selectedStudentByMeeting[meeting.id] || ''}
+                      onChange={(e) =>
+                        setSelectedStudentByMeeting((prev) => ({
+                          ...prev,
+                          [meeting.id]: e.target.value,
+                        }))
+                      }
+                      className={`${inputClass} sm:col-span-4 text-xs`}
+                    >
+                      <option value="">Öğrenci seçin...</option>
+                      {classStudents.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          #{s.studentNo} — {s.fullName} ({s.className})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={studentNoteByMeeting[meeting.id] || ''}
+                      onChange={(e) =>
+                        setStudentNoteByMeeting((prev) => ({
+                          ...prev,
+                          [meeting.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Öğrenci akademik/davranış gözlem veya kurul kararı yazın..."
+                      className={`${inputClass} sm:col-span-6 text-xs`}
+                    />
+                    <GlassButton
+                      size="sm"
+                      variant="primary"
+                      className="sm:col-span-2"
+                      disabled={
+                        !selectedStudentByMeeting[meeting.id] ||
+                        !studentNoteByMeeting[meeting.id]?.trim()
+                      }
+                      onClick={() => handleAddStudentNote(meeting.id)}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Ekle
+                    </GlassButton>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Öğrenci bazlı ŞÖK notu eklemek için önce “Öğrenci Listeleri” ekranından bu şubenin öğrenci listesini yükleyin.
+                  </p>
+                )}
+              </div>
+            )}
           </GlassCard>
         );
       })}
@@ -371,8 +514,8 @@ export const MeetingsPage: React.FC = () => {
       <GlassModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Yeni Zümre / Kurul Toplantısı"
-        subtitle="Katılımcı grubu ve gündem maddelerini belirleyin"
+        title="Yeni Zümre / ŞÖK / Kurul Toplantısı"
+        subtitle="ŞÖK toplantılarında şube seçerek öğrenci listesini doğrudan toplantıya bağlayabilirsiniz"
       >
         <form onSubmit={handleCreateMeeting} className="space-y-4">
           <div>
@@ -382,7 +525,7 @@ export const MeetingsPage: React.FC = () => {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Örn: Zümre Başkanları Kurulu"
+              placeholder="Örn: 8-A Şube Öğretmenler Kurulu (ŞÖK)"
               className={inputClass}
             />
           </div>
@@ -398,6 +541,23 @@ export const MeetingsPage: React.FC = () => {
               />
             </div>
             <div>
+              <label className={labelClass}>ŞÖK Şubesi (İsteğe Bağlı)</label>
+              <select
+                value={targetClassName}
+                onChange={(e) => setTargetClassName(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">Genel Kurul / Şube Yok</option>
+                {allClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls} Şubesi (Öğrenci Listesi Bağlı)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
               <label className={labelClass}>Yer</label>
               <input
                 type="text"
@@ -407,8 +567,6 @@ export const MeetingsPage: React.FC = () => {
                 className={inputClass}
               />
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelClass}>Tarih</label>
               <input
@@ -436,7 +594,7 @@ export const MeetingsPage: React.FC = () => {
               rows={3}
               value={agendaText}
               onChange={(e) => setAgendaText(e.target.value)}
-              placeholder={'1. Ortak yazılı değerlendirmesi\n2. Nöbet düzeni'}
+              placeholder={'1. Akademik başarı değerlendirmesi\n2. Öğrenci bireysel destek kararları'}
               className={inputClass}
             />
           </div>

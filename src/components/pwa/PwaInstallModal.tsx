@@ -35,26 +35,26 @@ export const PwaInstallModal: React.FC = () => {
     <GlassModal
       open={pwaModalOpen}
       onClose={handleDismiss}
-      title="Telefona Uygulama Olarak Ekle"
-      subtitle="App Store veya Play Store gerekmeden tam ekran, akıcı deneyim"
+      title="Ana Ekrana Uygulama Olarak Ekle"
+      subtitle="Mağaza indirmesi gerekmeden tam ekran ve hızlı kullanım"
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3.5 p-3.5 rounded-2xl glass-pill">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/icons/icon-192.png"
-              alt="Turgut Özal Uygulama İkonu"
-              className="w-13 h-13 rounded-2xl border border-[var(--border-strong)] shrink-0"
+              alt="Turgut Özal Uygulama Simgesi"
+              className="w-13 h-13 aspect-square object-contain rounded-2xl border border-[var(--border-strong)] shrink-0"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-bold text-[var(--text-primary)] truncate">
                   Turgut Özal Ortaokulu
                 </p>
-                <GlassBadge variant="success">PWA</GlassBadge>
+                <GlassBadge variant="success">Mobil Uygulama</GlassBadge>
               </div>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Tam ekran çalışma • Anlık Push Bildirimi • Sıfır gecikme
+                Tam ekran görünüm • Anlık telefon bildirimi • Tek dokunuşla giriş
               </p>
             </div>
           </div>
@@ -68,7 +68,7 @@ export const PwaInstallModal: React.FC = () => {
             onClick={triggerNativeInstall}
           >
             <Download className="w-4 h-4" />
-            Uygulamayı Tek Tıkla Cihaza Yükle
+            Telefon Ana Ekranına Tek Dokunuşla Ekle
           </GlassButton>
         )}
 
@@ -76,9 +76,9 @@ export const PwaInstallModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setPlatform('ios')}
-            className={`min-h-[38px] py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               platform === 'ios'
-                ? 'bg-[#CCFF00] text-[#0A0A0A]'
+                ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -87,9 +87,9 @@ export const PwaInstallModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setPlatform('android')}
-            className={`min-h-[38px] py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               platform === 'android'
-                ? 'bg-[#CCFF00] text-[#0A0A0A]'
+                ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -99,8 +99,8 @@ export const PwaInstallModal: React.FC = () => {
 
         {platform === 'ios' ? (
           <ol className="space-y-2.5 text-sm">
-            <li className="flex items-start gap-3 p-3 rounded-xl glass-pill">
-              <span className="w-6 h-6 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <li className="flex items-start gap-3 p-3 rounded-2xl glass-pill">
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 1
               </span>
               <div className="min-w-0">
@@ -108,12 +108,12 @@ export const PwaInstallModal: React.FC = () => {
                   Safari alt çubuğunda Paylaş simgesine dokunun <Share className="w-3.5 h-3.5" />
                 </p>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  iOS bildirim desteği için bağlantıyı Safari ile açtığınızdan emin olun.
+                  iPhone bildirimlerinin çalışması için sayfayı Safari ile açtığınızdan emin olun.
                 </p>
               </div>
             </li>
-            <li className="flex items-start gap-3 p-3 rounded-xl glass-pill">
-              <span className="w-6 h-6 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <li className="flex items-start gap-3 p-3 rounded-2xl glass-pill">
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 2
               </span>
               <div className="min-w-0">
@@ -122,31 +122,31 @@ export const PwaInstallModal: React.FC = () => {
                 </p>
               </div>
             </li>
-            <li className="flex items-start gap-3 p-3 rounded-xl glass-pill">
-              <span className="w-6 h-6 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <li className="flex items-start gap-3 p-3 rounded-2xl glass-pill">
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 3
               </span>
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
-                  Sağ üstten “Ekle” butonuna basıp Ana Ekrandan açın
+                  Sağ üstten “Ekle”ye basıp telefonunuzun ana ekranından açın
                 </p>
               </div>
             </li>
           </ol>
         ) : (
           <ol className="space-y-2.5 text-sm">
-            <li className="flex items-start gap-3 p-3 rounded-xl glass-pill">
-              <span className="w-6 h-6 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <li className="flex items-start gap-3 p-3 rounded-2xl glass-pill">
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 1
               </span>
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                  Chrome sağ üst menüsüne dokunun <MoreVertical className="w-3.5 h-3.5" />
+                  Chrome sağ üst köşesindeki üç noktaya dokunun <MoreVertical className="w-3.5 h-3.5" />
                 </p>
               </div>
             </li>
-            <li className="flex items-start gap-3 p-3 rounded-xl glass-pill">
-              <span className="w-6 h-6 rounded-full bg-[#CCFF00] text-[#0A0A0A] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <li className="flex items-start gap-3 p-3 rounded-2xl glass-pill">
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 2
               </span>
               <div className="min-w-0">

@@ -5,15 +5,24 @@ import {
   ArrowRight,
   BookOpen,
   Building2,
+  CalendarDays,
   ClipboardCheck,
+  ClipboardList,
+  FileText,
+  GraduationCap,
+  LayoutDashboard,
   Megaphone,
+  MessageSquare,
   Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
   Users,
   Wrench,
   X,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
-import { hasPermission } from '@/utils/rbac';
+import { getUserBranches, hasPermission } from '@/utils/rbac';
 
 export const QuickSearchModal: React.FC<{
   open: boolean;
@@ -45,23 +54,32 @@ export const QuickSearchModal: React.FC<{
   const canStaffManage = currentUser
     ? hasPermission(currentUser, 'staff_manage', state.rolePermissions)
     : false;
+  const isAcademic =
+    currentUser?.role === 'principal' ||
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'teacher';
 
   const pages = useMemo(
     () => [
-      { to: '/', label: 'Genel Bakış (Ana Sayfa)' },
-      { to: '/exams', label: 'Sınav Panosu & Sınav Görevlerim' },
-      { to: '/schedule', label: 'Ders Programı, Nöbet & DYK' },
-      { to: '/announcements', label: 'Duyurular & Okundu Takibi' },
-      { to: '/tasks', label: 'Arıza & Bakım İş Emirleri' },
-      { to: '/requests', label: 'Talep ve Evrak Akışı' },
-      { to: '/meetings', label: 'Zümre & Kurul Toplantıları' },
-      { to: '/safety', label: 'Acil Güvenlik & Ziyaretçi Kaydı' },
-      { to: '/directory', label: 'Okul İçi Rehber' },
-      { to: '/messages', label: 'Resmi Mesajlaşma' },
-      ...(canStaffManage ? [{ to: '/admin', label: 'Personel, Rol & Zil Saatleri' }] : []),
-      { to: '/settings', label: 'Ayarlar, Şifre & PWA Kurulumu' },
+      { to: '/', label: 'Genel Bakış (Ana Sayfa)', icon: LayoutDashboard },
+      { to: '/exams', label: 'Sınav Panosu & Sınav Görevlerim', icon: ClipboardCheck },
+      { to: '/schedule', label: 'Ders Programı, Nöbet & Etüt', icon: CalendarDays },
+      ...(isAcademic
+        ? [{ to: '/students', label: 'Sınıf Öğrenci Listeleri & Yoklama', icon: GraduationCap }]
+        : []),
+      { to: '/announcements', label: 'Duyurular & Okundu Takibi', icon: Megaphone },
+      { to: '/tasks', label: 'Arıza & Bakım İş Emirleri', icon: Wrench },
+      { to: '/requests', label: 'Talep ve Evrak Akışı', icon: FileText },
+      { to: '/meetings', label: 'Zümre & Kurul Toplantıları', icon: ClipboardList },
+      { to: '/safety', label: 'Acil Güvenlik & Ziyaretçi Kaydı', icon: ShieldAlert },
+      { to: '/directory', label: 'Okul İçi Rehber', icon: Users },
+      { to: '/messages', label: 'Okul İçi Mesajlaşma', icon: MessageSquare },
+      ...(canStaffManage
+        ? [{ to: '/admin', label: 'Personel, Yetki & Zil Saatleri', icon: ShieldCheck }]
+        : []),
+      { to: '/settings', label: 'Ayarlar, Görünüm & Bildirimler', icon: Settings },
     ],
-    [canStaffManage]
+    [canStaffManage, isAcademic]
   );
 
   const q = query.trim().toLocaleLowerCase('tr-TR');
@@ -78,26 +96,45 @@ export const QuickSearchModal: React.FC<{
       title: string;
       subtitle: string;
       to: string;
-      kind: 'user' | 'exam' | 'room' | 'announcement' | 'task';
+      kind: 'user' | 'exam' | 'room' | 'announcement' | 'task' | 'student';
     }[] = [];
 
     state.users
       .filter((u) => u.active && u.role !== 'parent')
       .forEach((u) => {
+        const branchesText = getUserBranches(u).join(' • ');
         if (
           u.name.toLocaleLowerCase('tr-TR').includes(q) ||
           u.title.toLocaleLowerCase('tr-TR').includes(q) ||
-          (u.branch && u.branch.toLocaleLowerCase('tr-TR').includes(q))
+          branchesText.toLocaleLowerCase('tr-TR').includes(q)
         ) {
           out.push({
             key: `u-${u.id}`,
             title: u.name,
-            subtitle: `${u.title}${u.branch ? ` • ${u.branch}` : ''}`,
+            subtitle: `${u.title}${branchesText ? ` • ${branchesText}` : ''}`,
             to: '/directory',
             kind: 'user',
           });
         }
       });
+
+    if (isAcademic) {
+      (state.students || []).forEach((s) => {
+        if (
+          s.fullName.toLocaleLowerCase('tr-TR').includes(q) ||
+          s.studentNo.toLocaleLowerCase('tr-TR').includes(q) ||
+          s.className.toLocaleLowerCase('tr-TR').includes(q)
+        ) {
+          out.push({
+            key: `stu-${s.id}`,
+            title: `${s.fullName} (No: ${s.studentNo})`,
+            subtitle: `Öğrenci • ${s.className} Şubesi`,
+            to: '/students',
+            kind: 'student',
+          });
+        }
+      });
+    }
 
     state.examPanel.courses.forEach((c) => {
       if (
@@ -155,10 +192,11 @@ export const QuickSearchModal: React.FC<{
     });
 
     return out.slice(0, 12);
-  }, [q, state]);
+  }, [q, state, isAcademic]);
 
   const iconFor = (kind: string) => {
     if (kind === 'user') return Users;
+    if (kind === 'student') return GraduationCap;
     if (kind === 'exam') return BookOpen;
     if (kind === 'room') return Building2;
     if (kind === 'announcement') return Megaphone;
@@ -175,7 +213,7 @@ export const QuickSearchModal: React.FC<{
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/65 backdrop-blur-sm"
           />
           <motion.div
             initial={{ opacity: 0, y: -12, scale: 0.98 }}
@@ -184,7 +222,7 @@ export const QuickSearchModal: React.FC<{
             transition={{ duration: 0.16 }}
             className="relative z-10 w-full max-w-xl glass-panel-strong rounded-3xl overflow-hidden"
           >
-            <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border-glass)]">
+            <div className="relative flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border-glass)]">
               <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
               <input
                 ref={inputRef}
@@ -204,14 +242,14 @@ export const QuickSearchModal: React.FC<{
                     }
                   }
                 }}
-                placeholder="Öğretmen, sınav dersi, salon, duyuru veya sayfa ara..."
-                className="w-full bg-transparent text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                placeholder="Öğretmen, öğrenci, sınav dersi, salon veya sayfa ara..."
+                className="w-full pr-11 bg-transparent text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
               <button
                 type="button"
-                onClick={onClose}
-                aria-label="Aramayı Kapat"
-                className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                onClick={query ? () => setQuery('') : onClose}
+                aria-label={query ? 'Metni Temizle' : 'Aramayı Kapat'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-2xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -221,7 +259,7 @@ export const QuickSearchModal: React.FC<{
               {q && (
                 <div>
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Kayıtlar ({matchedRecords.length})
+                    Bulunan Kayıtlar ({matchedRecords.length})
                   </div>
                   {matchedRecords.length === 0 ? (
                     <p className="px-3 py-2 text-xs text-[var(--text-secondary)]">
@@ -239,10 +277,12 @@ export const QuickSearchModal: React.FC<{
                               onClose();
                               navigate(item.to);
                             }}
-                            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl text-left hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+                            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl text-left hover:bg-[var(--surface-hover)] active:scale-[0.99] cursor-pointer transition-all"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <Icon className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                              <span className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center shrink-0">
+                                <Icon className="w-4 h-4 text-[var(--accent-ink)]" />
+                              </span>
                               <div className="min-w-0">
                                 <p className="text-xs font-bold truncate">{item.title}</p>
                                 <p className="text-[11px] text-[var(--text-secondary)] truncate">
@@ -265,20 +305,28 @@ export const QuickSearchModal: React.FC<{
                     Hızlı Sayfa Geçişi
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                    {matchedPages.map((p) => (
-                      <button
-                        key={p.to}
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          navigate(p.to);
-                        }}
-                        className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-left hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
-                      >
-                        <span className="truncate">{p.label}</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                      </button>
-                    ))}
+                    {matchedPages.map((p) => {
+                      const PageIcon = p.icon;
+                      return (
+                        <button
+                          key={p.to}
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            navigate(p.to);
+                          }}
+                          className="min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl text-xs font-medium text-left hover:bg-[var(--surface-hover)] active:scale-[0.98] cursor-pointer transition-all"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-7 h-7 rounded-xl glass-pill flex items-center justify-center shrink-0">
+                              <PageIcon className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                            </span>
+                            <span className="truncate">{p.label}</span>
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

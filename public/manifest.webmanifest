@@ -1,14 +1,14 @@
 {
-  "name": "Turgut Özal Ortaokulu — İç Yönetim ve Sınav Ekosistemi",
+  "name": "Turgut Özal Ortaokulu — Okul Yönetim ve İletişim Uygulaması",
   "short_name": "Turgut Özal",
-  "description": "Turgut Özal Ortaokulu (Pursaklar • Ankara • 2008) idare, öğretmen, sınav panosu ve iç operasyon ekosistemi.",
+  "description": "Turgut Özal Ortaokulu (Pursaklar • Ankara • 2008) idare, öğretmen, sınav panosu, ders programı ve iletişim uygulaması.",
   "lang": "tr-TR",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#08080A",
-  "theme_color": "#08080A",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "categories": ["education", "productivity"],
   "icons": [
     {
@@ -18,7 +18,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/icon-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
@@ -30,7 +30,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -40,6 +40,12 @@
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/badge-monochrome-96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "monochrome"
     }
   ]
 }

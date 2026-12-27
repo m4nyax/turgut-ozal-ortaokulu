@@ -66,6 +66,7 @@ export interface EphemeralStudent {
   className: string;
   studentNo: string;
   fullName: string;
+  frontRowPreferred?: boolean;
 }
 
 export interface ButterflySeat {
@@ -1170,9 +1171,13 @@ export function generateButterflySeatingPlan(
       if (!cls) continue;
       if (classQueues.has(cls.name)) continue;
 
-      const matchedEphemeral = ephemeralStudents.filter(
-        (es) => es.className.trim().toLocaleLowerCase('tr-TR') === cls.name.trim().toLocaleLowerCase('tr-TR')
-      );
+      const matchedEphemeral = ephemeralStudents
+        .filter(
+          (es) =>
+            es.className.trim().toLocaleLowerCase('tr-TR') ===
+            cls.name.trim().toLocaleLowerCase('tr-TR')
+        )
+        .sort((a, b) => Number(Boolean(b.frontRowPreferred)) - Number(Boolean(a.frontRowPreferred)));
 
       if (matchedEphemeral.length > 0) {
         classQueues.set(

@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" data-accent="lime">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <title>Turgut Özal Ortaokulu — İç Yönetim ve İletişim Sistemi</title>
+    <title>Turgut Özal Ortaokulu — Okul Yönetim ve İletişim Ekosistemi</title>
     <meta
       name="description"
-      content="Turgut Özal Ortaokulu (Pursaklar • Ankara • 2008) idare, öğretmen ve destek personeli iç yönetim ve iletişim ekosistemi."
+      content="Turgut Özal Ortaokulu (Pursaklar • Ankara • 2008) idare, öğretmen, sınav, ders programı ve iletişim uygulaması."
     />
-    <meta name="theme-color" content="#0A0A0A" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Turgut Özal" />
@@ -29,11 +29,13 @@
       (function () {
         try {
           var stored = localStorage.getItem('too_theme_pref');
+          var accent = localStorage.getItem('too_accent_pref') || 'lime';
           var theme = stored === 'light' || stored === 'dark'
             ? stored
             : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
           document.documentElement.classList.toggle('dark', theme === 'dark');
           document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.setAttribute('data-accent', accent);
         } catch (e) {}
       })();
     </script>

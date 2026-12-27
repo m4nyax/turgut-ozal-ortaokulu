@@ -24,7 +24,7 @@ import {
   validateExamSchedule,
 } from '@/utils/examScheduler';
 import { formatRelativeTime, getTodayTurkishDay } from '@/utils/format';
-import { getRoleLabel, hasPermission, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
+import { getRoleLabel, getUserBranches, hasPermission, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
 
 export const DashboardPage: React.FC = () => {
   const { state, currentUser, updateWorkOrder } = useApp();
@@ -60,6 +60,7 @@ export const DashboardPage: React.FC = () => {
   const mgmt = isManagement(currentUser.role);
   const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
   const canExamsManage = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
+  const userBranches = getUserBranches(currentUser);
 
   const visibleAnnouncements = state.announcements.filter((a) =>
     isAnnouncementVisibleToUser(a.audience, currentUser, a.targetUserIds, a.departmentName)
@@ -78,7 +79,6 @@ export const DashboardPage: React.FC = () => {
   );
 
   const todayDuties = state.duties.filter((d) => d.day === today);
-  // Fixed: strictly filter for TODAY's duty!
   const myTodayDuty = state.duties.find(
     (d) => d.userId === currentUser.id && d.day === today
   );
@@ -111,13 +111,17 @@ export const DashboardPage: React.FC = () => {
     <div className="space-y-4 sm:space-y-5">
       {/* Welcome Banner */}
       <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
             <GlassBadge variant="lime">
               {getRoleLabel(currentUser.role, currentUser.staffType)}
             </GlassBadge>
             <GlassBadge variant="outline">{today}</GlassBadge>
-            {currentUser.branch && <GlassBadge variant="info">{currentUser.branch}</GlassBadge>}
+            {userBranches.map((br) => (
+              <GlassBadge key={br} variant="info">
+                {br}
+              </GlassBadge>
+            ))}
             {currentUser.shift && <GlassBadge variant="default">Vardiya: {currentUser.shift}</GlassBadge>}
           </div>
           <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--text-primary)]">
@@ -125,72 +129,90 @@ export const DashboardPage: React.FC = () => {
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
             {mgmt
-              ? 'Turgut Özal Ortaokulu günlük operasyon, sınav koordinasyon ve yönetim özeti.'
+              ? 'Turgut Özal Ortaokulu günlük işleyiş, sınav koordinasyon ve yönetim özeti.'
               : currentUser.role === 'teacher'
-              ? 'Bugünkü dersleriniz, sınav gözetmenlikleriniz, nöbet yeriniz ve duyurularınız.'
+              ? 'Bugünkü dersleriniz, sınav görevleriniz, nöbet yeriniz ve duyurularınız.'
               : 'Size atanan görevler, vardiya bilgileriniz ve hızlı bildirim araçları.'}
           </p>
         </div>
 
         {/* Role-specific Quick Actions */}
-        <div className="flex flex-wrap gap-2 shrink-0">
-          {(mgmt || canExamsManage) && (
-            <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
-              <ClipboardCheck className="w-3.5 h-3.5" />
-              Sınav Panosu
+        {currentUser.role === 'teacher' ? (
+          <div className="w-full sm:w-72 shrink-0 flex flex-col gap-2">
+            <GlassButton
+              size="md"
+              variant="primary"
+              className="w-full"
+              onClick={() => navigate('/exams')}
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              Sınav Görevlerim ({myExamDuties.length})
             </GlassButton>
-          )}
-          {canStaffManage && (
-            <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
-              <UserPlus className="w-3.5 h-3.5" />
-              Personel & Yetki
-            </GlassButton>
-          )}
-          {mgmt && (
-            <>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
-                <Megaphone className="w-3.5 h-3.5" />
-                Duyuru
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
-                <UserCheck className="w-3.5 h-3.5" />
-                Program / İkame
-              </GlassButton>
-            </>
-          )}
-          {currentUser.role === 'teacher' && (
-            <>
-              <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                Sınav Görevlerim ({myExamDuties.length})
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => setQuickQrOpen(true)}>
-                <QrCode className="w-3.5 h-3.5" />
-                {myTodayDuty ? 'Nöbet QR Okut' : 'QR Okut'}
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
+            <div className="grid grid-cols-2 gap-2">
+              <GlassButton
+                size="sm"
+                variant="secondary"
+                className="w-full"
+                onClick={() => navigate('/tasks')}
+              >
                 <Wrench className="w-3.5 h-3.5" />
                 Arıza Bildir
               </GlassButton>
-            </>
-          )}
-          {currentUser.role === 'staff' && (
-            <>
-              <GlassButton size="sm" variant="primary" onClick={() => setQuickQrOpen(true)}>
-                <QrCode className="w-3.5 h-3.5" />
-                Saha / Kapı QR Okut
+              <GlassButton
+                size="sm"
+                variant="secondary"
+                className="w-full"
+                onClick={() => navigate('/requests')}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Yeni Talep
               </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/safety')}>
-                <ShieldAlert className="w-3.5 h-3.5" />
-                Güvenlik
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {(mgmt || canExamsManage) && (
+              <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                Sınav Panosu
               </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
-                <Wrench className="w-3.5 h-3.5" />
-                Görevler
+            )}
+            {canStaffManage && (
+              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
+                <UserPlus className="w-3.5 h-3.5" />
+                Personel & Yetki
               </GlassButton>
-            </>
-          )}
-        </div>
+            )}
+            {mgmt && (
+              <>
+                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
+                  <Megaphone className="w-3.5 h-3.5" />
+                  Duyuru
+                </GlassButton>
+                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
+                  <UserCheck className="w-3.5 h-3.5" />
+                  Ders Programı
+                </GlassButton>
+              </>
+            )}
+            {currentUser.role === 'staff' && (
+              <>
+                <GlassButton size="sm" variant="primary" onClick={() => setQuickQrOpen(true)}>
+                  <QrCode className="w-3.5 h-3.5" />
+                  Saha / Kapı QR Okut
+                </GlassButton>
+                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/safety')}>
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Güvenlik
+                </GlassButton>
+                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
+                  <Wrench className="w-3.5 h-3.5" />
+                  Görevler
+                </GlassButton>
+              </>
+            )}
+          </div>
+        )}
       </GlassCard>
 
       {/* KPI GRID */}
@@ -267,11 +289,15 @@ export const DashboardPage: React.FC = () => {
               <span className="text-xs font-medium text-[var(--text-secondary)]">Bugün Nöbetim</span>
               <Clock className="w-4 h-4 text-[var(--semantic-success)]" />
             </div>
-            <p className="text-sm sm:text-base font-extrabold truncate">
-              {myTodayDuty ? myTodayDuty.location : 'Bugün Nöbet Yok'}
+            <p
+              className={`${
+                myTodayDuty ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
+              } font-extrabold truncate`}
+            >
+              {myTodayDuty ? myTodayDuty.location : 'Yok'}
             </p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {myTodayDuty ? myTodayDuty.timeRange : 'Haftalık nöbet çizelgesi'}
+              {myTodayDuty ? myTodayDuty.timeRange : 'Bugün nöbet göreviniz yok'}
             </p>
           </GlassCard>
 

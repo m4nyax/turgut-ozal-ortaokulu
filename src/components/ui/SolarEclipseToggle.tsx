@@ -9,7 +9,7 @@ export const SolarEclipseToggle: React.FC<{
   size?: 'sm' | 'md';
   className?: string;
 }> = ({ size = 'sm', className = '' }) => {
-  const { resolvedTheme, updatePreferences } = useApp();
+  const { resolvedTheme, setThemeWithTransition } = useApp();
   const isDark = resolvedTheme === 'dark';
 
   const [eclipsing, setEclipsing] = useState(false);
@@ -21,17 +21,20 @@ export const SolarEclipseToggle: React.FC<{
     };
   }, []);
 
-  const handleToggle = () => {
+  const handleToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     setEclipsing(true);
     if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => setEclipsing(false), 440);
-    updatePreferences({ theme: isDark ? 'light' : 'dark' });
+    setThemeWithTransition(isDark ? 'light' : 'dark', {
+      clientX: e.clientX,
+      clientY: e.clientY,
+    });
   };
 
   const isSm = size === 'sm';
-  const trackW = isSm ? 54 : 66;
-  const trackH = isSm ? 28 : 34;
-  const thumbSize = isSm ? 22 : 28;
+  const trackW = isSm ? 56 : 66;
+  const trackH = isSm ? 30 : 34;
+  const thumbSize = isSm ? 24 : 28;
   const pad = 3;
   const translateX = isDark ? trackW - thumbSize - pad * 2 : 0;
 
@@ -44,8 +47,10 @@ export const SolarEclipseToggle: React.FC<{
       title={isDark ? 'Açık Moda Geç' : 'Koyu Moda Geç'}
       onClick={handleToggle}
       style={{ width: trackW, height: trackH }}
-      className={`relative inline-flex items-center rounded-full p-[3px] cursor-pointer select-none shrink-0 transition-all duration-500 ${
-        isDark ? 'liquid-eclipse-dark' : 'liquid-eclipse-light'
+      className={`relative inline-flex items-center rounded-full p-[3px] cursor-pointer select-none shrink-0 border transition-all duration-300 ${
+        isDark
+          ? 'bg-[#141619] border-white/20 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]'
+          : 'bg-zinc-200/90 border-black/10 shadow-[inset_0_2px_4px_rgba(15,23,42,0.10)]'
       } ${className}`.trim()}
     >
       <span
@@ -103,8 +108,10 @@ export const SolarEclipseToggle: React.FC<{
           height: thumbSize,
           transform: `translateX(${translateX}px)`,
         }}
-        className={`absolute left-[3px] top-[3px] z-[2] flex items-center justify-center rounded-full transition-transform duration-500 ease-[cubic-bezier(0.34,1.3,0.64,1)] ${
-          isDark ? 'liquid-eclipse-thumb-dark' : 'liquid-eclipse-thumb-light'
+        className={`absolute left-[2px] top-[2px] z-[2] flex items-center justify-center rounded-full border transition-transform duration-500 ease-[cubic-bezier(0.34,1.3,0.64,1)] ${
+          isDark
+            ? 'bg-zinc-800 border-amber-100/35 shadow-[0_2px_8px_rgba(0,0,0,0.75)]'
+            : 'bg-white border-white shadow-[0_2px_6px_rgba(15,23,42,0.22)]'
         }`}
       >
         {eclipsing ? (

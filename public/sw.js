@@ -1,4 +1,4 @@
-const CACHE_NAME = 'too-pwa-v6';
+const CACHE_NAME = 'too-pwa-v7';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,7 +6,10 @@ const APP_SHELL = [
   '/favicon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png',
+  '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
+  '/icons/badge-monochrome-96.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -31,7 +34,7 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Real VAPID Web Push handler (iOS 16.4+ PWA & Android Chrome)
+// Background VAPID Web Push listener (works even when app/tab is completely closed)
 self.addEventListener('push', (event) => {
   let data = {
     title: 'Turgut Özal Ortaokulu',
@@ -47,14 +50,22 @@ self.addEventListener('push', (event) => {
     if (event.data) data.body = event.data.text();
   }
 
+  const isMessage = typeof data.url === 'string' && data.url.startsWith('/messages');
+  const tag = data.urgent
+    ? `too-urgent-${Date.now()}`
+    : isMessage
+    ? `too-msg-${data.url}`
+    : 'too-general';
+
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      tag: data.urgent ? 'too-urgent' : 'too-general',
+      badge: '/icons/badge-monochrome-96.png',
+      tag,
+      renotify: true,
       requireInteraction: Boolean(data.urgent),
-      vibrate: data.urgent ? [250, 100, 250, 100, 350] : [120, 60, 120],
+      vibrate: data.urgent ? [260, 100, 260, 100, 400] : isMessage ? [90, 50, 90] : [140, 70, 140],
       data: { url: data.url || '/' },
     })
   );
@@ -67,7 +78,9 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ('focus' in client) {
-          client.navigate(targetUrl);
+          if ('navigate' in client) {
+            client.navigate(targetUrl).catch(() => {});
+          }
           return client.focus();
         }
       }

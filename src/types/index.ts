@@ -26,6 +26,8 @@ export interface User {
   inPerspectivePreview?: boolean;
   title: string;
   branch?: string;
+  /** Multi-branch support (e.g. ["Sosyal Bilgiler", "T.C. İnkılap Tarihi"]) */
+  branches?: string[];
   staffType?: StaffType;
   shift?: string;
   room?: string;
@@ -76,6 +78,9 @@ export interface LessonSlot {
   subject: string;
   teacherId: string;
   room: string;
+  pinned?: boolean;
+  curriculumId?: string;
+  isBlockSecond?: boolean;
   substituteTeacherId?: string;
   substitutionNote?: string;
   substitutionDate?: string;
@@ -196,10 +201,22 @@ export interface MeetingAttendee {
   viaQr: boolean;
 }
 
+export interface MeetingStudentNote {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  note: string;
+  authorName: string;
+  createdAt: string;
+}
+
 export interface Meeting {
   id: string;
   title: string;
   group: string;
+  targetClassName?: string;
   date: string;
   time: string;
   location: string;
@@ -208,6 +225,7 @@ export interface Meeting {
   decisions: string[];
   actionItems: MeetingActionItem[];
   attendees?: MeetingAttendee[];
+  studentNotes?: MeetingStudentNote[];
   organizerName: string;
 }
 
@@ -249,6 +267,12 @@ export interface VisitorRecord {
   checkedOutByName?: string;
 }
 
+export interface ChatMessageReply {
+  id: string;
+  senderName: string;
+  text: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -256,6 +280,8 @@ export interface ChatMessage {
   senderTitle: string;
   text: string;
   timestamp: string;
+  editedAt?: string;
+  replyTo?: ChatMessageReply;
 }
 
 export interface MessageChannel {
@@ -264,6 +290,13 @@ export interface MessageChannel {
   type: 'group' | 'direct';
   description: string;
   participantIds: string[];
+  /** Roles allowed to view/read this group channel */
+  readRoles?: UserRole[];
+  /** Roles allowed to post messages in this group channel (enables Read-Only Announcement Channels) */
+  writeRoles?: UserRole[];
+  /** userId -> ISO timestamp of last read */
+  lastReadBy?: Record<string, string>;
+  createdById?: string;
   messages: ChatMessage[];
 }
 
@@ -495,11 +528,122 @@ export interface ExamPanelState {
   tracking?: { slotId: string; note: string; updatedAt: string }[];
 }
 
+// ============================================================================
+// SINIF ÖĞRENCİ LİSTESİ & EKOSİSTEM ENTEGRASYONLARI (KVKK UYUMLU • SIFIR T.C.)
+// ============================================================================
+
+export interface StudentRecord {
+  id: string;
+  studentNo: string;
+  fullName: string;
+  className: string; // "8-A"
+  grade: string;     // "8. Sınıf"
+  gender?: 'K' | 'E';
+  frontRowPreferred?: boolean;
+  specialNeedsNote?: string;
+  parentContactNote?: string;
+  createdAt: string;
+}
+
+export interface LessonAttendanceRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  day: string;
+  period: number;
+  className: string;
+  subject: string;
+  kind: 'lesson' | 'dyk';
+  sourceId?: string;
+  teacherId: string;
+  teacherName: string;
+  totalStudents: number;
+  absentStudentIds: string[];
+  lateStudentIds: string[];
+  excusedStudentIds: string[];
+  note?: string;
+  updatedAt: string;
+}
+
+export type StudentOperationalLogType =
+  | 'late_slip'
+  | 'infirmary'
+  | 'early_leave'
+  | 'guidance_referral';
+
+export interface StudentOperationalLog {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  type: StudentOperationalLogType;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  note?: string;
+  recordedById: string;
+  recordedByName: string;
+  createdAt: string;
+}
+
+// ============================================================================
+// SÜRÜKLE-BIRAK DERS PROGRAMI STÜDYOSU (MEB ORTAOKUL)
+// ============================================================================
+
+export interface ScheduleStudioClass {
+  id: string;
+  name: string;        // "8-A"
+  grade: string;       // "8. Sınıf"
+  defaultRoom: string; // "D-201"
+  studentCount: number;
+}
+
+export interface ScheduleStudioRoom {
+  id: string;
+  name: string; // "Fen Laboratuvarı"
+  kind: 'classroom' | 'lab' | 'workshop' | 'gym';
+  capacity: number;
+}
+
+export interface ScheduleCurriculumItem {
+  id: string;
+  className: string;
+  subject: string;
+  teacherId: string;
+  weeklyHours: number;
+  blockMode: 'single' | '2_block';
+  room?: string;
+  colorHex?: string;
+}
+
+export interface TeacherScheduleConstraint {
+  closedSlots: string[]; // e.g. ["Pazartesi|1", "Cuma|7"]
+  preferredFreeDay?: DayOfWeek;
+  maxDailyHours?: number;
+}
+
+export interface ScheduleStudioState {
+  classes: ScheduleStudioClass[];
+  rooms: ScheduleStudioRoom[];
+  curriculum: ScheduleCurriculumItem[];
+  teacherConstraints: Record<string, TeacherScheduleConstraint>;
+  updatedAt?: string;
+}
+
 export type ThemePreference = 'system' | 'dark' | 'light';
 export type FontScalePreference = 'normal' | 'large';
+export type AccentTheme =
+  | 'lime'
+  | 'matte_yellow'
+  | 'matte_pink'
+  | 'bright_pink'
+  | 'red'
+  | 'blue'
+  | 'purple'
+  | 'emerald';
 
 export interface AppPreferences {
   theme: ThemePreference;
+  accentTheme: AccentTheme;
   fontScale: FontScalePreference;
   notificationsEnabled: boolean;
   notificationSound: boolean;
@@ -507,6 +651,8 @@ export interface AppPreferences {
   reducedMotion: boolean;
   sidebarDefaultCollapsed: boolean;
   pwaGuideDismissed: boolean;
+  onboardingCompleted: boolean;
+  notificationPromptDismissed: boolean;
 }
 
 export interface AppState {
@@ -527,4 +673,8 @@ export interface AppState {
   channels: MessageChannel[];
   qrTokens: QrToken[];
   examPanel: ExamPanelState;
+  students: StudentRecord[];
+  attendanceRecords: LessonAttendanceRecord[];
+  studentLogs: StudentOperationalLog[];
+  scheduleStudio: ScheduleStudioState;
 }

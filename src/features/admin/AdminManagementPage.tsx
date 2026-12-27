@@ -12,7 +12,34 @@ import {
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { useApp } from '@/context/AppContext';
 import { BellPeriod, PermissionKey, StaffType, User, UserRole } from '@/types';
-import { ALL_PERMISSIONS, getRoleLabel, hasPermission } from '@/utils/rbac';
+import { ALL_PERMISSIONS, getRoleLabel, getUserBranches, hasPermission } from '@/utils/rbac';
+
+const MEB_BRANCH_SUGGESTIONS = [
+  'Türkçe',
+  'Matematik',
+  'Fen Bilimleri',
+  'Sosyal Bilgiler',
+  'T.C. İnkılap Tarihi',
+  'İngilizce',
+  'Din Kültürü',
+  'Bilişim Teknolojileri',
+  'Görsel Sanatlar',
+  'Müzik',
+  'Beden Eğitimi',
+  'Teknoloji ve Tasarım',
+  'Rehberlik',
+];
+
+function parseBranchList(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,;/+]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+}
 
 export const AdminManagementPage: React.FC = () => {
   const {
@@ -41,7 +68,7 @@ export const AdminManagementPage: React.FC = () => {
   const [room, setRoom] = useState('');
   const [customRespText, setCustomRespText] = useState('');
 
-  // Edit user fields (now includes branch, staffType, active, canInvigilate, maxDailyExams!)
+  // Edit user fields (supports multiple branches!)
   const [editName, setEditName] = useState('');
   const [editPerms, setEditPerms] = useState<PermissionKey[]>([]);
   const [editResps, setEditResps] = useState('');
@@ -62,13 +89,15 @@ export const AdminManagementPage: React.FC = () => {
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     if (!q) return state.users;
-    return state.users.filter(
-      (u) =>
+    return state.users.filter((u) => {
+      const branchesText = getUserBranches(u).join(' ');
+      return (
         u.name.toLocaleLowerCase('tr-TR').includes(q) ||
         u.email.toLocaleLowerCase('tr-TR').includes(q) ||
         u.title.toLocaleLowerCase('tr-TR').includes(q) ||
-        (u.branch && u.branch.toLocaleLowerCase('tr-TR').includes(q))
-    );
+        branchesText.toLocaleLowerCase('tr-TR').includes(q)
+      );
+    });
   }, [state.users, searchQuery]);
 
   if (!currentUser) return null;
@@ -86,9 +115,27 @@ export const AdminManagementPage: React.FC = () => {
     );
   }
 
+  const toggleBranchChip = (
+    targetBranch: string,
+    currentVal: string,
+    setter: React.Dispatch<React.SetStateAction<string>>
+  ) => {
+    const list = parseBranchList(currentVal);
+    const exists = list.some(
+      (b) => b.toLocaleLowerCase('tr-TR') === targetBranch.toLocaleLowerCase('tr-TR')
+    );
+    const next = exists
+      ? list.filter(
+          (b) => b.toLocaleLowerCase('tr-TR') !== targetBranch.toLocaleLowerCase('tr-TR')
+        )
+      : [...list, targetBranch];
+    setter(next.join(', '));
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !password.trim()) return;
+    const branches = parseBranchList(branch);
     await createUser({
       name,
       email,
@@ -96,7 +143,8 @@ export const AdminManagementPage: React.FC = () => {
       role,
       staffType: role === 'staff' ? staffType : undefined,
       title: title.trim() || getRoleLabel(role, staffType),
-      branch: branch.trim() || undefined,
+      branch: branches[0] || undefined,
+      branches,
       shift: shift.trim() || undefined,
       room: room.trim() || undefined,
       canInvigilate: role === 'teacher',
@@ -125,7 +173,7 @@ export const AdminManagementPage: React.FC = () => {
     setEditRole(u.role);
     setEditStaffType(u.staffType || 'memur');
     setEditTitle(u.title);
-    setEditBranch(u.branch || '');
+    setEditBranch(getUserBranches(u).join(', '));
     setEditShift(u.shift || '');
     setEditRoom(u.room || '');
     setEditCanInvig(u.canInvigilate ?? (u.role === 'teacher'));
@@ -137,12 +185,14 @@ export const AdminManagementPage: React.FC = () => {
   const handleSaveUserEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
+    const branches = parseBranchList(editBranch);
     await updateUser(editUser.id, {
       name: editName.trim() || editUser.name,
       role: editUser.isSuperAdmin ? editUser.role : editRole,
       staffType: editRole === 'staff' ? editStaffType : undefined,
       title: editTitle,
-      branch: editBranch.trim(),
+      branch: branches[0] || '',
+      branches,
       shift: editShift.trim(),
       room: editRoom.trim(),
       canInvigilate: editCanInvig,
@@ -202,25 +252,34 @@ export const AdminManagementPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Ad, e-posta, ünvan veya branş ara..."
+              placeholder="Ad, e-posta, görev veya branş ara..."
               className={`${inputClass} pl-10`}
             />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {filteredUsers.map((u) => (
+            {filteredUsers.map((u) => {
+              const uBranches = getUserBranches(u);
+              return (
               <GlassCard key={u.id} highlighted={u.isSuperAdmin}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-xs flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-extrabold text-xs flex items-center justify-center shrink-0">
                       {u.avatarInitials}
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-sm font-bold truncate">{u.name}</h4>
                       <p className="text-xs text-[var(--text-secondary)] truncate">{u.email}</p>
-                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        {u.title} {u.branch ? `• ${u.branch}` : ''}
-                      </p>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">{u.title}</p>
+                      {uBranches.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {uBranches.map((br) => (
+                            <GlassBadge key={br} variant="default">
+                              {br}
+                            </GlassBadge>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
@@ -259,7 +318,8 @@ export const AdminManagementPage: React.FC = () => {
                   </GlassButton>
                 </div>
               </GlassCard>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -471,26 +531,51 @@ export const AdminManagementPage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className={labelClass}>Ünvan</label>
+              <label className={labelClass}>Görev / Ünvan</label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Örn: Matematik Öğretmeni"
+                placeholder="Örn: Sosyal Bilgiler Öğretmeni"
                 className={inputClass}
               />
             </div>
             <div>
-              <label className={labelClass}>Branş / Zümre (Opsiyonel)</label>
+              <label className={labelClass}>Branşlar (Birden fazla seçilebilir)</label>
               <input
                 type="text"
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
-                placeholder="Örn: Matematik"
+                placeholder="Örn: Sosyal Bilgiler, T.C. İnkılap Tarihi"
                 className={inputClass}
               />
             </div>
           </div>
+
+          {role !== 'staff' && (
+            <div className="flex flex-wrap gap-1.5">
+              {MEB_BRANCH_SUGGESTIONS.map((br) => {
+                const selected = parseBranchList(branch).some(
+                  (x) => x.toLocaleLowerCase('tr-TR') === br.toLocaleLowerCase('tr-TR')
+                );
+                return (
+                  <button
+                    key={`cr-${br}`}
+                    type="button"
+                    onClick={() => toggleBranchChip(br, branch, setBranch)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10'
+                        : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {selected ? '✓ ' : '+ '}
+                    {br}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -504,7 +589,7 @@ export const AdminManagementPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelClass}>Vardiya (Opsiyonel)</label>
+              <label className={labelClass}>Vardiya (İsteğe Bağlı)</label>
               <input
                 type="text"
                 value={shift}
@@ -521,7 +606,7 @@ export const AdminManagementPage: React.FC = () => {
               type="text"
               value={customRespText}
               onChange={(e) => setCustomRespText(e.target.value)}
-              placeholder="Örn: Sınav Koordinatörü, DYK Sorumlusu"
+              placeholder="Örn: Sınav Koordinatörü, Kurs Sorumlusu"
               className={inputClass}
             />
           </div>
@@ -541,7 +626,7 @@ export const AdminManagementPage: React.FC = () => {
       <GlassModal
         open={Boolean(editUser)}
         onClose={() => setEditUser(null)}
-        title="Personel Bilgisi, Gözetmenlik & Yetki Düzenle"
+        title="Personel Bilgisi, Branşlar & Yetki Düzenle"
         subtitle={editUser ? `${editUser.name} (${editUser.email})` : ''}
       >
         {editUser && (
@@ -559,7 +644,7 @@ export const AdminManagementPage: React.FC = () => {
               </div>
               {!editUser.isSuperAdmin && (
                 <div>
-                  <label className={labelClass}>Rol</label>
+                  <label className={labelClass}>Görev Rolü</label>
                   <select
                     value={editRole}
                     onChange={(e) => setEditRole(e.target.value as UserRole)}
@@ -591,7 +676,7 @@ export const AdminManagementPage: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className={labelClass}>Ünvan</label>
+                <label className={labelClass}>Görev / Ünvan</label>
                 <input
                   type="text"
                   value={editTitle}
@@ -600,16 +685,41 @@ export const AdminManagementPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className={labelClass}>Branş / Zümre</label>
+                <label className={labelClass}>Branşlar (Çoklu Branş Destekli)</label>
                 <input
                   type="text"
                   value={editBranch}
                   onChange={(e) => setEditBranch(e.target.value)}
-                  placeholder="Örn: Matematik"
+                  placeholder="Örn: Sosyal Bilgiler, T.C. İnkılap Tarihi"
                   className={inputClass}
                 />
               </div>
             </div>
+
+            {editRole !== 'staff' && (
+              <div className="flex flex-wrap gap-1.5">
+                {MEB_BRANCH_SUGGESTIONS.map((br) => {
+                  const selected = parseBranchList(editBranch).some(
+                    (x) => x.toLocaleLowerCase('tr-TR') === br.toLocaleLowerCase('tr-TR')
+                  );
+                  return (
+                    <button
+                      key={`ed-${br}`}
+                      type="button"
+                      onClick={() => toggleBranchChip(br, editBranch, setEditBranch)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10'
+                          : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {selected ? '✓ ' : '+ '}
+                      {br}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

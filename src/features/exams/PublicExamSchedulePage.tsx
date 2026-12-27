@@ -6,7 +6,8 @@ import { GlassBadge, GlassButton, GlassCard, inputClass } from '@/components/ui/
 import { SolarEclipseToggle } from '@/components/ui/SolarEclipseToggle';
 import { apiClient } from '@/services/apiClient';
 import { PublicExamScheduleDTO } from '@/types';
-import { downloadExamsIcs, formatTrFullDate } from '@/utils/examScheduler';
+import { formatTrFullDate } from '@/utils/examScheduler';
+import { SmartCalendarEvent, SmartCalendarModal } from '@/utils/calendarHelper';
 
 export const PublicExamSchedulePage: React.FC = () => {
   const { publicCode } = useParams<{ publicCode: string }>();
@@ -15,6 +16,7 @@ export const PublicExamSchedulePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [query, setQuery] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   useEffect(() => {
     if (!publicCode) return;
@@ -45,10 +47,23 @@ export const PublicExamSchedulePage: React.FC = () => {
     });
   }, [data, selectedClassId, query]);
 
+  const calendarEvents = useMemo<SmartCalendarEvent[]>(() => {
+    if (!data) return [];
+    return filteredExams.map((ex) => ({
+      uid: ex.id,
+      date: ex.date,
+      startTime: ex.time,
+      durationMin: ex.durationMin || 40,
+      title: `${ex.courseName} (${ex.classNames.join(', ')})`,
+      location: ex.rooms.map((r) => r.name).join(', ') || 'Turgut Özal Ortaokulu',
+      description: `${data.term.title} • Şubeler: ${ex.classNames.join(', ')}`,
+    }));
+  }, [data, filteredExams]);
+
   if (loading) {
     return (
       <div className="min-h-[100dvh] app-canvas flex flex-col items-center justify-center gap-3 p-6">
-        <BrandLogo variant="mark" size="lg" />
+        <BrandLogo variant="tile" size="lg" />
         <p className="text-xs font-semibold text-[var(--text-secondary)]">
           Sınav takvimi yükleniyor...
         </p>
@@ -60,14 +75,14 @@ export const PublicExamSchedulePage: React.FC = () => {
     return (
       <div className="min-h-[100dvh] app-canvas flex items-center justify-center p-4">
         <GlassCard className="max-w-md w-full text-center space-y-3">
-          <BrandLogo variant="mark" size="md" className="mx-auto" />
+          <BrandLogo variant="tile" size="md" className="mx-auto" />
           <h1 className="text-base font-extrabold">Sınav Takvimi Bulunamadı</h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {error || 'Bu bağlantı geçersiz veya henüz yayınlanmamış.'}
           </p>
           <Link
             to="/"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#CCFF00] text-[#0A0A0A] text-xs font-bold"
+            className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-bold"
           >
             Personel Girişine Dön
           </Link>
@@ -76,40 +91,31 @@ export const PublicExamSchedulePage: React.FC = () => {
     );
   }
 
-  const handleDownloadIcs = () => {
-    downloadExamsIcs(
-      'Turgut_Ozal_Sinav_Takvimi.ics',
-      filteredExams.map((ex) => ({
-        id: ex.id,
-        date: ex.date,
-        time: ex.time,
-        durationMin: ex.durationMin,
-        summary: `${ex.courseName} (${ex.classNames.join(', ')})`,
-        location: ex.rooms.map((r) => r.name).join(', ') || 'Turgut Özal Ortaokulu',
-        description: `${data.term.title} • Şubeler: ${ex.classNames.join(', ')}`,
-      }))
-    );
-  };
-
   return (
     <div className="min-h-[100dvh] app-canvas text-[var(--text-primary)] pb-12 safe-bottom">
+      <SmartCalendarModal
+        open={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        title="Sınav Takvimini Telefona Ekle"
+        events={calendarEvents}
+      />
       <header className="glass-panel-strong border-b border-[var(--border-glass)] safe-top sticky top-0 z-20">
         <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] flex items-center justify-center shrink-0">
-              <BrandLogo variant="mark" size="sm" />
-            </div>
+            <BrandLogo variant="tile" size="sm" />
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] truncate">
                 {data.governorateTitle} • {data.schoolTitle}
               </p>
-              <h1 className="text-sm sm:text-base font-extrabold truncate">{data.term.title}</h1>
+              <h1 className="text-sm sm:text-base font-extrabold line-clamp-2 leading-snug">
+                {data.term.title}
+              </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <SolarEclipseToggle size="sm" />
-            <GlassButton size="sm" variant="primary" onClick={handleDownloadIcs}>
+            <GlassButton size="sm" variant="outline" onClick={() => setCalendarOpen(true)}>
               <CalendarPlus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Takvime Ekle</span>
             </GlassButton>

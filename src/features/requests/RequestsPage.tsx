@@ -95,19 +95,26 @@ export const RequestsPage: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'all', label: canReview ? 'Tüm Talepler' : 'Taleplerim' },
-            ...(canReview
-              ? ([
-                  { id: 'pending', label: 'Bekleyenler' },
-                  { id: 'mine', label: 'Kendi Taleplerim' },
-                ] as const)
-              : []),
-          ]}
-        />
+        {canReview ? (
+          <SegmentedRail
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'all', label: 'Tüm Talepler' },
+              { id: 'pending', label: 'Bekleyenler' },
+              { id: 'mine', label: 'Kendi Taleplerim' },
+            ]}
+          />
+        ) : (
+          <div>
+            <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
+              Gönderdiğim Evrak ve Malzeme Talepleri
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              İdare onay sürecini ve teslim durumunu aşağıdan takip edebilirsiniz.
+            </p>
+          </div>
+        )}
 
         <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
           <Plus className="w-4 h-4" />

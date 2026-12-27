@@ -13,11 +13,11 @@ import { useApp } from '@/context/AppContext';
 import { ExamTrackingFlags } from '@/types';
 import {
   computeInvigilatorLoads,
-  downloadExamsIcs,
   formatTrFullDate,
   getActiveExamTerm,
   getTermSlots,
 } from '@/utils/examScheduler';
+import { SmartCalendarEvent, SmartCalendarModal } from '@/utils/calendarHelper';
 
 const WEEKDAYS = [
   { dow: 1, short: 'Pzt', full: 'Pazartesi' },
@@ -30,6 +30,7 @@ const WEEKDAYS = [
 export const TeacherExamDutiesView: React.FC = () => {
   const { state, currentUser, updateExamAvailability, updateExamTracking, notify } = useApp();
   const [savingCell, setSavingCell] = useState<string | null>(null);
+  const [calendarModalOpen, setCalendarModalOpen] = useState(false);
 
   const panel = state.examPanel;
   const activeTerm = useMemo(
@@ -82,6 +83,21 @@ export const TeacherExamDutiesView: React.FC = () => {
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
   }, [termSlots, panel, currentUser]);
 
+  const myCalendarEvents = useMemo<SmartCalendarEvent[]>(
+    () =>
+      myDuties.map((d) => ({
+        uid: d.slot.id,
+        date: d.slot.date,
+        startTime: d.slot.time,
+        durationMin: d.slot.durationMin || d.course.durationMin || 40,
+        title: `${d.isInvigilator ? '[Gözetmen] ' : '[Ders Sınavı] '}${d.course.name} (${d.classNames.join(', ')})`,
+        location:
+          d.rooms.map((r) => `${r.name} (${r.floor})`).join(', ') || 'Turgut Özal Ortaokulu',
+        description: `${activeTerm.title} • Şubeler: ${d.classNames.join(', ')}`,
+      })),
+    [myDuties, activeTerm.title]
+  );
+
   const myLoad = useMemo(() => {
     if (!currentUser) return null;
     const loads = computeInvigilatorLoads(termSlots, [currentUser]);
@@ -120,24 +136,12 @@ export const TeacherExamDutiesView: React.FC = () => {
     }
   };
 
-  const handleExportMyIcs = () => {
+  const handleOpenSmartCalendar = () => {
     if (myDuties.length === 0) {
       notify('Görev bulunamadı', 'Takvime eklenecek sınav göreviniz bulunmuyor.', 'normal', 'warning');
       return;
     }
-    downloadExamsIcs(
-      'Turgut_Ozal_Sinav_Gorevlerim.ics',
-      myDuties.map((d) => ({
-        id: d.slot.id,
-        date: d.slot.date,
-        time: d.slot.time,
-        durationMin: d.slot.durationMin || d.course.durationMin || 40,
-        summary: `${d.isInvigilator ? '[Gözetmen] ' : '[Ders Sınavı] '}${d.course.name} (${d.classNames.join(', ')})`,
-        location: d.rooms.map((r) => `${r.name} (${r.floor})`).join(', ') || 'Turgut Özal Ortaokulu',
-        description: `${activeTerm.title} • Şubeler: ${d.classNames.join(', ')}`,
-      }))
-    );
-    notify('Takvim dosyası indirildi', 'Apple veya Google Takvim ile açabilirsiniz.', 'normal', 'success');
+    setCalendarModalOpen(true);
   };
 
   const toggleCourseFlag = async (
@@ -159,9 +163,16 @@ export const TeacherExamDutiesView: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <SmartCalendarModal
+        open={calendarModalOpen}
+        onClose={() => setCalendarModalOpen(false)}
+        title="Sınav Görevlerimi Takvime Ekle"
+        events={myCalendarEvents}
+      />
+
       {/* Personal Header */}
       <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
             <GlassBadge variant={activeTerm.status === 'published' ? 'success' : 'warning'}>
               {activeTerm.status === 'published' ? 'Yayınlandı' : 'Taslak Aşamasında'}
@@ -173,7 +184,9 @@ export const TeacherExamDutiesView: React.FC = () => {
               </GlassBadge>
             )}
           </div>
-          <h2 className="text-base sm:text-lg font-extrabold truncate">{activeTerm.title}</h2>
+          <h2 className="text-base sm:text-lg font-extrabold line-clamp-2 leading-snug">
+            {activeTerm.title}
+          </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Sayın <strong>{currentUser.name}</strong> — kişisel sınav gözetmenlikleriniz, ders yazılılarınız ve müsaitlik tercihleriniz.
           </p>
@@ -181,12 +194,12 @@ export const TeacherExamDutiesView: React.FC = () => {
 
         <GlassButton
           size="sm"
-          variant="primary"
-          onClick={handleExportMyIcs}
+          variant="outline"
+          onClick={handleOpenSmartCalendar}
           className="shrink-0"
         >
           <CalendarPlus className="w-4 h-4" />
-          Takvime Ekle (.ics)
+          Takvime Ekle
         </GlassButton>
       </GlassCard>
 

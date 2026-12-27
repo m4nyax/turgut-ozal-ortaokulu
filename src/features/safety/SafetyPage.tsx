@@ -120,21 +120,23 @@ export const SafetyPage: React.FC = () => {
 
       {tab === 'emergency' ? (
         <>
-          <GlassCard highlighted className="border-2 border-[#CCFF00]">
+          <GlassCard className="border-2 border-[#FF3B30]/80 shadow-[0_12px_36px_-10px_rgba(255,59,48,0.28)]">
             <div className="flex items-start justify-between gap-3 mb-4">
               <div>
-                <GlassBadge variant="lime" className="mb-1.5">
-                  Canlı Push • Yüksek Kontrast
+                <GlassBadge variant="danger" className="mb-1.5">
+                  Acil Sesli Uyarı • Anlık Bildirim
                 </GlassBadge>
                 <h2 className="text-base sm:text-lg font-extrabold">
-                  Acil Güvenlik ve Destek Çağrısı
+                  Acil Güvenlik ve Destek Çağrısı (SOS)
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Konumu seçip aşağıdaki butona{' '}
-                  <strong className="text-[var(--text-primary)]">2 saniye basılı tutun</strong>.
+                  Bulunduğunuz noktayı seçip kırmızı butona{' '}
+                  <strong className="text-[#FF3B30]">2 saniye basılı tutun</strong>.
                 </p>
               </div>
-              <ShieldAlert className="w-7 h-7 text-[var(--accent-ink)] shrink-0" />
+              <div className="w-11 h-11 rounded-2xl bg-[#FF3B30]/15 text-[#FF3B30] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
             </div>
 
             <div className="mb-4">
@@ -145,10 +147,10 @@ export const SafetyPage: React.FC = () => {
                     key={loc}
                     type="button"
                     onClick={() => setSelectedLocation(loc)}
-                    className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl text-xs font-semibold border cursor-pointer ${
+                    className={`min-h-[44px] flex items-center gap-2 px-3 py-2.5 rounded-2xl text-xs font-semibold border transition-all active:scale-[0.97] cursor-pointer ${
                       selectedLocation === loc
-                        ? 'bg-[#CCFF00] text-[#0A0A0A] border-[#CCFF00] font-bold'
-                        : 'glass-pill text-[var(--text-primary)] hover:border-[#CCFF00]'
+                        ? 'bg-[#FF3B30] text-white border-[#FF3B30] font-bold shadow-[0_4px_16px_rgba(255,59,48,0.35)]'
+                        : 'glass-pill text-[var(--text-primary)] hover:border-[#FF3B30]/60'
                     }`}
                   >
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -159,12 +161,12 @@ export const SafetyPage: React.FC = () => {
             </div>
 
             <div className="mb-5">
-              <label className={labelClass}>Kısa Açıklama (Opsiyonel)</label>
+              <label className={labelClass}>Kısa Açıklama (İsteğe Bağlı)</label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Örn: Bahçe kapısında acil destek..."
+                placeholder="Örn: Bahçe kapısında acil müdahale desteği..."
                 className={inputClass}
               />
             </div>
@@ -177,16 +179,27 @@ export const SafetyPage: React.FC = () => {
                 onPointerLeave={cancelHold}
                 onPointerCancel={cancelHold}
                 onContextMenu={(e) => e.preventDefault()}
-                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#CCFF00] bg-[var(--bg-primary)] text-[var(--text-primary)] font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer"
+                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#FF3B30] bg-[#FF3B30]/14 text-[#FF3B30] font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer shadow-[0_8px_26px_-6px_rgba(255,59,48,0.35)] active:scale-[0.99] transition-transform"
               >
-                <div className="absolute inset-y-0 left-0 bg-[#CCFF00]" style={{ width: `${progress}%` }} />
+                {/* GPU-accelerated left-to-right progress fill */}
+                <div
+                  className="absolute inset-0 bg-[#FF3B30] origin-left"
+                  style={{
+                    transform: `scaleX(${progress / 100})`,
+                    willChange: 'transform',
+                  }}
+                />
                 <span
-                  className={`relative z-10 flex items-center justify-center gap-2.5 px-4 ${
-                    progress > 48 ? 'text-[#0A0A0A]' : 'text-[var(--text-primary)]'
+                  className={`relative z-10 flex items-center justify-center gap-2.5 px-4 transition-colors ${
+                    holding || progress > 22 ? 'text-white drop-shadow-sm' : 'text-[#FF3B30]'
                   }`}
                 >
-                  <AlertTriangle className="w-5 h-5" />
-                  {holding ? `Gönderiliyor... %${Math.round(progress)}` : `2 Saniye Basılı Tut • ${selectedLocation}`}
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  <span>
+                    {holding
+                      ? `Acil Çağrı Gönderiliyor... %${Math.round(progress)}`
+                      : `2 Saniye Basılı Tut • ${selectedLocation}`}
+                  </span>
                 </span>
               </button>
             </div>

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
   FileSpreadsheet,
   GraduationCap,
   LayoutGrid,
@@ -10,10 +12,12 @@ import {
   Plus,
   Printer,
   QrCode,
+  SlidersHorizontal,
   Trash2,
   Upload,
   UserCheck,
   UserX,
+  Wand2,
 } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
@@ -27,6 +31,9 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { ScheduleStudioTab } from '@/features/schedule/ScheduleStudioTab';
+import { AttendanceModal, AttendanceModalTarget } from '@/features/students/AttendanceModal';
+import { StudentQuickSlipModal } from '@/features/students/StudentQuickSlipModal';
 import { DayOfWeek, LessonSlot } from '@/types';
 import { formatRelativeTime, getTodayTurkishDay } from '@/utils/format';
 import { buildQrDeepLink, printQrPostersA4, QR_KIND_INSTRUCTIONS } from '@/utils/qrPrint';
@@ -60,11 +67,14 @@ export const SchedulePage: React.FC = () => {
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'lessons' | 'duties' | 'dyk' | 'substitutions'>('lessons');
+  const [tab, setTab] = useState<'lessons' | 'studio' | 'duties' | 'dyk' | 'substitutions'>('lessons');
   const [lessonLayout, setLessonLayout] = useState<'daily' | 'matrix'>('daily');
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(() => getTodayTurkishDay());
   const [teacherFilter, setTeacherFilter] = useState<string>('all');
   const [classFilter, setClassFilter] = useState<string>('all');
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [attendanceTarget, setAttendanceTarget] = useState<AttendanceModalTarget | null>(null);
+  const [slipModalOpen, setSlipModalOpen] = useState(false);
   const [subModalLesson, setSubModalLesson] = useState<LessonSlot | null>(null);
   const [subNote, setSubNote] = useState('');
 
@@ -304,15 +314,25 @@ export const SchedulePage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const isAcademic =
+    currentUser.role === 'principal' ||
+    currentUser.role === 'admin' ||
+    currentUser.role === 'teacher';
+  const activeFilterCount =
+    (classFilter !== 'all' ? 1 : 0) + (teacherFilter !== 'all' ? 1 : 0);
+
   return (
     <div className="space-y-4">
-      {/* Mode Switcher */}
+      {/* Mode Switcher (with right-edge fade-out & Drag-and-Drop Program Stüdyosu for Admins) */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <SegmentedRail
           value={tab}
           onChange={setTab}
           items={[
             { id: 'lessons', label: 'Ders Programı', badge: state.lessons.length },
+            ...(canSchedule
+              ? [{ id: 'studio' as const, label: 'Program Stüdyosu' }]
+              : []),
             { id: 'duties', label: 'Nöbet & Defter', badge: state.duties.length },
             { id: 'dyk', label: 'DYK / Etüt', badge: state.dykCourses.length },
             {
@@ -325,35 +345,55 @@ export const SchedulePage: React.FC = () => {
 
         <div className="flex flex-wrap gap-2 shrink-0">
           {tab === 'lessons' && (
-            <div className="inline-flex p-0.5 rounded-xl glass-pill">
-              <button
-                type="button"
-                onClick={() => setLessonLayout('daily')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                  lessonLayout === 'daily'
-                    ? 'bg-[#CCFF00] text-[#0A0A0A]'
-                    : 'text-[var(--text-secondary)]'
-                }`}
+            <>
+              <div className="inline-flex p-0.5 rounded-2xl glass-pill">
+                <button
+                  type="button"
+                  onClick={() => setLessonLayout('daily')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    lessonLayout === 'daily'
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" /> Günlük
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLessonLayout('matrix')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    lessonLayout === 'matrix'
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> Haftalık Tablo
+                </button>
+              </div>
+
+              {/* Compact Filtrele Trigger Button */}
+              <GlassButton
+                size="sm"
+                variant={filterPanelOpen || activeFilterCount > 0 ? 'primary' : 'secondary'}
+                onClick={() => setFilterPanelOpen((v) => !v)}
               >
-                <List className="w-3.5 h-3.5" /> Günlük
-              </button>
-              <button
-                type="button"
-                onClick={() => setLessonLayout('matrix')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                  lessonLayout === 'matrix'
-                    ? 'bg-[#CCFF00] text-[#0A0A0A]'
-                    : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" /> Haftalık Tablo
-              </button>
-            </div>
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Filtrele</span>
+                {activeFilterCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--accent-contrast-muted)] text-[10px] font-extrabold tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </GlassButton>
+            </>
           )}
           {tab === 'lessons' && canSchedule && (
             <>
+              <GlassButton size="sm" variant="secondary" onClick={() => setTab('studio')}>
+                <Wand2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Stüdyo
+              </GlassButton>
               <GlassButton size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
-                <Upload className="w-3.5 h-3.5" /> Bilsa / Excel
+                <Upload className="w-3.5 h-3.5" /> Excel Aktar
               </GlassButton>
               <GlassButton size="sm" variant="primary" onClick={() => setAddLessonOpen(true)}>
                 <Plus className="w-3.5 h-3.5" /> Ders Ekle
@@ -362,6 +402,16 @@ export const SchedulePage: React.FC = () => {
           )}
           {tab === 'duties' && (
             <>
+              {isAcademic && (
+                <GlassButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setSlipModalOpen(true)}
+                >
+                  <Clock className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  Geç Kağıdı / Revir Fişi
+                </GlassButton>
+              )}
               <GlassButton
                 size="sm"
                 variant="secondary"
@@ -422,20 +472,23 @@ export const SchedulePage: React.FC = () => {
           )}
           {tab === 'dyk' && canSchedule && (
             <GlassButton size="sm" variant="primary" onClick={() => setDykOpen(true)}>
-              <Plus className="w-3.5 h-3.5" /> DYK Kursu Ekle
+              <Plus className="w-3.5 h-3.5" /> Kurs Ekle
             </GlassButton>
           )}
           {tab === 'substitutions' && (
             <GlassButton size="sm" variant="primary" onClick={exportSubstitutionsCsv}>
-              <FileSpreadsheet className="w-3.5 h-3.5" /> Excel / CSV İndir
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Tabloyu İndir
             </GlassButton>
           )}
         </div>
       </div>
 
-      {/* Filters & Day Pills */}
+      {/* DRAG-AND-DROP SCHEDULE STUDIO TAB */}
+      {tab === 'studio' && canSchedule && <ScheduleStudioTab />}
+
+      {/* Compact Day Rail + Collapsible Filtrele Panel */}
       {(tab === 'lessons' || tab === 'duties') && (
-        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="no-print space-y-2.5">
           {(tab === 'duties' || lessonLayout === 'daily') && (
             <SegmentedRail
               value={selectedDay}
@@ -444,35 +497,52 @@ export const SchedulePage: React.FC = () => {
             />
           )}
 
-          {tab === 'lessons' && (
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-              <select
-                value={classFilter}
-                onChange={(e) => setClassFilter(e.target.value)}
-                className={`${inputClass} sm:w-40`}
-              >
-                <option value="all">Tüm Şubeler</option>
-                {uniqueClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    {cls}
-                  </option>
-                ))}
-              </select>
+          {tab === 'lessons' && (filterPanelOpen || activeFilterCount > 0) && (
+            <GlassCard className="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                <select
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  aria-label="Şubeye Göre Filtrele"
+                  className={inputClass}
+                >
+                  <option value="all">Tüm Şubeler ({uniqueClasses.length})</option>
+                  {uniqueClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls} Şubesi
+                    </option>
+                  ))}
+                </select>
 
-              <select
-                value={teacherFilter}
-                onChange={(e) => setTeacherFilter(e.target.value)}
-                className={`${inputClass} sm:w-56`}
-              >
-                <option value="all">Tüm Öğretmenler</option>
-                <option value="mine">Benim Derslerim</option>
-                {teachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <select
+                  value={teacherFilter}
+                  onChange={(e) => setTeacherFilter(e.target.value)}
+                  aria-label="Öğretmene Göre Filtrele"
+                  className={inputClass}
+                >
+                  <option value="all">Tüm Öğretmenler</option>
+                  <option value="mine">Sadece Benim Derslerim</option>
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {activeFilterCount > 0 && (
+                <GlassButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setClassFilter('all');
+                    setTeacherFilter('all');
+                  }}
+                >
+                  Filtreyi Temizle
+                </GlassButton>
+              )}
+            </GlassCard>
           )}
         </div>
       )}
@@ -484,7 +554,19 @@ export const SchedulePage: React.FC = () => {
             <EmptyState
               icon={<CalendarDays className="w-5 h-5" />}
               title="Ders kaydı bulunamadı"
-              description="Yetkili idareci 'Ders Ekle' veya 'Bilsa / Excel' butonuyla haftalık programı oluşturabilir."
+              description={
+                canSchedule
+                  ? "“Program Stüdyosu” sekmesinden sürükle-bırak ile veya “Excel Aktar” butonuyla haftalık ders programını oluşturabilirsiniz."
+                  : 'İdare haftalık ders programını yayınladığında dersleriniz burada görünecektir.'
+              }
+              action={
+                canSchedule ? (
+                  <GlassButton variant="primary" onClick={() => setTab('studio')}>
+                    <Wand2 className="w-4 h-4" />
+                    Sürükle-Bırak Program Stüdyosunu Aç
+                  </GlassButton>
+                ) : undefined
+              }
             />
           ) : lessonLayout === 'matrix' ? (
             <GlassCard className="p-0 touch-scroll-x">
@@ -575,7 +657,7 @@ export const SchedulePage: React.FC = () => {
                   <GlassCard key={lesson.id} highlighted={Boolean(sub)}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] font-extrabold text-sm tabular-nums flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-extrabold text-sm tabular-nums flex items-center justify-center shrink-0">
                           {lesson.period}.
                         </div>
                         <div className="min-w-0">
@@ -604,38 +686,60 @@ export const SchedulePage: React.FC = () => {
                         </div>
                       </div>
 
-                      {canSchedule && (
-                        <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        {isAcademic && (
                           <GlassButton
                             size="sm"
-                            variant={sub ? 'outline' : 'secondary'}
+                            variant="secondary"
                             className="whitespace-nowrap"
-                            onClick={() => {
-                              setSubModalLesson(lesson);
-                              setSubNote(lesson.substitutionNote || '');
-                            }}
+                            onClick={() =>
+                              setAttendanceTarget({
+                                className: lesson.className,
+                                subject: lesson.subject,
+                                day: lesson.day,
+                                period: lesson.period,
+                                kind: 'lesson',
+                                sourceId: lesson.id,
+                              })
+                            }
                           >
-                            <UserCheck className="w-3.5 h-3.5" />
-                            {sub ? 'Değiştir' : 'İkame'}
+                            <ClipboardCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                            Yoklama
                           </GlassButton>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const ok = await confirmAction({
-                                title: 'Dersi Sil',
-                                message: `${lesson.className} ${lesson.subject} dersini silmek istiyor musunuz?`,
-                                confirmLabel: 'Sil',
-                                danger: true,
-                              });
-                              if (ok) deleteLesson(lesson.id);
-                            }}
-                            aria-label="Dersi Sil"
-                            className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        {canSchedule && (
+                          <>
+                            <GlassButton
+                              size="sm"
+                              variant={sub ? 'outline' : 'secondary'}
+                              className="whitespace-nowrap"
+                              onClick={() => {
+                                setSubModalLesson(lesson);
+                                setSubNote(lesson.substitutionNote || '');
+                              }}
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              {sub ? 'Değiştir' : 'İkame'}
+                            </GlassButton>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const ok = await confirmAction({
+                                  title: 'Dersi Sil',
+                                  message: `${lesson.className} ${lesson.subject} dersini silmek istiyor musunuz?`,
+                                  confirmLabel: 'Sil',
+                                  danger: true,
+                                });
+                                if (ok) deleteLesson(lesson.id);
+                              }}
+                              aria-label="Dersi Sil"
+                              className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </GlassCard>
                 );
@@ -783,36 +887,63 @@ export const SchedulePage: React.FC = () => {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {state.dykCourses.map((c) => (
-                <GlassCard key={c.id}>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <GlassBadge variant="lime">{c.grade}</GlassBadge>
-                    {canSchedule && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await confirmAction({
-                            title: 'DYK Kursunu Sil',
-                            message: `${c.title} kursunu silmek istiyor musunuz?`,
-                            confirmLabel: 'Sil',
-                            danger: true,
-                          });
-                          if (ok) deleteDykCourse(c.id);
-                        }}
-                        aria-label="DYK Sil"
-                        className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+              {state.dykCourses.map((c) => {
+                const dykClassMatch = c.room && /^[5678]-[A-Z]/i.test(c.room) ? c.room : `${c.grade[0] || '8'}-A`;
+                return (
+                <GlassCard key={c.id} className="flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <GlassBadge variant="lime">{c.grade}</GlassBadge>
+                      {canSchedule && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Kursu Sil',
+                              message: `${c.title} kursunu silmek istiyor musunuz?`,
+                              confirmLabel: 'Sil',
+                              danger: true,
+                            });
+                            if (ok) deleteDykCourse(c.id);
+                          }}
+                          aria-label="Kursu Sil"
+                          className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center hover:text-[var(--semantic-danger)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <h4 className="text-sm font-extrabold">{c.title}</h4>
+                    <p className="text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
+                      {c.day} • {c.timeRange} • Derslik {c.room}
+                    </p>
+                    <p className="text-xs font-semibold mt-1.5">Öğretmen: {getUserName(c.teacherId)}</p>
                   </div>
-                  <h4 className="text-sm font-extrabold">{c.title}</h4>
-                  <p className="text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
-                    {c.day} • {c.timeRange} • Derslik {c.room}
-                  </p>
-                  <p className="text-xs font-semibold mt-1.5">Öğretmen: {getUserName(c.teacherId)}</p>
+
+                  {isAcademic && (
+                    <div className="pt-2.5 border-t border-[var(--border-glass)] flex justify-end">
+                      <GlassButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setAttendanceTarget({
+                            className: dykClassMatch,
+                            subject: c.title,
+                            day: c.day,
+                            period: 1,
+                            kind: 'dyk',
+                            sourceId: c.id,
+                          })
+                        }
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        Etüt Yoklaması Al
+                      </GlassButton>
+                    </div>
+                  )}
                 </GlassCard>
-              ))}
+                );
+              })}
             </div>
           )}
         </>
@@ -1161,6 +1292,17 @@ export const SchedulePage: React.FC = () => {
         locationName={qrModal.locationName}
         persistent={qrModal.persistent}
         defaultLabel={qrModal.label}
+      />
+
+      <AttendanceModal
+        open={Boolean(attendanceTarget)}
+        onClose={() => setAttendanceTarget(null)}
+        target={attendanceTarget}
+      />
+
+      <StudentQuickSlipModal
+        open={slipModalOpen}
+        onClose={() => setSlipModalOpen(false)}
       />
     </div>
   );
