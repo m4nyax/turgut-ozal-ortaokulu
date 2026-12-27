@@ -13,6 +13,7 @@ import {
   PublicExamScheduleDTO,
   QrToken,
   QrTokenKind,
+  QrVerifyResponse,
   RequestStatus,
   RolePermissionMatrix,
   SafetyLocation,
@@ -313,15 +314,41 @@ export const apiClient = {
       body: JSON.stringify({ text }),
     }),
 
-  // QR Approvals
-  createQrToken: (payload: { kind: QrTokenKind; targetId?: string; label: string }) =>
+  // QR Approvals & Deep-Link Tokens
+  createQrToken: (payload: {
+    kind: QrTokenKind;
+    targetId?: string;
+    locationName?: string;
+    persistent?: boolean;
+    reuseExisting?: boolean;
+    label: string;
+  }) =>
     request<{ qrToken: QrToken }>('/api/qr/create', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
+  ensureQrTokensBatch: (
+    items: {
+      kind: QrTokenKind;
+      targetId?: string;
+      locationName?: string;
+      persistent?: boolean;
+      label: string;
+    }[]
+  ) =>
+    request<{ qrTokens: QrToken[] }>('/api/qr/ensure-batch', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+
+  deleteQrToken: (id: string) =>
+    request<{ ok: boolean }>(`/api/qr/${id}`, {
+      method: 'DELETE',
+    }),
+
   verifyQrCode: (code: string) =>
-    request<{ ok: boolean; qrToken: QrToken }>('/api/qr/verify', {
+    request<QrVerifyResponse>('/api/qr/verify', {
       method: 'POST',
       body: JSON.stringify({ code }),
     }),

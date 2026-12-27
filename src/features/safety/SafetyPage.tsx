@@ -38,7 +38,12 @@ export const SafetyPage: React.FC = () => {
   const [vName, setVName] = useState('');
   const [vTarget, setVTarget] = useState('');
   const [vReason, setVReason] = useState('İdari Görüşme');
-  const [qrVisitor, setQrVisitor] = useState<{ open: boolean; id?: string; label: string }>({
+  const [qrVisitor, setQrVisitor] = useState<{
+    open: boolean;
+    id?: string;
+    label: string;
+    mode?: 'generate' | 'verify';
+  }>({
     open: false,
     label: '',
   });
@@ -293,7 +298,27 @@ export const SafetyPage: React.FC = () => {
           </GlassCard>
 
           <GlassCard>
-            <h3 className="text-sm font-bold mb-3">Ziyaretçi Listesi</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="text-sm font-bold">Ziyaretçi Listesi</h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Ziyaretçi QR kartı görüşmede doğrulanır; çıkışta kapıda okutulduğunda çıkış saati otomatik işlenir.
+                </p>
+              </div>
+              <GlassButton
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setQrVisitor({
+                    open: true,
+                    mode: 'verify',
+                    label: 'Ziyaretçi Görüşme / Kapı Çıkış QR Okut',
+                  })
+                }
+              >
+                <QrCode className="w-3.5 h-3.5" /> Ziyaretçi QR Okut
+              </GlassButton>
+            </div>
             {state.visitors.length === 0 ? (
               <p className="text-xs text-[var(--text-secondary)]">Henüz ziyaretçi kaydı bulunmuyor.</p>
             ) : (
@@ -306,23 +331,32 @@ export const SafetyPage: React.FC = () => {
                         <GlassBadge variant={v.checkOutAt ? 'default' : 'lime'}>
                           {v.checkOutAt ? 'Çıkış Yaptı' : 'Okulda'}
                         </GlassBadge>
-                        {v.qrVerified && <GlassBadge variant="outline">QR Onaylı</GlassBadge>}
+                        {v.qrVerified && (
+                          <GlassBadge variant="success">
+                            QR Doğrulandı{v.verifiedByName ? ` (${v.verifiedByName})` : ''}
+                          </GlassBadge>
+                        )}
                       </div>
                       <p className="text-xs text-[var(--text-secondary)]">
                         Görüşülen: {v.visitingPerson} • {v.reason} • Giriş: {formatTimeClock(v.checkInAt)}
                         {v.checkOutAt ? ` • Çıkış: ${formatTimeClock(v.checkOutAt)}` : ''}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {!v.qrVerified && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!v.checkOutAt && (
                         <GlassButton
                           size="sm"
                           variant="secondary"
                           onClick={() =>
-                            setQrVisitor({ open: true, id: v.id, label: `Ziyaretçi: ${v.fullName}` })
+                            setQrVisitor({
+                              open: true,
+                              mode: 'generate',
+                              id: v.id,
+                              label: `Ziyaretçi Geçiş Kartı: ${v.fullName} → ${v.visitingPerson}`,
+                            })
                           }
                         >
-                          <QrCode className="w-3.5 h-3.5" /> QR
+                          <QrCode className="w-3.5 h-3.5" /> Ziyaretçi QR Kartı
                         </GlassButton>
                       )}
                       {!v.checkOutAt && (
@@ -342,7 +376,7 @@ export const SafetyPage: React.FC = () => {
       <QrActionModal
         open={qrVisitor.open}
         onClose={() => setQrVisitor({ open: false, label: '' })}
-        initialMode="generate"
+        initialMode={qrVisitor.mode || 'generate'}
         kind="visitor_pass"
         targetId={qrVisitor.id}
         defaultLabel={qrVisitor.label}

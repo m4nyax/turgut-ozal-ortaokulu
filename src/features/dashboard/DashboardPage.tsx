@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -8,11 +8,13 @@ import {
   Clock,
   FileText,
   Megaphone,
+  QrCode,
   ShieldAlert,
   UserCheck,
   UserPlus,
   Wrench,
 } from 'lucide-react';
+import { QrActionModal } from '@/components/qr/QrActionModal';
 import { GlassBadge, GlassButton, GlassCard } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import {
@@ -27,6 +29,7 @@ import { getRoleLabel, hasPermission, isAnnouncementVisibleToUser, isManagement 
 export const DashboardPage: React.FC = () => {
   const { state, currentUser, updateWorkOrder } = useApp();
   const navigate = useNavigate();
+  const [quickQrOpen, setQuickQrOpen] = useState(false);
 
   const activeTerm = useMemo(
     () => getActiveExamTerm(state.examPanel, state.bellSchedule),
@@ -161,25 +164,29 @@ export const DashboardPage: React.FC = () => {
                 <ClipboardCheck className="w-3.5 h-3.5" />
                 Sınav Görevlerim ({myExamDuties.length})
               </GlassButton>
+              <GlassButton size="sm" variant="secondary" onClick={() => setQuickQrOpen(true)}>
+                <QrCode className="w-3.5 h-3.5" />
+                {myTodayDuty ? 'Nöbet QR Okut' : 'QR Okut'}
+              </GlassButton>
               <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
                 <Wrench className="w-3.5 h-3.5" />
                 Arıza Bildir
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/requests')}>
-                <FileText className="w-3.5 h-3.5" />
-                Yeni Talep
               </GlassButton>
             </>
           )}
           {currentUser.role === 'staff' && (
             <>
-              <GlassButton size="sm" variant="primary" onClick={() => navigate('/safety')}>
+              <GlassButton size="sm" variant="primary" onClick={() => setQuickQrOpen(true)}>
+                <QrCode className="w-3.5 h-3.5" />
+                Saha / Kapı QR Okut
+              </GlassButton>
+              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/safety')}>
                 <ShieldAlert className="w-3.5 h-3.5" />
-                Hızlı Güvenlik Çağrısı
+                Güvenlik
               </GlassButton>
               <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
                 <Wrench className="w-3.5 h-3.5" />
-                Tüm Görevler
+                Görevler
               </GlassButton>
             </>
           )}
@@ -564,6 +571,13 @@ export const DashboardPage: React.FC = () => {
           </GlassCard>
         </div>
       </div>
+
+      <QrActionModal
+        open={quickQrOpen}
+        onClose={() => setQuickQrOpen(false)}
+        initialMode="verify"
+        defaultLabel={myTodayDuty ? `Nöbet: ${myTodayDuty.location}` : 'Evrensel QR Doğrulama'}
+      />
     </div>
   );
 };

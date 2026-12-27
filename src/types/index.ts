@@ -175,6 +175,9 @@ export interface SchoolRequest {
   requesterTitle: string;
   status: RequestStatus;
   reviewerNote?: string;
+  qrVerified?: boolean;
+  qrDeliveredBy?: string;
+  qrDeliveredAt?: string;
   createdAt: string;
   timeline: RequestTimelineItem[];
 }
@@ -241,6 +244,9 @@ export interface VisitorRecord {
   checkOutAt?: string;
   recordedBy: string;
   qrVerified?: boolean;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  checkedOutByName?: string;
 }
 
 export interface ChatMessage {
@@ -265,14 +271,17 @@ export type QrTokenKind =
   | 'duty_checkin'
   | 'meeting_attendance'
   | 'task_close'
+  | 'task_report_location'
   | 'visitor_pass'
-  | 'exam_envelope';
+  | 'exam_envelope'
+  | 'request_delivery';
 
 export interface QrVerificationRecord {
   userId: string;
   userName: string;
   userTitle: string;
   timestamp: string;
+  actionSummary?: string;
 }
 
 export interface QrToken {
@@ -280,11 +289,21 @@ export interface QrToken {
   code: string;
   kind: QrTokenKind;
   targetId?: string;
+  locationName?: string;
+  persistent?: boolean;
   label: string;
   createdById: string;
   createdByName: string;
   createdAt: string;
   verifications: QrVerificationRecord[];
+}
+
+export interface QrVerifyResponse {
+  ok: boolean;
+  qrToken: QrToken;
+  actionTitle: string;
+  actionDetail: string;
+  redirectUrl: string;
 }
 
 // ============================================================================
@@ -391,10 +410,13 @@ export interface ExamTrackingFlags {
   questionsReady: boolean;
   printedAndSealed: boolean;
   deliveredToInvigilator: boolean;
+  returnedToOffice?: boolean;
   papersGraded: boolean;
   eOkulEntered: boolean;
   qrVerifiedAt?: string;
   qrVerifiedBy?: string;
+  qrReturnedAt?: string;
+  qrReturnedBy?: string;
   updatedAt?: string;
 }
 

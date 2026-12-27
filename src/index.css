@@ -90,12 +90,21 @@
 }
 
 @layer base {
-  html,
+  html {
+    margin: 0;
+    padding: 0;
+    height: auto;
+    min-height: 100%;
+    background-color: var(--bg-primary);
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     margin: 0;
     padding: 0;
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
+    overflow-y: auto;
     background-color: var(--bg-primary);
     color: var(--text-primary);
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
@@ -103,7 +112,7 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   * {
@@ -266,12 +275,21 @@
   align-items: center;
   gap: 0.375rem;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   scrollbar-width: none;
   ms-overflow-style: none;
 }
 .pill-rail::-webkit-scrollbar {
   display: none;
+}
+
+/* Horizontal table/matrix scroller that never blocks vertical finger scrolling */
+.touch-scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
 }
 
 /* Compact Mode Density */
@@ -293,17 +311,19 @@
   padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
 }
 
-/* Custom sleek scrollbar */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 999px;
+/* Custom sleek scrollbar (Desktop mouse only — preserves native iOS/Android GPU overlay scrollbars) */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
 }
 
 /* Reduced motion preference & user toggle */

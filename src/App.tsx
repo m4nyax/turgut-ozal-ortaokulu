@@ -53,6 +53,9 @@ const AdminManagementPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const QrDeepLinkPage = lazy(() =>
+  import('@/features/qr/QrDeepLinkPage').then((m) => ({ default: m.QrDeepLinkPage }))
+);
 
 const PageFallback: React.FC = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-3">
@@ -111,6 +114,7 @@ const AppRoutes: React.FC = () => {
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<DashboardPage />} />
+            <Route path="/qr/:code" element={<QrDeepLinkPage />} />
             <Route path="/exams" element={<ExamsPage />} />
             <Route path="/announcements" element={<AnnouncementsPage />} />
             <Route path="/schedule" element={<SchedulePage />} />

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
   AlertTriangle,
   Bell,
@@ -117,6 +117,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [notifOpen, setNotifOpen] = useState(false);
   const [qrVerifyOpen, setQrVerifyOpen] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const sheetDragControls = useDragControls();
 
   useEffect(() => {
     setCollapsed(preferences.sidebarDefaultCollapsed);
@@ -135,6 +136,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     setMoreDrawerOpen(false);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [location.pathname]);
 
   const activeSafetyAlerts = useMemo(
@@ -804,6 +806,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             />
             <motion.div
               drag="y"
+              dragControls={sheetDragControls}
+              dragListener={false}
               dragConstraints={{ top: 0, bottom: 0 }}
               dragElastic={{ top: 0, bottom: 0.45 }}
               onDragEnd={(_, info) => {
@@ -815,30 +819,38 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', stiffness: 400, damping: 36 }}
-              className="relative z-10 w-full glass-panel-strong rounded-t-3xl p-5 pb-8 safe-bottom max-h-[84dvh] overflow-y-auto"
+              className="relative z-10 w-full glass-panel-strong rounded-t-3xl max-h-[84dvh] flex flex-col overflow-hidden safe-bottom"
             >
-              <div className="w-11 h-1.5 rounded-full bg-[var(--border-strong)] mx-auto mb-4 cursor-grab" />
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#CCFF00] text-[#0A0A0A] font-bold text-xs flex items-center justify-center shrink-0">
-                    {currentUser.avatarInitials}
+              <div
+                onPointerDown={(e) => sheetDragControls.start(e)}
+                className="pt-3.5 pb-2 px-5 touch-none cursor-grab active:cursor-grabbing shrink-0"
+              >
+                <div className="w-11 h-1.5 rounded-full bg-[var(--border-strong)] mx-auto mb-3" />
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#CCFF00] text-[#0A0A0A] font-bold text-xs flex items-center justify-center shrink-0">
+                      {currentUser.avatarInitials}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{currentUser.name}</p>
+                      <p className="text-xs text-[var(--text-secondary)] truncate">
+                        {getRoleLabel(currentUser.role, currentUser.staffType)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold truncate">{currentUser.name}</p>
-                    <p className="text-xs text-[var(--text-secondary)] truncate">
-                      {getRoleLabel(currentUser.role, currentUser.staffType)}
-                    </p>
-                  </div>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setMoreDrawerOpen(false)}
+                    aria-label="Menüyü Kapat"
+                    className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setMoreDrawerOpen(false)}
-                  aria-label="Menüyü Kapat"
-                  className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
               </div>
+
+              <div className="px-5 pb-8 pt-2 overflow-y-auto overscroll-contain touch-pan-y">
 
               <div className="grid grid-cols-2 gap-2.5 mb-5">
                 {secondaryMobileItems.map((item) => {
@@ -872,31 +884,43 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 })}
               </div>
 
-              <div className="space-y-2 border-t border-[var(--border-glass)] pt-4">
-                {currentUser.isSuperAdmin && (
+                <div className="space-y-2 border-t border-[var(--border-glass)] pt-4">
                   <GlassButton
-                    variant="secondary"
+                    variant="primary"
                     className="w-full"
                     onClick={() => {
                       setMoreDrawerOpen(false);
-                      openAdminRoleSelector();
+                      setQrVerifyOpen(true);
                     }}
                   >
-                    <UsersRound className="w-4 h-4" />
-                    Rol Görünümünü Değiştir
+                    <QrCode className="w-4 h-4" />
+                    Evrensel QR Okut / Doğrula
                   </GlassButton>
-                )}
-                <GlassButton
-                  variant="danger"
-                  className="w-full"
-                  onClick={() => {
-                    setMoreDrawerOpen(false);
-                    logout();
-                  }}
-                >
-                  <LogOut className="w-4 h-4" />
-                  Oturumu Kapat
-                </GlassButton>
+                  {currentUser.isSuperAdmin && (
+                    <GlassButton
+                      variant="secondary"
+                      className="w-full"
+                      onClick={() => {
+                        setMoreDrawerOpen(false);
+                        openAdminRoleSelector();
+                      }}
+                    >
+                      <UsersRound className="w-4 h-4" />
+                      Rol Görünümünü Değiştir
+                    </GlassButton>
+                  )}
+                  <GlassButton
+                    variant="danger"
+                    className="w-full"
+                    onClick={() => {
+                      setMoreDrawerOpen(false);
+                      logout();
+                    }}
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Oturumu Kapat
+                  </GlassButton>
+                </div>
               </div>
             </motion.div>
           </div>

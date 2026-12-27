@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   DndContext,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -20,6 +21,7 @@ import {
   Lock,
   Move,
   Plus,
+  Printer,
   QrCode,
   Redo2,
   RefreshCw,
@@ -33,6 +35,7 @@ import {
   Users,
 } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
+import { buildPublicExamLink, printQrPostersA4 } from '@/utils/qrPrint';
 import {
   EmptyState,
   GlassBadge,
@@ -100,7 +103,7 @@ function DraggableCourseChip({
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      className={`p-2.5 rounded-xl glass-pill border border-[var(--border-glass)] hover:border-[var(--border-strong)] select-none cursor-grab active:cursor-grabbing transition-opacity ${
+      className={`p-2.5 rounded-xl glass-pill border border-[var(--border-glass)] hover:border-[var(--border-strong)] select-none touch-pan-y cursor-grab active:cursor-grabbing transition-opacity ${
         isDragging ? 'opacity-40' : ''
       }`}
     >
@@ -171,7 +174,7 @@ function DraggableScheduledCard({
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      className={`p-2 rounded-xl border bg-[var(--bg-secondary)] transition-all select-none ${
+      className={`p-2 rounded-xl border bg-[var(--bg-secondary)] transition-all select-none touch-pan-y ${
         slot.pinned
           ? 'border-[#CCFF00] cursor-default'
           : 'border-[var(--border-glass)] hover:border-[var(--border-strong)] cursor-grab active:cursor-grabbing'
@@ -279,6 +282,7 @@ const TRACK_COLUMNS: {
     | 'questionsReady'
     | 'printedAndSealed'
     | 'deliveredToInvigilator'
+    | 'returnedToOffice'
     | 'papersGraded'
     | 'eOkulEntered'
   >;
@@ -287,8 +291,9 @@ const TRACK_COLUMNS: {
   { key: 'questionsReady', label: '1. Soru Hazır' },
   { key: 'printedAndSealed', label: '2. Çoğaltıldı / Zarf' },
   { key: 'deliveredToInvigilator', label: '3. Gözetmene Teslim' },
-  { key: 'papersGraded', label: '4. Okundu' },
-  { key: 'eOkulEntered', label: "5. e-Okul'a Girildi" },
+  { key: 'returnedToOffice', label: '4. Zarf İade (İdare)' },
+  { key: 'papersGraded', label: '5. Okundu' },
+  { key: 'eOkulEntered', label: "6. e-Okul'a Girildi" },
 ];
 
 export const ExamsPage: React.FC = () => {
@@ -356,14 +361,20 @@ export const ExamsPage: React.FC = () => {
   } | null>(null);
 
   // QR Envelope modal
-  const [qrEnvelope, setQrEnvelope] = useState<{ open: boolean; slotId?: string; label: string }>({
+  const [qrEnvelope, setQrEnvelope] = useState<{
+    open: boolean;
+    slotId?: string;
+    label: string;
+    mode?: 'generate' | 'verify';
+  }>({
     open: false,
     label: '',
   });
 
-  // PointerSensor with 8px distance so mobile touch scrolling never triggers accidental drags
+  // MouseSensor (desktop) + TouchSensor (260ms press-and-hold) so mobile finger scrolling never gets hijacked!
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 260, tolerance: 8 } })
   );
 
   const panel = state.examPanel;
@@ -979,7 +990,34 @@ export const ExamsPage: React.FC = () => {
               /p/{activeTerm.publicCode}
             </code>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const url = buildPublicExamLink(activeTerm.publicCode);
+                void printQrPostersA4(
+                  [
+                    {
+                      code: activeTerm.publicCode || 'AKTIF',
+                      url,
+                      badge: 'VELİ & ÖĞRENCİ DUYURU PANOSU',
+                      title: activeTerm.title,
+                      subtitle: 'Güncel Sınav Takvimi, Salon ve Sınav Kuralları',
+                      instruction:
+                        'Telefon kameranızı bu QR koda tutarak şubenize ait güncel sınav gün, saat ve salon bilgilerini şifresiz görüntüleyebilirsiniz.',
+                    },
+                  ],
+                  {
+                    cardsPerPage: 1,
+                    governorateTitle: panel.docSettings?.governorateTitle,
+                    schoolTitle: panel.docSettings?.schoolTitle,
+                  }
+                );
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#CCFF00] text-[#0A0A0A] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3 h-3" /> Pano QR Afişi Yazdır
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1110,7 +1148,7 @@ export const ExamsPage: React.FC = () => {
                       <p className="text-xs font-semibold">Tüm dersler takvime yerleştirildi!</p>
                     </div>
                   ) : (
-                    <div className="space-y-2 max-h-[60dvh] overflow-y-auto pr-0.5">
+                    <div className="space-y-2 lg:max-h-[60dvh] lg:overflow-y-auto pr-0.5">
                       {report.unscheduledCourses.map((c) => {
                         const clsLabel = c.classIds
                           .map((id) => panel.classes.find((x) => x.id === id)?.name)
@@ -1152,7 +1190,7 @@ export const ExamsPage: React.FC = () => {
                     </select>
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-[var(--border-glass)]">
+                  <div className="touch-scroll-x rounded-xl border border-[var(--border-glass)]">
                     <table className="w-full border-collapse text-xs">
                       <thead>
                         <tr className="bg-[var(--surface-subtle)]">
@@ -1323,7 +1361,7 @@ export const ExamsPage: React.FC = () => {
                   <Plus className="w-3.5 h-3.5" /> Şube Ekle
                 </GlassButton>
               </form>
-              <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              <div className="space-y-1.5 lg:max-h-60 lg:overflow-y-auto">
                 {panel.classes.map((c) => (
                   <div
                     key={c.id}
@@ -1422,7 +1460,7 @@ export const ExamsPage: React.FC = () => {
                   <Plus className="w-3.5 h-3.5" /> Salon Ekle
                 </GlassButton>
               </form>
-              <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              <div className="space-y-1.5 lg:max-h-60 lg:overflow-y-auto">
                 {panel.rooms.map((r) => (
                   <div
                     key={r.id}
@@ -1543,7 +1581,7 @@ export const ExamsPage: React.FC = () => {
                 </GlassButton>
               </form>
 
-              <div className="space-y-1.5 max-h-52 overflow-y-auto">
+              <div className="space-y-1.5 lg:max-h-52 lg:overflow-y-auto">
                 {panel.courses.map((k) => {
                   const clsNames = k.classIds
                     .map((id) => panel.classes.find((c) => c.id === id)?.name)
@@ -1739,7 +1777,7 @@ export const ExamsPage: React.FC = () => {
             {termSlots.length === 0 ? (
               <p className="text-xs text-[var(--text-secondary)]">Planlanmış sınav oturumu yok.</p>
             ) : (
-              <div className="space-y-2 max-h-[65dvh] overflow-y-auto">
+              <div className="space-y-2 lg:max-h-[65dvh] lg:overflow-y-auto">
                 {termSlots
                   .slice()
                   .sort((a, b) =>
@@ -1813,25 +1851,41 @@ export const ExamsPage: React.FC = () => {
           <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-extrabold">
-                5 Aşamalı Sınav Evrakı, Zarf ve e-Okul Not Girişi Takibi
+                6 Aşamalı Sınav Evrakı, Çift Yönlü QR Zarf ve e-Okul Not Girişi Takibi
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Ders öğretmenleri kendi ekranlarından soru, okuma ve e-Okul durumunu işaretleyebilir; zarf teslimi QR kodla doğrulanabilir.
+                Zarf üzerindeki QR kod 1. kez okutulduğunda gözetmene teslimi, sınav sonu 2. kez okutulduğunda idareye iadesi otomatik işlenir.
               </p>
             </div>
-            <GlassBadge variant="lime" className="text-xs px-3 py-1 tabular-nums">
-              Genel İlerleme: %{trackPct} ({completedTrackChecks}/{totalTrackChecks})
-            </GlassBadge>
+            <div className="flex flex-wrap items-center gap-2">
+              <GlassButton
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setQrEnvelope({
+                    open: true,
+                    mode: 'verify',
+                    label: 'Sınav Zarfı Teslim / İade Tarama',
+                  })
+                }
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                Zarf QR Okut
+              </GlassButton>
+              <GlassBadge variant="lime" className="text-xs px-3 py-1 tabular-nums">
+                Genel İlerleme: %{trackPct} ({completedTrackChecks}/{totalTrackChecks})
+              </GlassBadge>
+            </div>
           </GlassCard>
 
           {termSlots.length === 0 ? (
             <EmptyState
               icon={<CheckCircle2 className="w-5 h-5" />}
               title="Takip edilecek oturum yok"
-              description="Sınav Stüdyosu üzerinden sınavları planladığınızda 5 aşamalı takip tablosu aktif olur."
+              description="Sınav Stüdyosu üzerinden sınavları planladığınızda takip tablosu aktif olur."
             />
           ) : (
-            <GlassCard className="p-0 overflow-x-auto">
+            <GlassCard className="p-0 touch-scroll-x">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
                   <tr>
@@ -1862,6 +1916,7 @@ export const ExamsPage: React.FC = () => {
                       questionsReady: false,
                       printedAndSealed: false,
                       deliveredToInvigilator: false,
+                      returnedToOffice: false,
                       papersGraded: false,
                       eOkulEntered: false,
                     };
@@ -1874,7 +1929,8 @@ export const ExamsPage: React.FC = () => {
                           </p>
                           <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                             {formatTrShortDate(slot.date)} • {slot.time}
-                            {flags.qrVerifiedBy ? ` • QR: ${flags.qrVerifiedBy}` : ''}
+                            {flags.qrVerifiedBy ? ` • Teslim QR: ${flags.qrVerifiedBy}` : ''}
+                            {flags.qrReturnedBy ? ` • İade QR: ${flags.qrReturnedBy}` : ''}
                           </p>
                         </td>
                         {TRACK_COLUMNS.map((col) => (
@@ -1898,6 +1954,7 @@ export const ExamsPage: React.FC = () => {
                             onClick={() =>
                               setQrEnvelope({
                                 open: true,
+                                mode: 'generate',
                                 slotId: slot.id,
                                 label: `Sınav Zarfı: ${course?.name} (${cls})`,
                               })
@@ -2172,7 +2229,7 @@ export const ExamsPage: React.FC = () => {
       <QrActionModal
         open={qrEnvelope.open}
         onClose={() => setQrEnvelope({ open: false, label: '' })}
-        initialMode="generate"
+        initialMode={qrEnvelope.mode || 'generate'}
         kind="exam_envelope"
         targetId={qrEnvelope.slotId}
         defaultLabel={qrEnvelope.label}

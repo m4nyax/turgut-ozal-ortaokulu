@@ -29,9 +29,18 @@ import {
 import { useApp } from '@/context/AppContext';
 import { DayOfWeek, LessonSlot } from '@/types';
 import { formatRelativeTime, getTodayTurkishDay } from '@/utils/format';
+import { buildQrDeepLink, printQrPostersA4, QR_KIND_INSTRUCTIONS } from '@/utils/qrPrint';
 import { hasPermission } from '@/utils/rbac';
 
 const DAYS: DayOfWeek[] = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma'];
+const DEFAULT_DUTY_ZONES = [
+  'Zemin Kat Koridor',
+  '1. Kat Koridor',
+  '2. Kat Koridor',
+  'Ön Bahçe & Ana Kapı',
+  'Arka Bahçe',
+  'Kantin / Yemekhane',
+];
 
 export const SchedulePage: React.FC = () => {
   const {
@@ -46,6 +55,7 @@ export const SchedulePage: React.FC = () => {
     createDutyLog,
     createDykCourse,
     deleteDykCourse,
+    ensureQrTokensBatch,
     confirmAction,
     notify,
   } = useApp();
@@ -86,8 +96,15 @@ export const SchedulePage: React.FC = () => {
   const [logStatus, setLogStatus] = useState<'ok' | 'issue'>('ok');
   const [logNote, setLogNote] = useState('');
 
-  // QR Modal for Duty Check-in
-  const [qrModal, setQrModal] = useState<{ open: boolean; label: string; targetId?: string }>({
+  // QR Modal for Duty Check-in (Generate wall poster OR Verify teacher scan)
+  const [qrModal, setQrModal] = useState<{
+    open: boolean;
+    mode?: 'generate' | 'verify';
+    label: string;
+    locationName?: string;
+    targetId?: string;
+    persistent?: boolean;
+  }>({
     open: false,
     label: '',
   });
@@ -345,11 +362,56 @@ export const SchedulePage: React.FC = () => {
           )}
           {tab === 'duties' && (
             <>
+              <GlassButton
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setQrModal({
+                    open: true,
+                    mode: 'verify',
+                    label: 'Nöbet Bölgesi QR Okut',
+                  })
+                }
+              >
+                <QrCode className="w-3.5 h-3.5" /> Nöbet QR Okut
+              </GlassButton>
+              {canQr && (
+                <GlassButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    const zones = Array.from(
+                      new Set([
+                        ...state.duties.map((d) => d.location.trim()).filter(Boolean),
+                        ...DEFAULT_DUTY_ZONES,
+                      ])
+                    );
+                    const tokens = await ensureQrTokensBatch(
+                      zones.map((z) => ({
+                        kind: 'duty_checkin' as const,
+                        locationName: z,
+                        persistent: true,
+                        label: `Nöbet Bölgesi: ${z}`,
+                      }))
+                    );
+                    await printQrPostersA4(
+                      tokens.map((t) => ({
+                        code: t.code,
+                        url: buildQrDeepLink(t.code),
+                        badge: 'SABİT NÖBET KONTROL NOKTASI',
+                        title: t.locationName || t.label,
+                        subtitle: 'Nöbetçi Öğretmen Dijital İmza & Kontrol Panosu',
+                        instruction: QR_KIND_INSTRUCTIONS.duty_checkin,
+                      })),
+                      { cardsPerPage: 2 }
+                    );
+                  }}
+                >
+                  <Printer className="w-3.5 h-3.5" /> Bölge QR Posterleri
+                </GlassButton>
+              )}
               <GlassButton size="sm" variant="secondary" onClick={() => setDutyLogOpen(true)}>
                 <CheckCircle2 className="w-3.5 h-3.5" /> Gün Sonu Onayı
-              </GlassButton>
-              <GlassButton size="sm" variant="secondary" onClick={() => window.print()}>
-                <Printer className="w-3.5 h-3.5" /> Haftalık PDF
               </GlassButton>
               {canDuty && (
                 <GlassButton size="sm" variant="primary" onClick={() => setAddDutyOpen(true)}>
@@ -425,7 +487,7 @@ export const SchedulePage: React.FC = () => {
               description="Yetkili idareci 'Ders Ekle' veya 'Bilsa / Excel' butonuyla haftalık programı oluşturabilir."
             />
           ) : lessonLayout === 'matrix' ? (
-            <GlassCard className="p-0 overflow-x-auto">
+            <GlassCard className="p-0 touch-scroll-x">
               <table className="w-full border-collapse text-xs min-w-[680px]">
                 <thead>
                   <tr className="bg-[var(--surface-subtle)]">
@@ -611,19 +673,42 @@ export const SchedulePage: React.FC = () => {
                     Görevli: <strong className="text-[var(--text-primary)]">{getUserName(duty.userId)}</strong>
                   </p>
                   <div className="no-print mt-3 pt-2.5 border-t border-[var(--border-glass)] flex items-center justify-between gap-2">
-                    {canQr ? (
-                      <GlassButton
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          setQrModal({ open: true, label: `${duty.day} • ${duty.location}`, targetId: duty.id })
-                        }
-                      >
-                        <QrCode className="w-3.5 h-3.5" /> QR Noktası
-                      </GlassButton>
-                    ) : (
-                      <span />
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canQr && (
+                        <GlassButton
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setQrModal({
+                              open: true,
+                              mode: 'generate',
+                              locationName: duty.location,
+                              persistent: true,
+                              label: `Nöbet Bölgesi: ${duty.location}`,
+                            })
+                          }
+                        >
+                          <QrCode className="w-3.5 h-3.5" /> Bölge QR
+                        </GlassButton>
+                      )}
+                      {duty.userId === currentUser.id && (
+                        <GlassButton
+                          size="sm"
+                          variant="primary"
+                          onClick={() =>
+                            setQrModal({
+                              open: true,
+                              mode: 'verify',
+                              targetId: duty.id,
+                              locationName: duty.location,
+                              label: `${duty.day} • ${duty.location}`,
+                            })
+                          }
+                        >
+                          <QrCode className="w-3.5 h-3.5" /> QR Okut
+                        </GlassButton>
+                      )}
+                    </div>
                     {canDuty && (
                       <button
                         type="button"
@@ -1070,9 +1155,11 @@ export const SchedulePage: React.FC = () => {
       <QrActionModal
         open={qrModal.open}
         onClose={() => setQrModal({ open: false, label: '' })}
-        initialMode="generate"
+        initialMode={qrModal.mode || 'generate'}
         kind="duty_checkin"
         targetId={qrModal.targetId}
+        locationName={qrModal.locationName}
+        persistent={qrModal.persistent}
         defaultLabel={qrModal.label}
       />
     </div>

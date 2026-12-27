@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Camera, CheckCircle2, Plus, QrCode, Trash2, Wrench } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Camera, CheckCircle2, Plus, Printer, QrCode, Trash2, Wrench } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
@@ -12,9 +13,10 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
-import { TaskCategory, TaskPriority, TaskStatus, WorkOrder } from '@/types';
+import { QrTokenKind, TaskCategory, TaskPriority, TaskStatus, WorkOrder } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
 import { compressImageFile } from '@/utils/imageCompressor';
+import { buildQrDeepLink, printQrPostersA4, QR_KIND_INSTRUCTIONS } from '@/utils/qrPrint';
 import { hasPermission } from '@/utils/rbac';
 
 const CATEGORIES: TaskCategory[] = [
@@ -23,6 +25,17 @@ const CATEGORIES: TaskCategory[] = [
   'Temizlik',
   'Sıra/Mobilya',
   'Diğer',
+];
+
+const DEFAULT_TASK_LOCATIONS = [
+  '8-A Sınıfı / Akıllı Tahta',
+  '8-B Sınıfı / Akıllı Tahta',
+  '7-A Sınıfı / Akıllı Tahta',
+  '6-A Sınıfı / Akıllı Tahta',
+  'Fen Bilimleri Laboratuvarı',
+  'Bilişim Teknolojileri Sınıfı',
+  'Öğretmenler Odası',
+  'Zemin Kat Koridor / Lavabo',
 ];
 
 const STATUS_FILTERS: ('Tümü' | TaskStatus)[] = ['Tümü', 'Açık', 'Atandı', 'Sürüyor', 'Çözüldü'];
@@ -34,14 +47,24 @@ export const TasksPage: React.FC = () => {
     createWorkOrder,
     updateWorkOrder,
     deleteWorkOrder,
+    ensureQrTokensBatch,
     confirmAction,
     notify,
   } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [statusFilter, setStatusFilter] = useState<'Tümü' | TaskStatus>('Tümü');
   const [createOpen, setCreateOpen] = useState(false);
   const [closeModalOrder, setCloseModalOrder] = useState<WorkOrder | null>(null);
   const [closingNote, setClosingNote] = useState('');
-  const [qrOrder, setQrOrder] = useState<{ open: boolean; id?: string; label: string }>({
+  const [qrOrder, setQrOrder] = useState<{
+    open: boolean;
+    id?: string;
+    locationName?: string;
+    persistent?: boolean;
+    kind?: QrTokenKind;
+    mode?: 'generate' | 'verify';
+    label: string;
+  }>({
     open: false,
     label: '',
   });
@@ -54,6 +77,21 @@ export const TasksPage: React.FC = () => {
   const [priority, setPriority] = useState<TaskPriority>('Normal');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [compressing, setCompressing] = useState(false);
+
+  // Auto-open pre-filled Fault Report modal when scanned from a Classroom/Smartboard QR label!
+  useEffect(() => {
+    const loc = searchParams.get('reportLocation');
+    if (loc) {
+      setLocation(loc);
+      if (loc.toLocaleLowerCase('tr-TR').includes('tahta')) {
+        setCategory('Akıllı Tahta');
+      }
+      setCreateOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('reportLocation');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const supportStaff = useMemo(
     () => state.users.filter((u) => u.active && u.role === 'staff'),
@@ -70,6 +108,7 @@ export const TasksPage: React.FC = () => {
   if (!currentUser) return null;
 
   const canAssign = hasPermission(currentUser, 'tasks_assign', state.rolePermissions);
+  const canQr = hasPermission(currentUser, 'qr_manage', state.rolePermissions) || canAssign;
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -115,6 +154,38 @@ export const TasksPage: React.FC = () => {
     setClosingNote('');
   };
 
+  const handlePrintLocationLabels = async () => {
+    const derivedRooms = [
+      ...state.examPanel.rooms.map((r) => `${r.name} / Akıllı Tahta`),
+      ...Array.from(new Set(state.lessons.map((l) => l.room).filter(Boolean))).map(
+        (r) => `${r} Dersliği`
+      ),
+    ];
+    const locations = Array.from(
+      new Set([...(derivedRooms.length > 0 ? derivedRooms : []), ...DEFAULT_TASK_LOCATIONS])
+    ).slice(0, 24);
+
+    const tokens = await ensureQrTokensBatch(
+      locations.map((loc) => ({
+        kind: 'task_report_location' as const,
+        locationName: loc,
+        persistent: true,
+        label: loc,
+      }))
+    );
+    await printQrPostersA4(
+      tokens.map((t) => ({
+        code: t.code,
+        url: buildQrDeepLink(t.code),
+        badge: 'HIZLI ARIZA & SAHA ONARIM ETİKETİ',
+        title: t.locationName || t.label,
+        subtitle: 'Derslik / Akıllı Tahta / Donanım QR Etiketi',
+        instruction: QR_KIND_INSTRUCTIONS.task_report_location,
+      })),
+      { cardsPerPage: 4 }
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -124,10 +195,33 @@ export const TasksPage: React.FC = () => {
           items={STATUS_FILTERS.map((st) => ({ id: st, label: st }))}
         />
 
-        <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
-          <Plus className="w-4 h-4" />
-          Yeni İş Emri Aç
-        </GlassButton>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <GlassButton
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              setQrOrder({
+                open: true,
+                mode: 'verify',
+                kind: 'task_close',
+                label: 'Saha İş Emri / Mekan QR Okut',
+              })
+            }
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            Saha QR Okut
+          </GlassButton>
+          {canQr && (
+            <GlassButton size="sm" variant="secondary" onClick={handlePrintLocationLabels}>
+              <Printer className="w-3.5 h-3.5" />
+              Derslik QR Etiketleri
+            </GlassButton>
+          )}
+          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+            <Plus className="w-4 h-4" />
+            Yeni İş Emri Aç
+          </GlassButton>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -266,10 +360,17 @@ export const TasksPage: React.FC = () => {
                         size="sm"
                         variant="secondary"
                         onClick={() =>
-                          setQrOrder({ open: true, id: wo.id, label: `İş Emri: ${wo.title}` })
+                          setQrOrder({
+                            open: true,
+                            id: wo.id,
+                            kind: 'task_close',
+                            mode: currentUser.role === 'staff' ? 'verify' : 'generate',
+                            label: `İş Emri: ${wo.title} (${wo.location})`,
+                          })
                         }
                       >
-                        <QrCode className="w-3.5 h-3.5" /> QR Kapat
+                        <QrCode className="w-3.5 h-3.5" />
+                        {currentUser.role === 'staff' ? 'QR Okut Kapat' : 'İş Emri QR'}
                       </GlassButton>
                       <GlassButton
                         size="sm"
@@ -432,9 +533,11 @@ export const TasksPage: React.FC = () => {
       <QrActionModal
         open={qrOrder.open}
         onClose={() => setQrOrder({ open: false, label: '' })}
-        initialMode="generate"
-        kind="task_close"
+        initialMode={qrOrder.mode || 'generate'}
+        kind={qrOrder.kind || 'task_close'}
         targetId={qrOrder.id}
+        locationName={qrOrder.locationName}
+        persistent={qrOrder.persistent}
         defaultLabel={qrOrder.label}
       />
     </div>

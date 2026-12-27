@@ -17,6 +17,7 @@ import {
   ExamTrackingStatus,
   QrToken,
   QrTokenKind,
+  QrVerifyResponse,
   RequestStatus,
   RolePermissionMatrix,
   SafetyLocation,
@@ -217,8 +218,25 @@ interface AppContextValue {
   checkoutVisitor: (id: string) => Promise<void>;
   sendMessage: (channelId: string, text: string) => Promise<void>;
   openDirectChannel: (targetUser: User) => Promise<string>;
-  createQrToken: (payload: { kind: QrTokenKind; targetId?: string; label: string }) => Promise<QrToken>;
-  verifyQrCode: (code: string) => Promise<QrToken>;
+  createQrToken: (payload: {
+    kind: QrTokenKind;
+    targetId?: string;
+    locationName?: string;
+    persistent?: boolean;
+    reuseExisting?: boolean;
+    label: string;
+  }) => Promise<QrToken>;
+  ensureQrTokensBatch: (
+    items: {
+      kind: QrTokenKind;
+      targetId?: string;
+      locationName?: string;
+      persistent?: boolean;
+      label: string;
+    }[]
+  ) => Promise<QrToken[]>;
+  deleteQrToken: (id: string) => Promise<void>;
+  verifyQrCode: (code: string) => Promise<QrVerifyResponse>;
   saveExamPanel: (examPanel: ExamPanelState, notifyMessage?: string) => Promise<void>;
   updateExamAvailability: (unavailableKeys: string[], teacherId?: string) => Promise<void>;
   updateExamTracking: (
@@ -726,7 +744,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openDirectChannel: (target) =>
           runMutation(() => apiClient.openDirectChannel(target.id).then((r) => r.channel.id)),
         createQrToken: (p) => runMutation(() => apiClient.createQrToken(p).then((r) => r.qrToken)),
-        verifyQrCode: (code) => runMutation(() => apiClient.verifyQrCode(code).then((r) => r.qrToken)),
+        ensureQrTokensBatch: (items) =>
+          runMutation(() => apiClient.ensureQrTokensBatch(items).then((r) => r.qrTokens)),
+        deleteQrToken: (id) =>
+          runMutation(() => apiClient.deleteQrToken(id).then(() => undefined)),
+        verifyQrCode: (code) => runMutation(() => apiClient.verifyQrCode(code)),
         saveExamPanel: (panel, msg) =>
           runAction(() =>
             apiClient.saveExamPanel(panel, msg).then((res) => {

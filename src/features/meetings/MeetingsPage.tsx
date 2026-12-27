@@ -39,7 +39,12 @@ export const MeetingsPage: React.FC = () => {
   const [decisionInputs, setDecisionInputs] = useState<Record<string, string>>({});
   const [actionInputs, setActionInputs] = useState<Record<string, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
-  const [qrMeeting, setQrMeeting] = useState<{ open: boolean; id?: string; label: string }>({
+  const [qrMeeting, setQrMeeting] = useState<{
+    open: boolean;
+    id?: string;
+    label: string;
+    mode?: 'generate' | 'verify';
+  }>({
     open: false,
     label: '',
   });
@@ -154,32 +159,58 @@ export const MeetingsPage: React.FC = () => {
               <p className="text-xs text-[var(--text-secondary)]">
                 Düzenleyen: {meeting.organizerName} • Katılımcı: {(meeting.attendees || []).length}
               </p>
-              {mgmt && (
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mgmt ? (
+                  <>
+                    <GlassButton
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        updateMeetingStatus(
+                          meeting.id,
+                          meeting.status === 'Yaklaşan' ? 'Tamamlandı' : 'Yaklaşan'
+                        )
+                      }
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {meeting.status === 'Yaklaşan' ? 'Tamamlandı Yap' : 'Yaklaşan Yap'}
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
+                      variant="primary"
+                      onClick={() =>
+                        setQrMeeting({
+                          open: true,
+                          mode: 'generate',
+                          id: meeting.id,
+                          label: `Toplantı Yoklaması: ${meeting.title}`,
+                        })
+                      }
+                    >
+                      <QrCode className="w-3.5 h-3.5" /> QR Yoklama Ekranı
+                    </GlassButton>
+                  </>
+                ) : (meeting.attendees || []).some((a) => a.userId === currentUser.id) ? (
+                  <GlassBadge variant="success">
+                    <CheckCircle2 className="w-3 h-3" /> Yoklamada Kayıtlısınız
+                  </GlassBadge>
+                ) : (
                   <GlassButton
                     size="sm"
-                    variant="secondary"
+                    variant="primary"
                     onClick={() =>
-                      updateMeetingStatus(
-                        meeting.id,
-                        meeting.status === 'Yaklaşan' ? 'Tamamlandı' : 'Yaklaşan'
-                      )
+                      setQrMeeting({
+                        open: true,
+                        mode: 'verify',
+                        id: meeting.id,
+                        label: `Yoklama: ${meeting.title}`,
+                      })
                     }
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {meeting.status === 'Yaklaşan' ? 'Tamamlandı Yap' : 'Yaklaşan Yap'}
+                    <QrCode className="w-3.5 h-3.5" /> QR ile Yoklamaya Katıl
                   </GlassButton>
-                  <GlassButton
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      setQrMeeting({ open: true, id: meeting.id, label: `Yoklama: ${meeting.title}` })
-                    }
-                  >
-                    <QrCode className="w-3.5 h-3.5" /> QR Yoklama
-                  </GlassButton>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {(meeting.attendees || []).length > 0 && (
@@ -423,7 +454,7 @@ export const MeetingsPage: React.FC = () => {
       <QrActionModal
         open={qrMeeting.open}
         onClose={() => setQrMeeting({ open: false, label: '' })}
-        initialMode="generate"
+        initialMode={qrMeeting.mode || 'generate'}
         kind="meeting_attendance"
         targetId={qrMeeting.id}
         defaultLabel={qrMeeting.label}

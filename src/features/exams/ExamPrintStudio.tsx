@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { DocTheme, ExamDocSettings, ExamPanelState, ExamTerm } from '@/types';
+import { buildQrDeepLink } from '@/utils/qrPrint';
 import {
   EphemeralStudent,
   formatTrFullDate,
@@ -262,7 +263,7 @@ export const ExamPrintStudio: React.FC<{
   activeTerm: ExamTerm;
   onSavePanel: (next: ExamPanelState, msg?: string) => Promise<void>;
 }> = ({ panel, activeTerm, onSavePanel }) => {
-  const { state, notify } = useApp();
+  const { state, notify, ensureQrTokensBatch } = useApp();
   const [template, setTemplate] = useState<PrintTemplate>('matrix');
   const docSettings: ExamDocSettings = panel.docSettings || {
     governorateTitle: 'T.C. PURSAKLAR KAYMAKAMLIĞI',
@@ -542,7 +543,9 @@ export const ExamPrintStudio: React.FC<{
     notify('WhatsApp / Duyuru metni kopyalandı', undefined, 'normal', 'success');
   };
 
-  // Envelope cards across term
+  // Envelope cards across term (each envelope has a real scannable 2-stage QR token!)
+  const [envelopeQrMap, setEnvelopeQrMap] = useState<Record<string, string>>({});
+
   const envelopeCards = useMemo(() => {
     return filteredSlots.flatMap((s) => {
       const c = panel.courses.find((x) => x.id === s.courseId);
@@ -561,21 +564,66 @@ export const ExamPrintStudio: React.FC<{
           s.invigilators?.find((iv) => iv.roomId === a.roomId)?.teacherId ||
           s.invigilatorIds[idx];
         const inv = state.users.find((u) => u.id === invId);
+        const targetId = `${s.id}::${a.roomId || idx}`;
+        const roomLabel = rm ? `${rm.name} (${rm.floor})` : 'Atanmadı';
+        const existingToken =
+          state.qrTokens.find((q) => q.kind === 'exam_envelope' && q.targetId === targetId) ||
+          state.qrTokens.find((q) => q.kind === 'exam_envelope' && q.targetId === s.id);
         return {
           key: `${s.id}-${a.roomId}-${idx}`,
+          slotId: s.id,
+          targetId,
+          qrCode: existingToken?.code,
           courseName: c.name,
           classesLabel: clsStr,
           date: s.date,
           time: s.time,
           durationMin: s.durationMin || c.durationMin || 40,
-          roomName: rm ? `${rm.name} (${rm.floor})` : 'Atanmadı',
+          roomName: roomLabel,
           allocatedCount: a.allocatedCount,
           invigilatorName: inv?.name || 'Atanmadı',
           butterfly: c.deliveryMode === 'butterfly',
         };
       });
     });
-  }, [filteredSlots, panel, state.users]);
+  }, [filteredSlots, panel, state.users, state.qrTokens]);
+
+  // Provision real server QR tokens for all envelopes automatically when viewing Envelopes template
+  useEffect(() => {
+    if (template !== 'envelopes' || envelopeCards.length === 0) return;
+    const missing = envelopeCards.filter((card) => !card.qrCode);
+    if (missing.length === 0) return;
+    void ensureQrTokensBatch(
+      missing.map((card) => ({
+        kind: 'exam_envelope' as const,
+        targetId: card.targetId,
+        label: `Sınav Zarfı: ${card.courseName} (${card.classesLabel}) • ${card.roomName}`,
+      }))
+    );
+  }, [template, envelopeCards, ensureQrTokensBatch]);
+
+  // Render QR PNG data URLs for envelope cards
+  useEffect(() => {
+    if (template !== 'envelopes') return;
+    let cancelled = false;
+    const withCodes = envelopeCards.filter((c) => Boolean(c.qrCode));
+    Promise.all(
+      withCodes.map(async (c) => {
+        const url = buildQrDeepLink(c.qrCode!);
+        const img = await QRCode.toDataURL(url, { width: 140, margin: 1 });
+        return [c.targetId, img] as const;
+      })
+    )
+      .then((entries) => {
+        if (!cancelled) {
+          setEnvelopeQrMap(Object.fromEntries(entries));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [template, envelopeCards]);
 
   const envelopePages = useMemo(
     () => chunkArray(envelopeCards, envelopePerPage),
@@ -785,7 +833,7 @@ export const ExamPrintStudio: React.FC<{
       {/* A4 PREVIEW STAGE (ZERO HORIZONTAL CUTOFF ON IPHONE / ANDROID!) */}
       <div
         ref={stageRef}
-        className="w-full rounded-3xl bg-[#18181D]/10 dark:bg-black/40 border border-[var(--border-glass)] p-3 sm:p-6 overflow-x-auto space-y-6"
+        className="w-full rounded-3xl bg-[#18181D]/10 dark:bg-black/40 border border-[var(--border-glass)] p-3 sm:p-6 touch-scroll-x space-y-6"
       >
         {/* TEMPLATE 1: A4 LANDSCAPE EXAM MATRIX */}
         {template === 'matrix' && (
@@ -1118,14 +1166,30 @@ export const ExamPrintStudio: React.FC<{
                       style={{ borderColor: pal.accent }}
                     >
                       <div>
-                        <div className="text-[9px] font-bold uppercase tracking-wider text-[#64748B]">
-                          {docSettings.governorateTitle} • {docSettings.schoolTitle}
-                        </div>
-                        <div
-                          className="text-[13px] font-extrabold uppercase mt-1 pb-1.5 border-b"
-                          style={{ color: pal.accent, borderColor: pal.border }}
-                        >
-                          SINAV EVRAK ZARFI ETİKETİ
+                        <div className="flex items-start justify-between gap-2 pb-1.5 border-b" style={{ borderColor: pal.border }}>
+                          <div className="min-w-0">
+                            <div className="text-[9px] font-bold uppercase tracking-wider text-[#64748B]">
+                              {docSettings.governorateTitle} • {docSettings.schoolTitle}
+                            </div>
+                            <div
+                              className="text-[13px] font-extrabold uppercase mt-0.5"
+                              style={{ color: pal.accent }}
+                            >
+                              SINAV EVRAK ZARFI ETİKETİ
+                            </div>
+                          </div>
+                          {card.qrCode && envelopeQrMap[card.targetId] && (
+                            <div className="flex flex-col items-center shrink-0 border rounded p-1 bg-white" style={{ borderColor: pal.border }}>
+                              <img
+                                src={envelopeQrMap[card.targetId]}
+                                alt={`Zarf QR ${card.qrCode}`}
+                                className="w-16 h-16 block"
+                              />
+                              <span className="text-[8px] font-extrabold tracking-widest mt-0.5 text-[#0D0D0F]">
+                                {card.qrCode}
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         <div className="mt-2.5 space-y-1.5 text-[11px]">
@@ -1153,11 +1217,16 @@ export const ExamPrintStudio: React.FC<{
                       </div>
 
                       <div
-                        className="pt-2.5 mt-3 border-t grid grid-cols-2 gap-2 text-[9.5px] text-[#334155]"
+                        className="pt-2 mt-2.5 border-t space-y-1 text-[9px] text-[#334155]"
                         style={{ borderColor: pal.border }}
                       >
-                        <div>Zarfı Teslim Alan İmza: __________</div>
-                        <div>İdareye İade İmza: __________</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>Zarfı Teslim Alan İmza: __________</div>
+                          <div>İdareye İade İmza: __________</div>
+                        </div>
+                        <div className="text-[8px] text-[#64748B]">
+                          QR Takip: 1. Okutmada Gözetmene Teslim, 2. Okutmada İdareye İade otomatik işlenir.
+                        </div>
                       </div>
                     </div>
                   ))}

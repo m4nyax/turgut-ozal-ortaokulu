@@ -175,10 +175,13 @@ function deriveTrackingFromStatus(status, existingFlags) {
       questionsReady: Boolean(existingFlags.questionsReady),
       printedAndSealed: Boolean(existingFlags.printedAndSealed),
       deliveredToInvigilator: Boolean(existingFlags.deliveredToInvigilator),
+      returnedToOffice: Boolean(existingFlags.returnedToOffice),
       papersGraded: Boolean(existingFlags.papersGraded),
       eOkulEntered: Boolean(existingFlags.eOkulEntered),
       qrVerifiedAt: existingFlags.qrVerifiedAt,
       qrVerifiedBy: existingFlags.qrVerifiedBy,
+      qrReturnedAt: existingFlags.qrReturnedAt,
+      qrReturnedBy: existingFlags.qrReturnedBy,
       updatedAt: existingFlags.updatedAt,
     };
   }
@@ -186,6 +189,7 @@ function deriveTrackingFromStatus(status, existingFlags) {
     questionsReady: status !== 'Planlandı',
     printedAndSealed: ['Zarf Basıldı', 'Gözetmene Teslim', 'İdareye Teslim', 'Okundu', 'e-Okul Girildi'].includes(status),
     deliveredToInvigilator: ['Gözetmene Teslim', 'İdareye Teslim', 'Okundu', 'e-Okul Girildi'].includes(status),
+    returnedToOffice: ['İdareye Teslim', 'Okundu', 'e-Okul Girildi'].includes(status),
     papersGraded: ['Okundu', 'e-Okul Girildi'].includes(status),
     eOkulEntered: status === 'e-Okul Girildi',
   };
@@ -195,6 +199,7 @@ function deriveStatusFromFlags(flags) {
   if (!flags) return 'Planlandı';
   if (flags.eOkulEntered) return 'e-Okul Girildi';
   if (flags.papersGraded) return 'Okundu';
+  if (flags.returnedToOffice) return 'İdareye Teslim';
   if (flags.deliveredToInvigilator) return 'Gözetmene Teslim';
   if (flags.printedAndSealed) return 'Zarf Basıldı';
   if (flags.questionsReady) return 'Soru Hazır';
@@ -1527,96 +1532,305 @@ app.post('/api/channels/:id/messages', requireAuth, async (req, res) => {
   res.json({ message: msg });
 });
 
-// === QR CODE APPROVAL ENGINE (INCLUDING EXAM ENVELOPE VERIFICATION) ===
-app.post('/api/qr/create', requireAuth, (req, res) => {
-  const { kind, targetId, label } = req.body || {};
-  const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+// === UNIVERSAL QR CODE APPROVAL & DEEP-LINK ENGINE ===
+function extractCleanQrCode(input) {
+  const s = String(input || '').trim();
+  if (!s) return '';
+  // Match URL path /qr/<CODE> or /p/<PUBLIC-CODE>
+  const urlQrMatch = s.match(/\/qr\/([A-Za-z0-9_-]+)/i);
+  if (urlQrMatch) return urlQrMatch[1].toUpperCase();
+  const urlPublicMatch = s.match(/\/p\/([A-Za-z0-9_-]+)/i);
+  if (urlPublicMatch) return `PUBLIC:${urlPublicMatch[1].toUpperCase()}`;
+  const upper = s.toUpperCase();
+  if (upper.startsWith('TOO-QR:')) return upper.replace('TOO-QR:', '').trim();
+  if (upper.startsWith('TOO-')) return `PUBLIC:${upper}`;
+  return upper;
+}
+
+function upsertQrToken(payload, actor) {
+  const kind = payload.kind || 'duty_checkin';
+  const targetId = payload.targetId ? String(payload.targetId).trim() : undefined;
+  const locationName = payload.locationName ? String(payload.locationName).trim() : undefined;
+  const persistent = Boolean(payload.persistent);
+  const label = String(payload.label || locationName || 'QR Onay Noktası').trim();
+  const reuseExisting = payload.reuseExisting !== false;
+
+  if (reuseExisting) {
+    const existing = db.qrTokens.find((q) => {
+      if (q.kind !== kind) return false;
+      if (targetId) return q.targetId === targetId;
+      if (locationName) {
+        return String(q.locationName || '').toLocaleLowerCase('tr-TR') === locationName.toLocaleLowerCase('tr-TR');
+      }
+      if (persistent) {
+        return q.label.toLocaleLowerCase('tr-TR') === label.toLocaleLowerCase('tr-TR');
+      }
+      return false;
+    });
+    if (existing) {
+      if (label && existing.label !== label) existing.label = label;
+      return { token: existing, created: false };
+    }
+  }
+
+  let code = crypto.randomBytes(3).toString('hex').toUpperCase();
+  while (db.qrTokens.some((q) => q.code === code)) {
+    code = crypto.randomBytes(3).toString('hex').toUpperCase();
+  }
+
   const token = {
     id: uid('qr'),
     code,
-    kind, // 'duty_checkin' | 'meeting_attendance' | 'task_close' | 'visitor_pass' | 'exam_envelope'
-    targetId: targetId || undefined,
-    label: String(label || 'QR Onay Noktası').trim(),
-    createdById: req.dbUser.id,
-    createdByName: req.dbUser.name,
+    kind,
+    targetId,
+    locationName,
+    persistent,
+    label,
+    createdById: actor.id,
+    createdByName: actor.name,
     createdAt: new Date().toISOString(),
     verifications: [],
   };
   db.qrTokens.unshift(token);
-  broadcastSync({ kind: 'info', title: 'QR Onay Kodu Oluşturuldu', body: token.label }, req.dbUser.id);
+  return { token, created: true };
+}
+
+app.post('/api/qr/create', requireAuth, (req, res) => {
+  const { token, created } = upsertQrToken(req.body || {}, req.dbUser);
+  if (created) {
+    broadcastSync({ kind: 'info', title: 'QR Onay Kodu Hazır', body: token.label }, req.dbUser.id);
+  } else {
+    persistDb();
+  }
   res.json({ qrToken: token });
 });
 
+app.post('/api/qr/ensure-batch', requireAuth, (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  let anyCreated = false;
+  const qrTokens = items.slice(0, 150).map((item) => {
+    const { token, created } = upsertQrToken({ ...item, reuseExisting: true }, req.dbUser);
+    if (created) anyCreated = true;
+    return token;
+  });
+  if (anyCreated) {
+    broadcastSync(null, req.dbUser.id);
+  } else {
+    persistDb();
+  }
+  res.json({ qrTokens });
+});
+
+app.delete('/api/qr/:id', requireAuth, (req, res) => {
+  if (!hasPerm(req.user, 'qr_manage') && req.user.role !== 'principal' && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'QR kod silme yetkiniz yok.' });
+  }
+  db.qrTokens = db.qrTokens.filter((q) => q.id !== req.params.id);
+  broadcastSync(null, req.dbUser.id);
+  res.json({ ok: true });
+});
+
 app.post('/api/qr/verify', requireAuth, (req, res) => {
-  const raw = String(req.body?.code || '').trim().toUpperCase();
-  const code = raw.startsWith('TOO-QR:') ? raw.replace('TOO-QR:', '') : raw;
-  const token = db.qrTokens.find((q) => q.code === code);
-  if (!token) return res.status(404).json({ error: 'Geçersiz veya bulunamayan QR onay kodu.' });
+  const parsedCode = extractCleanQrCode(req.body?.code);
+  if (!parsedCode) {
+    return res.status(400).json({ error: 'Lütfen geçerli bir QR kodu okutun veya girin.' });
+  }
+
+  // Handle public exam schedule QR scanned from inside staff scanner
+  if (parsedCode.startsWith('PUBLIC:')) {
+    const pubCode = parsedCode.replace('PUBLIC:', '');
+    return res.json({
+      ok: true,
+      qrToken: {
+        id: `pub-${pubCode}`,
+        code: pubCode,
+        kind: 'exam_envelope',
+        label: `Açık Sınav Takvimi (${pubCode})`,
+        createdById: req.dbUser.id,
+        createdByName: 'Sistem',
+        createdAt: new Date().toISOString(),
+        verifications: [],
+      },
+      actionTitle: 'Açık Sınav Takvimi Algılandı',
+      actionDetail: `Veli / Öğrenci Sınav Takvimi (${pubCode}) sayfasına yönlendiriliyorsunuz.`,
+      redirectUrl: `/p/${pubCode}`,
+    });
+  }
+
+  const token = db.qrTokens.find((q) => q.code === parsedCode);
+  if (!token) return res.status(404).json({ error: 'Geçersiz veya sistemde kayıtlı olmayan QR onay kodu.' });
 
   const now = new Date().toISOString();
-  const record = {
-    userId: req.dbUser.id,
-    userName: req.dbUser.name,
-    userTitle: req.user.title,
-    timestamp: now,
-  };
-  token.verifications.unshift(record);
+  let actionTitle = 'QR Onayı Tamamlandı';
+  let actionDetail = token.label;
+  let redirectUrl = '/';
 
   if (token.kind === 'duty_checkin') {
+    const loc = token.locationName || token.label;
     db.dutyLogs.unshift({
       id: uid('dlog'),
       dutyId: token.targetId,
-      location: token.label,
+      location: loc,
       status: 'Sorunsuz Tamamlandı',
-      note: `QR (${token.code}) ile doğrulandı`,
+      note: `QR (${token.code}) ile yerinde doğrulandı`,
       qrVerified: true,
       userId: req.dbUser.id,
       userName: req.dbUser.name,
       createdAt: now,
     });
-  } else if (token.kind === 'meeting_attendance' && token.targetId) {
-    const m = db.meetings.find((x) => x.id === token.targetId);
+    actionTitle = 'Nöbet Bölgesi QR Onaylandı';
+    actionDetail = `${loc} • ${req.dbUser.name} tarafından nöbet kontrol kaydı işlendi.`;
+    redirectUrl = '/schedule';
+  } else if (token.kind === 'meeting_attendance') {
+    const m = token.targetId ? db.meetings.find((x) => x.id === token.targetId) : null;
     if (m) {
       if (!m.attendees) m.attendees = [];
-      if (!m.attendees.some((a) => a.userId === req.dbUser.id)) {
+      const already = m.attendees.some((a) => a.userId === req.dbUser.id);
+      if (!already) {
         m.attendees.push({ userId: req.dbUser.id, name: req.dbUser.name, timestamp: now, viaQr: true });
       }
+      actionTitle = already ? 'Toplantı Yoklamanız Zaten Kayıtlı' : 'Toplantı Yoklaması Alındı';
+      actionDetail = `${m.title} (${m.location}) • Katılımcı: ${req.dbUser.name}`;
+    } else {
+      actionTitle = 'Toplantı QR Yoklaması Alındı';
+      actionDetail = `${token.label} • Katılımcı: ${req.dbUser.name}`;
     }
-  } else if (token.kind === 'task_close' && token.targetId) {
-    const wo = db.workOrders.find((w) => w.id === token.targetId);
+    redirectUrl = '/meetings';
+  } else if (token.kind === 'task_close') {
+    const wo = token.targetId ? db.workOrders.find((w) => w.id === token.targetId) : null;
     if (wo) {
       wo.status = 'Çözüldü';
       wo.qrVerified = true;
       wo.closingNote = `${req.dbUser.name} tarafından sahada QR (${token.code}) ile onaylanıp kapatıldı.`;
       wo.updatedAt = now;
+      actionTitle = 'Saha İş Emri QR ile Kapatıldı';
+      actionDetail = `${wo.title} (${wo.location}) çözüldü olarak işaretlendi.`;
     }
-  } else if (token.kind === 'visitor_pass' && token.targetId) {
-    const vis = db.visitors.find((v) => v.id === token.targetId);
-    if (vis) vis.qrVerified = true;
-  } else if (token.kind === 'exam_envelope' && token.targetId) {
-    const slot = (db.examPanel.slots || []).find((s) => s.id === token.targetId);
+    redirectUrl = '/tasks';
+  } else if (token.kind === 'task_report_location') {
+    const loc = token.locationName || token.label;
+    const isFieldCloser =
+      req.user.role === 'staff' && (req.user.staffType === 'hizmetli' || req.user.staffType === 'memur');
+    const openAtLoc = db.workOrders.filter(
+      (w) =>
+        w.status !== 'Çözüldü' &&
+        w.location.toLocaleLowerCase('tr-TR') === loc.toLocaleLowerCase('tr-TR')
+    );
+
+    if (isFieldCloser && openAtLoc.length > 0) {
+      openAtLoc.forEach((wo) => {
+        wo.status = 'Çözüldü';
+        wo.qrVerified = true;
+        wo.closingNote = `${req.dbUser.name} tarafından mekan QR etiketi (${token.code}) okutularak yerinde kapatıldı.`;
+        wo.updatedAt = now;
+      });
+      actionTitle = `${openAtLoc.length} Saha İş Emri Yerinde Kapatıldı`;
+      actionDetail = `${loc} konumundaki açık iş emirleri QR ile çözüldü işaretlendi.`;
+      redirectUrl = '/tasks';
+    } else {
+      actionTitle = 'Mekan Arıza / Bakım Etiketi Okundu';
+      actionDetail = `${loc} konumu otomatik seçildi; hızlı arıza kaydını tamamlayabilirsiniz.`;
+      redirectUrl = `/tasks?reportLocation=${encodeURIComponent(loc)}`;
+    }
+  } else if (token.kind === 'visitor_pass') {
+    const vis = token.targetId ? db.visitors.find((v) => v.id === token.targetId) : null;
+    const isGateGuard =
+      (req.user.role === 'staff' && req.user.staffType === 'guvenlik') ||
+      hasPerm(req.user, 'safety_manage');
+
+    if (vis) {
+      if (!vis.checkOutAt && (vis.qrVerified || (req.user.role === 'staff' && req.user.staffType === 'guvenlik'))) {
+        vis.qrVerified = true;
+        vis.checkOutAt = now;
+        vis.checkedOutByName = req.dbUser.name;
+        actionTitle = 'Ziyaretçi Çıkışı QR ile Tamamlandı';
+        actionDetail = `${vis.fullName} okuldan çıkış yaptı olarak kaydedildi.`;
+      } else if (!vis.qrVerified) {
+        vis.qrVerified = true;
+        vis.verifiedByName = req.dbUser.name;
+        vis.verifiedAt = now;
+        actionTitle = isGateGuard ? 'Ziyaretçi Geçişi Doğrulandı' : 'Ziyaretçi Görüşmesi Doğrulandı';
+        actionDetail = `${vis.fullName} (${vis.visitingPerson}) • Kapıda tekrar okutulduğunda çıkışı otomatik kapatılır.`;
+      } else {
+        actionTitle = 'Ziyaretçi Kaydı Zaten Kapatılmış';
+        actionDetail = `${vis.fullName} çıkış kaydı mevcut.`;
+      }
+    }
+    redirectUrl = '/safety';
+  } else if (token.kind === 'exam_envelope') {
+    // targetId can be "<slotId>" or "<slotId>::<roomId>"
+    const rawTarget = String(token.targetId || '');
+    const [slotId] = rawTarget.split('::');
+    const slot = (db.examPanel.slots || []).find((s) => s.id === slotId);
     if (slot) {
       const flags = deriveTrackingFromStatus(slot.trackingStatus, slot.trackingFlags);
       flags.questionsReady = true;
       flags.printedAndSealed = true;
-      flags.deliveredToInvigilator = true;
-      flags.qrVerifiedAt = now;
-      flags.qrVerifiedBy = req.dbUser.name;
+      if (!flags.deliveredToInvigilator) {
+        // Stage 1: Envelope handed over to invigilator before exam
+        flags.deliveredToInvigilator = true;
+        flags.qrVerifiedAt = now;
+        flags.qrVerifiedBy = req.dbUser.name;
+        actionTitle = '1. Aşama: Sınav Zarfı Gözetmene Teslim Edildi';
+        actionDetail = `${token.label} • Teslim Alan/Onaylayan: ${req.dbUser.name}`;
+      } else if (!flags.returnedToOffice) {
+        // Stage 2: Answer envelope returned back to administration after exam
+        flags.returnedToOffice = true;
+        flags.qrReturnedAt = now;
+        flags.qrReturnedBy = req.dbUser.name;
+        actionTitle = '2. Aşama: Cevap Zarfı İdareye İade Alındı';
+        actionDetail = `${token.label} • İade Kaydı: ${req.dbUser.name}`;
+      } else {
+        actionTitle = 'Sınav Zarfı Teslim & İade Döngüsü Tamamlanmış';
+        actionDetail = `${token.label} • Teslim: ${flags.qrVerifiedBy || '-'} / İade: ${flags.qrReturnedBy || '-'}`;
+      }
       flags.updatedAt = now;
       slot.trackingFlags = flags;
       slot.trackingStatus = deriveStatusFromFlags(flags);
     }
+    redirectUrl = '/exams';
+  } else if (token.kind === 'request_delivery') {
+    const rq = token.targetId ? db.requests.find((r) => r.id === token.targetId) : null;
+    if (rq) {
+      rq.status = 'Tamamlandı';
+      rq.qrVerified = true;
+      rq.qrDeliveredBy = req.dbUser.name;
+      rq.qrDeliveredAt = now;
+      rq.timeline.push({
+        status: 'Tamamlandı',
+        note: `Evrak / Malzeme QR (${token.code}) ile teslim edildi.`,
+        actorName: req.dbUser.name,
+        timestamp: now,
+      });
+      actionTitle = 'Talep / Evrak QR Teslimi Tamamlandı';
+      actionDetail = `${rq.title} (${rq.requesterName}) teslim edildi olarak kapatıldı.`;
+    }
+    redirectUrl = '/requests';
   }
+
+  token.verifications.unshift({
+    userId: req.dbUser.id,
+    userName: req.dbUser.name,
+    userTitle: req.user.title,
+    timestamp: now,
+    actionSummary: actionTitle,
+  });
 
   broadcastSync(
     {
       kind: 'info',
-      title: 'QR Onayı Tamamlandı',
+      title: actionTitle,
       body: `${req.dbUser.name} • ${token.label}`,
     },
     req.dbUser.id
   );
-  res.json({ ok: true, qrToken: token });
+  res.json({
+    ok: true,
+    qrToken: token,
+    actionTitle,
+    actionDetail,
+    redirectUrl,
+  });
 });
 
 // ============================================================================

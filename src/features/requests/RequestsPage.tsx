@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, FileText, Plus } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, Plus, QrCode } from 'lucide-react';
+import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
   GlassBadge,
@@ -28,6 +29,15 @@ export const RequestsPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<SchoolRequest | null>(null);
   const [reviewNote, setReviewNote] = useState('');
+  const [qrDelivery, setQrDelivery] = useState<{
+    open: boolean;
+    id?: string;
+    mode?: 'generate' | 'verify';
+    label: string;
+  }>({
+    open: false,
+    label: '',
+  });
 
   const [type, setType] = useState<RequestType>('İzin / Rapor Ön Bildirimi');
   const [title, setTitle] = useState('');
@@ -119,6 +129,11 @@ export const RequestsPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <GlassBadge variant={statusBadgeVariant(req.status)}>{req.status}</GlassBadge>
                   <GlassBadge variant="default">{req.type}</GlassBadge>
+                  {req.qrVerified && (
+                    <GlassBadge variant="lime">
+                      QR Teslim{req.qrDeliveredBy ? ` (${req.qrDeliveredBy})` : ''}
+                    </GlassBadge>
+                  )}
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">
                   {formatRelativeTime(req.createdAt)}
@@ -170,18 +185,44 @@ export const RequestsPage: React.FC = () => {
                 </div>
               </div>
 
-              {canReview && req.status !== 'Tamamlandı' && req.status !== 'Reddedildi' && (
-                <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex justify-end">
-                  <GlassButton
-                    size="sm"
-                    variant="primary"
-                    onClick={() => {
-                      setReviewTarget(req);
-                      setReviewNote(req.reviewerNote || '');
-                    }}
-                  >
-                    İncele / Sonuçlandır
-                  </GlassButton>
+              {req.status !== 'Tamamlandı' && req.status !== 'Reddedildi' && (
+                <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-end gap-2">
+                  {(req.status === 'Onaylandı' ||
+                    canReview ||
+                    (currentUser.role === 'staff' && currentUser.staffType === 'memur')) && (
+                    <GlassButton
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setQrDelivery({
+                          open: true,
+                          id: req.id,
+                          mode:
+                            canReview || (currentUser.role === 'staff' && currentUser.staffType === 'memur')
+                              ? 'generate'
+                              : 'verify',
+                          label: `Evrak / Malzeme Teslimi: ${req.title}`,
+                        })
+                      }
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      {canReview || (currentUser.role === 'staff' && currentUser.staffType === 'memur')
+                        ? 'QR Teslim Kodu'
+                        : 'QR ile Teslim Al'}
+                    </GlassButton>
+                  )}
+                  {canReview && (
+                    <GlassButton
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        setReviewTarget(req);
+                        setReviewNote(req.reviewerNote || '');
+                      }}
+                    >
+                      İncele / Sonuçlandır
+                    </GlassButton>
+                  )}
                 </div>
               )}
             </GlassCard>
@@ -307,6 +348,15 @@ export const RequestsPage: React.FC = () => {
           </GlassButton>
         </div>
       </GlassModal>
+
+      <QrActionModal
+        open={qrDelivery.open}
+        onClose={() => setQrDelivery({ open: false, label: '' })}
+        initialMode={qrDelivery.mode || 'generate'}
+        kind="request_delivery"
+        targetId={qrDelivery.id}
+        defaultLabel={qrDelivery.label}
+      />
     </div>
   );
 };
