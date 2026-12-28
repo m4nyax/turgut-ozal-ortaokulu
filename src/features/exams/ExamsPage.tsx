@@ -46,6 +46,7 @@ import {
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
+import { TurkishDateInput } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
 import { ExamPrintStudio } from '@/features/exams/ExamPrintStudio';
 import { ExcelExamImportModal, ExamImportEntity } from '@/features/exams/ExcelExamImportModal';
@@ -68,6 +69,7 @@ import {
   formatTrShortDate,
   getActiveExamDates,
   getActiveExamTerm,
+  getEffectiveRoomCapacity,
   getTermSlots,
   suggestSlotsForCourse,
   validateExamSchedule,
@@ -339,7 +341,6 @@ export const ExamsPage: React.FC = () => {
   const [classSize, setClassSize] = useState('28');
 
   const [roomName, setRoomName] = useState('');
-  const [roomCap, setRoomCap] = useState('20');
   const [roomRows, setRoomRows] = useState('5');
   const [roomCols, setRoomCols] = useState('4');
   const [roomFloor, setRoomFloor] = useState('1. Kat');
@@ -788,6 +789,9 @@ export const ExamsPage: React.FC = () => {
   const handleAddRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roomName.trim()) return;
+    const rowsNum = Math.max(1, Number(roomRows) || 5);
+    const colsNum = Math.max(1, Number(roomCols) || 4);
+    const computedCap = rowsNum * colsNum;
     await persist(
       {
         ...panel,
@@ -797,9 +801,9 @@ export const ExamsPage: React.FC = () => {
             id: `er-${Date.now()}`,
             code: roomName.trim().slice(0, 10).toUpperCase(),
             name: roomName.trim(),
-            examCapacity: Number(roomCap) || 20,
-            rows: Number(roomRows) || 5,
-            cols: Number(roomCols) || 4,
+            examCapacity: computedCap,
+            rows: rowsNum,
+            cols: colsNum,
             floor: roomFloor,
             active: true,
           },
@@ -905,21 +909,25 @@ export const ExamsPage: React.FC = () => {
               </GlassBadge>
               <GlassBadge
                 variant={
-                  report.criticalCount > 0
+                  termSlots.length === 0
+                    ? 'default'
+                    : report.criticalCount > 0
                     ? 'danger'
                     : report.warningCount > 0
                     ? 'warning'
                     : 'success'
                 }
               >
-                Kalite: {report.qualityScore}/100
+                {termSlots.length === 0
+                  ? 'Kalite: Hesaplanmadı (0/100)'
+                  : `Kalite: ${report.qualityScore}/100`}
               </GlassBadge>
               <GlassBadge variant="outline">{termSlots.length} Oturum</GlassBadge>
               {report.criticalCount > 0 && (
                 <GlassBadge variant="danger">{report.criticalCount} Kritik Çakışma</GlassBadge>
               )}
               {report.warningCount > 0 && (
-                <GlassBadge variant="warning">{report.warningCount} MEB / Nöbet Uyarısı</GlassBadge>
+                <GlassBadge variant="warning">{report.warningCount} Uyarı / Eksik</GlassBadge>
               )}
             </div>
 
@@ -1330,34 +1338,43 @@ export const ExamsPage: React.FC = () => {
                   <FileSpreadsheet className="w-3 h-3" /> Excel
                 </button>
               </div>
-              <form onSubmit={handleAddClass} className="space-y-2">
-                <input
-                  type="text"
-                  required
-                  value={className}
-                  onChange={(e) => setClassName(e.target.value)}
-                  placeholder="Şube Adı (Örn: 8-A)"
-                  className={inputClass}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={classGrade}
-                    onChange={(e) => setClassGrade(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="5. Sınıf">5. Sınıf</option>
-                    <option value="6. Sınıf">6. Sınıf</option>
-                    <option value="7. Sınıf">7. Sınıf</option>
-                    <option value="8. Sınıf">8. Sınıf</option>
-                  </select>
+              <form onSubmit={handleAddClass} className="space-y-2.5">
+                <div>
+                  <label className={labelClass}>Şube Adı</label>
                   <input
-                    type="number"
-                    min={1}
-                    value={classSize}
-                    onChange={(e) => setClassSize(e.target.value)}
-                    placeholder="Mevcut"
+                    type="text"
+                    required
+                    value={className}
+                    onChange={(e) => setClassName(e.target.value)}
+                    placeholder="Örn: 8-A"
                     className={inputClass}
                   />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelClass}>Sınıf Düzeyi</label>
+                    <select
+                      value={classGrade}
+                      onChange={(e) => setClassGrade(e.target.value)}
+                      className={inputClass}
+                    >
+                      <option value="5. Sınıf">5. Sınıf</option>
+                      <option value="6. Sınıf">6. Sınıf</option>
+                      <option value="7. Sınıf">7. Sınıf</option>
+                      <option value="8. Sınıf">8. Sınıf</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Öğrenci Sayısı</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={classSize}
+                      onChange={(e) => setClassSize(e.target.value)}
+                      placeholder="Örn: 28"
+                      className={inputClass}
+                    />
+                  </div>
                 </div>
                 <GlassButton type="submit" size="sm" variant="primary" className="w-full">
                   <Plus className="w-3.5 h-3.5" /> Şube Ekle
@@ -1410,54 +1427,68 @@ export const ExamsPage: React.FC = () => {
                   <FileSpreadsheet className="w-3 h-3" /> Excel
                 </button>
               </div>
-              <form onSubmit={handleAddRoom} className="space-y-2">
-                <input
-                  type="text"
-                  required
-                  value={roomName}
-                  onChange={(e) => setRoomName(e.target.value)}
-                  placeholder="Salon Adı (Örn: Derslik 201)"
-                  className={inputClass}
-                />
-                <div className="grid grid-cols-3 gap-2">
+              <form onSubmit={handleAddRoom} className="space-y-2.5">
+                <div>
+                  <label className={labelClass}>Salon Adı</label>
                   <input
-                    type="number"
-                    min={1}
-                    value={roomCap}
-                    onChange={(e) => setRoomCap(e.target.value)}
-                    placeholder="Kapasite"
-                    title="Sınav Kapasitesi"
-                    className={inputClass}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    value={roomRows}
-                    onChange={(e) => setRoomRows(e.target.value)}
-                    placeholder="Sıra"
-                    title="Sıra (Satır) Sayısı"
-                    className={inputClass}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    value={roomCols}
-                    onChange={(e) => setRoomCols(e.target.value)}
-                    placeholder="Sütun"
-                    title="Sütun Sayısı"
+                    type="text"
+                    required
+                    value={roomName}
+                    onChange={(e) => setRoomName(e.target.value)}
+                    placeholder="Örn: Derslik 201"
                     className={inputClass}
                   />
                 </div>
-                <select
-                  value={roomFloor}
-                  onChange={(e) => setRoomFloor(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="Zemin Kat">Zemin Kat</option>
-                  <option value="1. Kat">1. Kat</option>
-                  <option value="2. Kat">2. Kat</option>
-                  <option value="3. Kat">3. Kat</option>
-                </select>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className={labelClass}>Satır (Sıra)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={roomRows}
+                      onChange={(e) => setRoomRows(e.target.value)}
+                      placeholder="Örn: 5"
+                      title="Satır (Sıra) Sayısı"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Sütun</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={roomCols}
+                      onChange={(e) => setRoomCols(e.target.value)}
+                      placeholder="Örn: 4"
+                      title="Sütun Sayısı"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Kapasite</label>
+                    <input
+                      type="number"
+                      readOnly
+                      value={Math.max(1, Number(roomRows) || 1) * Math.max(1, Number(roomCols) || 1)}
+                      placeholder="Satır × Sütun"
+                      title="Satır × Sütun ile otomatik hesaplanır"
+                      className={`${inputClass} opacity-80 cursor-not-allowed tabular-nums font-semibold`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Bulunduğu Kat</label>
+                  <select
+                    value={roomFloor}
+                    onChange={(e) => setRoomFloor(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="Zemin Kat">Zemin Kat</option>
+                    <option value="1. Kat">1. Kat</option>
+                    <option value="2. Kat">2. Kat</option>
+                    <option value="3. Kat">3. Kat</option>
+                  </select>
+                </div>
                 <GlassButton type="submit" size="sm" variant="primary" className="w-full">
                   <Plus className="w-3.5 h-3.5" /> Salon Ekle
                 </GlassButton>
@@ -1469,7 +1500,7 @@ export const ExamsPage: React.FC = () => {
                     className="flex items-center justify-between px-3 py-2 rounded-xl glass-pill text-xs"
                   >
                     <span>
-                      <strong>{r.name}</strong> • Kap: {r.examCapacity} ({r.rows}×{r.cols})
+                      <strong>{r.name}</strong> • Kap: {getEffectiveRoomCapacity(r)} ({r.rows}×{r.cols})
                     </span>
                     <button
                       type="button"
@@ -1509,45 +1540,57 @@ export const ExamsPage: React.FC = () => {
                   <FileSpreadsheet className="w-3 h-3" /> Excel
                 </button>
               </div>
-              <form onSubmit={handleAddCourse} className="space-y-2">
-                <input
-                  type="text"
-                  required
-                  value={courseName}
-                  onChange={(e) => setCourseName(e.target.value)}
-                  placeholder="Ders Adı (Örn: Matematik)"
-                  className={inputClass}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={courseDelivery}
-                    onChange={(e) => setCourseDelivery(e.target.value as ExamDeliveryMode)}
-                    className={inputClass}
-                  >
-                    <option value="standard">Standart Salon</option>
-                    <option value="butterfly">Kelebek Dağıtım</option>
-                  </select>
+              <form onSubmit={handleAddCourse} className="space-y-2.5">
+                <div>
+                  <label className={labelClass}>Ders Adı</label>
                   <input
-                    type="number"
-                    min={20}
-                    value={courseDuration}
-                    onChange={(e) => setCourseDuration(e.target.value)}
-                    placeholder="Süre (dk)"
+                    type="text"
+                    required
+                    value={courseName}
+                    onChange={(e) => setCourseName(e.target.value)}
+                    placeholder="Örn: Matematik"
                     className={inputClass}
                   />
                 </div>
-                <select
-                  value={courseOwnerId}
-                  onChange={(e) => setCourseOwnerId(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="">Ders Sorumlusu Öğretmen (Ops.)</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} {t.branch ? `(${t.branch})` : ''}
-                    </option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div className="sm:col-span-7">
+                    <label className={labelClass}>Oturma Düzeni</label>
+                    <select
+                      value={courseDelivery}
+                      onChange={(e) => setCourseDelivery(e.target.value as ExamDeliveryMode)}
+                      className={inputClass}
+                    >
+                      <option value="standard">Standart Salon</option>
+                      <option value="butterfly">Kelebek Dağıtım</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label className={labelClass}>Süre (dk)</label>
+                    <input
+                      type="number"
+                      min={20}
+                      value={courseDuration}
+                      onChange={(e) => setCourseDuration(e.target.value)}
+                      placeholder="Örn: 40"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Ders Sorumlusu Öğretmen (İsteğe Bağlı)</label>
+                  <select
+                    value={courseOwnerId}
+                    onChange={(e) => setCourseOwnerId(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="">Seçiniz (İsteğe Bağlı)</option>
+                    {teachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} {t.branch ? `(${t.branch})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 <div>
                   <p className="text-[11px] text-[var(--text-secondary)] mb-1">
@@ -1887,89 +1930,91 @@ export const ExamsPage: React.FC = () => {
               description="Sınav Stüdyosu üzerinden sınavları planladığınızda takip tablosu aktif olur."
             />
           ) : (
-            <GlassCard className="p-0 touch-scroll-x">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  <tr>
-                    <th className="px-4 py-3 border-b border-[var(--border-glass)]">
-                      Sınav & Tarih
-                    </th>
-                    {TRACK_COLUMNS.map((col) => (
-                      <th
-                        key={col.key}
-                        className="px-3 py-3 border-b border-[var(--border-glass)] text-center whitespace-nowrap"
-                      >
-                        {col.label}
+            <GlassCard className="!p-0 overflow-hidden">
+              <div className="w-full overflow-x-auto touch-scroll-x">
+                <table className="w-full min-w-[820px] text-left text-xs border-collapse">
+                  <thead className="bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3 border-b border-[var(--border-glass)] whitespace-nowrap">
+                        Sınav & Tarih
                       </th>
-                    ))}
-                    <th className="px-3 py-3 border-b border-[var(--border-glass)] text-right">
-                      QR Zarf
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-glass)]">
-                  {termSlots.map((slot) => {
-                    const course = panel.courses.find((c) => c.id === slot.courseId);
-                    const cls = (course?.classIds || [])
-                      .map((id) => panel.classes.find((x) => x.id === id)?.name)
-                      .filter(Boolean)
-                      .join(', ');
-                    const flags: ExamTrackingFlags = slot.trackingFlags || {
-                      questionsReady: false,
-                      printedAndSealed: false,
-                      deliveredToInvigilator: false,
-                      returnedToOffice: false,
-                      papersGraded: false,
-                      eOkulEntered: false,
-                    };
+                      {TRACK_COLUMNS.map((col) => (
+                        <th
+                          key={col.key}
+                          className="px-3 py-3 border-b border-[var(--border-glass)] text-center whitespace-nowrap"
+                        >
+                          {col.label}
+                        </th>
+                      ))}
+                      <th className="px-4 py-3 border-b border-[var(--border-glass)] text-right whitespace-nowrap">
+                        QR Zarf
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-glass)]">
+                    {termSlots.map((slot) => {
+                      const course = panel.courses.find((c) => c.id === slot.courseId);
+                      const cls = (course?.classIds || [])
+                        .map((id) => panel.classes.find((x) => x.id === id)?.name)
+                        .filter(Boolean)
+                        .join(', ');
+                      const flags: ExamTrackingFlags = slot.trackingFlags || {
+                        questionsReady: false,
+                        printedAndSealed: false,
+                        deliveredToInvigilator: false,
+                        returnedToOffice: false,
+                        papersGraded: false,
+                        eOkulEntered: false,
+                      };
 
-                    return (
-                      <tr key={slot.id} className="hover:bg-[var(--surface-subtle)]/50">
-                        <td className="px-4 py-3">
-                          <p className="font-bold">
-                            {course?.name} ({cls})
-                          </p>
-                          <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                            {formatTrShortDate(slot.date)} • {slot.time}
-                            {flags.qrVerifiedBy ? ` • Teslim QR: ${flags.qrVerifiedBy}` : ''}
-                            {flags.qrReturnedBy ? ` • İade QR: ${flags.qrReturnedBy}` : ''}
-                          </p>
-                        </td>
-                        {TRACK_COLUMNS.map((col) => (
-                          <td key={col.key} className="px-3 py-3 text-center">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(flags[col.key])}
-                              onChange={() =>
-                                updateExamTracking(slot.id, {
-                                  flagsPatch: { [col.key]: !flags[col.key] },
+                      return (
+                        <tr key={slot.id} className="hover:bg-[var(--surface-subtle)]/50">
+                          <td className="px-4 py-3">
+                            <p className="font-bold">
+                              {course?.name} ({cls})
+                            </p>
+                            <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                              {formatTrShortDate(slot.date)} • {slot.time}
+                              {flags.qrVerifiedBy ? ` • Teslim QR: ${flags.qrVerifiedBy}` : ''}
+                              {flags.qrReturnedBy ? ` • İade QR: ${flags.qrReturnedBy}` : ''}
+                            </p>
+                          </td>
+                          {TRACK_COLUMNS.map((col) => (
+                            <td key={col.key} className="px-3 py-3 text-center">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(flags[col.key])}
+                                onChange={() =>
+                                  updateExamTracking(slot.id, {
+                                    flagsPatch: { [col.key]: !flags[col.key] },
+                                  })
+                                }
+                                className="w-4 h-4 accent-[#059669] cursor-pointer"
+                              />
+                            </td>
+                          ))}
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <GlassButton
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                setQrEnvelope({
+                                  open: true,
+                                  mode: 'generate',
+                                  slotId: slot.id,
+                                  label: `Sınav Zarfı: ${course?.name} (${cls})`,
                                 })
                               }
-                              className="w-4 h-4 accent-[#059669] cursor-pointer"
-                            />
+                            >
+                              <QrCode className="w-3.5 h-3.5" /> QR Zarf
+                            </GlassButton>
                           </td>
-                        ))}
-                        <td className="px-3 py-3 text-right">
-                          <GlassButton
-                            size="sm"
-                            variant="secondary"
-                            onClick={() =>
-                              setQrEnvelope({
-                                open: true,
-                                mode: 'generate',
-                                slotId: slot.id,
-                                label: `Sınav Zarfı: ${course?.name} (${cls})`,
-                              })
-                            }
-                          >
-                            <QrCode className="w-3.5 h-3.5" /> QR
-                          </GlassButton>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </GlassCard>
           )}
         </div>
@@ -2087,25 +2132,23 @@ export const ExamsPage: React.FC = () => {
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className={labelClass}>Başlangıç Tarihi</label>
-              <input
-                type="date"
+              <label className={labelClass}>Başlangıç Tarihi (GG.AA.YYYY)</label>
+              <TurkishDateInput
                 required
                 value={termStartDraft}
-                onChange={(e) => setTermStartDraft(e.target.value)}
-                className={inputClass}
+                onChange={setTermStartDraft}
+                ariaLabel="Başlangıç Tarihi"
               />
             </div>
             <div>
-              <label className={labelClass}>Bitiş Tarihi</label>
-              <input
-                type="date"
+              <label className={labelClass}>Bitiş Tarihi (GG.AA.YYYY)</label>
+              <TurkishDateInput
                 required
                 value={termEndDraft}
-                onChange={(e) => setTermEndDraft(e.target.value)}
-                className={inputClass}
+                onChange={setTermEndDraft}
+                ariaLabel="Bitiş Tarihi"
               />
             </div>
           </div>

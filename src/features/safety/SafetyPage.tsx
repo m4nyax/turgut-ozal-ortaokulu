@@ -179,21 +179,17 @@ export const SafetyPage: React.FC = () => {
                 onPointerLeave={cancelHold}
                 onPointerCancel={cancelHold}
                 onContextMenu={(e) => e.preventDefault()}
-                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#FF3B30] bg-[#FF3B30]/14 text-[#FF3B30] font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer shadow-[0_8px_26px_-6px_rgba(255,59,48,0.35)] active:scale-[0.99] transition-transform"
+                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#B91C1C] bg-[#FF3B30] hover:bg-[#E02E24] text-white font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer shadow-[0_10px_28px_-6px_rgba(255,59,48,0.55)] active:scale-[0.99] transition-all"
               >
-                {/* GPU-accelerated left-to-right progress fill */}
+                {/* GPU-accelerated left-to-right crimson progress fill */}
                 <div
-                  className="absolute inset-0 bg-[#FF3B30] origin-left"
+                  className="absolute inset-0 bg-[#991B1B] origin-left"
                   style={{
                     transform: `scaleX(${progress / 100})`,
                     willChange: 'transform',
                   }}
                 />
-                <span
-                  className={`relative z-10 flex items-center justify-center gap-2.5 px-4 transition-colors ${
-                    holding || progress > 22 ? 'text-white drop-shadow-sm' : 'text-[#FF3B30]'
-                  }`}
-                >
+                <span className="relative z-10 flex items-center justify-center gap-2.5 px-4 text-white drop-shadow-sm">
                   <AlertTriangle className="w-5 h-5 shrink-0" />
                   <span>
                     {holding
@@ -297,13 +293,19 @@ export const SafetyPage: React.FC = () => {
                 placeholder="Kime Geldi? (Örn: Müdür Yrd.)"
                 className={inputClass}
               />
-              <input
-                type="text"
+              <select
                 value={vReason}
                 onChange={(e) => setVReason(e.target.value)}
-                placeholder="Geliş Nedeni"
+                aria-label="Geliş Nedeni"
                 className={inputClass}
-              />
+              >
+                <option value="İdari Görüşme">İdari Görüşme</option>
+                <option value="Veli Görüşmesi">Veli Görüşmesi</option>
+                <option value="Rehberlik Görüşmesi">Rehberlik Görüşmesi</option>
+                <option value="Evrak / Dilekçe Teslimi">Evrak / Dilekçe Teslimi</option>
+                <option value="Teknik Bakım / Kargo">Teknik Bakım / Kargo</option>
+                <option value="Diğer Ziyaret">Diğer Ziyaret</option>
+              </select>
               <GlassButton type="submit" variant="primary">
                 <Plus className="w-4 h-4" /> Giriş Kaydet
               </GlassButton>

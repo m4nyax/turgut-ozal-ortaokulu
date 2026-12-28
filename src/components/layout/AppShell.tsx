@@ -52,14 +52,14 @@ const ROUTE_TITLES: Record<string, string> = {
   '/exams': 'Sınav Panosu',
   '/announcements': 'Duyurular',
   '/schedule': 'Ders Programı & Nöbet',
-  '/students': 'Sınıf Öğrenci Listeleri',
+  '/students': 'Öğrenci Listeleri',
   '/tasks': 'Arıza & İş Emirleri',
-  '/requests': 'Talep ve Evrak',
+  '/requests': 'Talep & Evrak',
   '/meetings': 'Zümre & Toplantılar',
   '/safety': 'Güvenlik & Ziyaretçi',
   '/directory': 'Okul İçi Rehber',
   '/messages': 'Mesajlar',
-  '/admin': 'Personel & Yetkiler',
+  '/admin': 'Yetki & Personel',
   '/settings': 'Ayarlar',
 };
 
@@ -242,7 +242,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       : []),
     {
       path: '/schedule',
-      label: 'Ders, Nöbet & DYK',
+      label: 'Ders Programı & Nöbet',
       shortLabel: 'Program',
       group: 'Akademik & Sınav',
       icon: CalendarDays,
@@ -260,7 +260,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       : []),
     {
       path: '/tasks',
-      label: 'İş Emirleri',
+      label: 'Arıza & İş Emirleri',
       shortLabel: 'İş Emri',
       group: 'Operasyon & Evrak',
       icon: Wrench,
@@ -278,14 +278,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     },
     {
       path: '/meetings',
-      label: 'Toplantılar',
+      label: 'Zümre & Toplantılar',
       shortLabel: 'Toplantı',
       group: 'Operasyon & Evrak',
       icon: ClipboardList,
     },
     {
       path: '/safety',
-      label: 'Güvenlik & Kapı',
+      label: 'Güvenlik & Ziyaretçi',
       shortLabel: 'Güvenlik',
       group: 'Operasyon & Evrak',
       icon: ShieldAlert,
@@ -294,7 +294,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     },
     {
       path: '/directory',
-      label: 'Okul Rehberi',
+      label: 'Okul İçi Rehber',
       shortLabel: 'Rehber',
       group: 'İletişim',
       icon: Users,
@@ -352,7 +352,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const settingsMobileItem = secondaryMobileItems.find((item) => item.path === '/settings');
   const needsSymmetryPairTile = nonSettingsMobileItems.length % 2 === 1;
 
-  const pageTitle = ROUTE_TITLES[location.pathname] || 'Turgut Özal Ortaokulu';
+  const pageTitle =
+    location.pathname === '/exams' && !canExamsManage
+      ? 'Sınav Görevlerim'
+      : ROUTE_TITLES[location.pathname] || 'Turgut Özal Ortaokulu';
   const hasTopAlertBanner = activeSafetyAlerts.length > 0;
 
   return (

@@ -20,12 +20,24 @@ export type ValidationRuleCode =
   | 'ROOM_CONFLICT'
   | 'TEACHER_CONFLICT'
   | 'CAPACITY_OVERFLOW'
+  | 'MISSING_INVIGILATOR'
   | 'MEB_DAILY_CLASS_LIMIT'
   | 'TEACHER_UNAVAILABLE'
   | 'TEACHER_DAILY_LIMIT'
   | 'TEACHER_LESSON_CLASH'
   | 'TEACHER_DUTY_CLASH'
   | 'BREAK_VIOLATION';
+
+/**
+ * Mathematically exact room capacity = rows × cols (single source of truth).
+ */
+export function getEffectiveRoomCapacity(room?: { rows?: number; cols?: number; examCapacity?: number } | null): number {
+  if (!room) return 0;
+  const rows = Number(room.rows);
+  const cols = Number(room.cols);
+  if (rows > 0 && cols > 0) return rows * cols;
+  return Math.max(1, Number(room.examCapacity) || 20);
+}
 
 export interface ExamValidationIssue {
   code: ValidationRuleCode;
@@ -234,14 +246,16 @@ export function allocateRoomsForCourse(
   const freeRooms = (panel.rooms || [])
     .filter((r) => r.active !== false && !occupiedRoomIds.has(r.id))
     .sort((a, b) => {
+      const capA = getEffectiveRoomCapacity(a);
+      const capB = getEffectiveRoomCapacity(b);
       // If not butterfly and a single room fits, prefer smallest single fitting room
       if (course.deliveryMode !== 'butterfly' && course.classIds.length <= 1) {
-        const aFits = a.examCapacity >= studentCount ? 0 : 1;
-        const bFits = b.examCapacity >= studentCount ? 0 : 1;
+        const aFits = capA >= studentCount ? 0 : 1;
+        const bFits = capB >= studentCount ? 0 : 1;
         if (aFits !== bFits) return aFits - bFits;
-        if (aFits === 0) return a.examCapacity - b.examCapacity;
+        if (aFits === 0) return capA - capB;
       }
-      return b.examCapacity - a.examCapacity;
+      return capB - capA;
     });
 
   if (freeRooms.length === 0) {
@@ -250,7 +264,7 @@ export function allocateRoomsForCourse(
 
   // Single-class standard exam that fits in one room
   if (course.deliveryMode !== 'butterfly' && course.classIds.length <= 1) {
-    const single = freeRooms.find((r) => r.examCapacity >= studentCount);
+    const single = freeRooms.find((r) => getEffectiveRoomCapacity(r) >= studentCount);
     if (single) {
       const cls = panel.classes.find((c) => c.id === course.classIds[0]);
       return {
@@ -439,7 +453,7 @@ export function validateExamSchedule(ctx: SchedulerEcosystemContext): ExamSchedu
 
     const totalCap = (slot.roomIds || []).reduce((sum, rid) => {
       const rm = roomMap.get(rid);
-      return sum + (rm && rm.active !== false ? rm.examCapacity : 0);
+      return sum + (rm && rm.active !== false ? getEffectiveRoomCapacity(rm) : 0);
     }, 0);
 
     if (slot.roomIds.length === 0 || totalCap < course.studentCount) {
@@ -448,6 +462,18 @@ export function validateExamSchedule(ctx: SchedulerEcosystemContext): ExamSchedu
         severity: 'critical',
         slotIds: [slot.id],
         message: `${course.name} (${course.studentCount} öğr.) için atanan salon kapasitesi yetersiz (${totalCap}).`,
+      });
+    }
+
+    const requiredInvigilators = Math.max(1, (slot.roomIds || []).length);
+    const assignedInvigilators = (slot.invigilatorIds || []).filter(Boolean).length;
+    if (assignedInvigilators < requiredInvigilators) {
+      const missing = requiredInvigilators - assignedInvigilators;
+      addIssue({
+        code: 'MISSING_INVIGILATOR',
+        severity: 'warning',
+        slotIds: [slot.id],
+        message: `${course.name} (${formatTrShortDate(slot.date)} ${slot.time}) için ${missing} salonda gözetmen atanmamış.`,
       });
     }
 
@@ -628,11 +654,25 @@ export function validateExamSchedule(ctx: SchedulerEcosystemContext): ExamSchedu
   const unscheduledCourses = panel.courses.filter((c) => !scheduledCourseIds.has(c.id));
 
   const criticalCount = issues.filter((i) => i.severity === 'critical').length;
-  const warningCount = issues.filter((i) => i.severity === 'warning').length;
-  const qualityScore = Math.max(
-    0,
-    Math.min(100, 100 - criticalCount * 22 - warningCount * 5 - unscheduledCourses.length * 3)
-  );
+  const missingInvCount = issues.filter((i) => i.code === 'MISSING_INVIGILATOR').length;
+  const otherWarningCount = issues.filter(
+    (i) => i.severity === 'warning' && i.code !== 'MISSING_INVIGILATOR'
+  ).length;
+  const warningCount = missingInvCount + otherWarningCount;
+  const qualityScore =
+    slots.length === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            100 -
+              criticalCount * 22 -
+              missingInvCount * 12 -
+              otherWarningCount * 5 -
+              unscheduledCourses.length * 3
+          )
+        );
 
   return {
     issues,

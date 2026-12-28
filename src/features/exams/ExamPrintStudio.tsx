@@ -31,6 +31,7 @@ import {
   formatTrShortDate,
   generateButterflySeatingPlan,
   getActiveExamDates,
+  getEffectiveRoomCapacity,
   getTermSlots,
 } from '@/utils/examScheduler';
 
@@ -664,20 +665,24 @@ export const ExamPrintStudio: React.FC<{
 
       {/* Control Toolbar (no-print) */}
       <GlassCard className="no-print space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <SegmentedRail
-            value={template}
-            onChange={setTemplate}
-            items={[
-              { id: 'matrix', label: 'A4 Sınav Takvimi' },
-              { id: 'attendance', label: 'Kelebek Kapı & Yoklama' },
-              { id: 'seating', label: 'Kelebek Sıra Krokisi' },
-              { id: 'envelopes', label: 'Zarf Etiketleri', badge: envelopeCards.length },
-              { id: 'assignment', label: 'Görevlendirme Tebliğ' },
-            ]}
-          />
+        <div className="flex flex-col gap-2.5">
+          <div className="w-full min-w-0">
+            <SegmentedRail
+              value={template}
+              onChange={setTemplate}
+              fadeRight={false}
+              className="flex-wrap sm:flex-nowrap"
+              items={[
+                { id: 'matrix', label: 'A4 Sınav Takvimi' },
+                { id: 'attendance', label: 'Kelebek Kapı & Yoklama' },
+                { id: 'seating', label: 'Kelebek Sıra Krokisi' },
+                { id: 'envelopes', label: 'Zarf Etiketleri', badge: envelopeCards.length },
+                { id: 'assignment', label: 'Görevlendirme Tebliğ' },
+              ]}
+            />
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <GlassButton size="sm" variant="secondary" onClick={() => setSettingsOpen(true)}>
               <Settings2 className="w-3.5 h-3.5" />
               Başlık & İmza
@@ -989,7 +994,7 @@ export const ExamPrintStudio: React.FC<{
                             {plan.classCounts.map((cc) => `${cc.className} (${cc.count} öğr.)`).join(' + ')}
                           </span>
                           <span>
-                            <strong>Toplam Öğrenci:</strong> {plan.studentsList.length} (Kapasite: {plan.room.examCapacity})
+                            <strong>Toplam Öğrenci:</strong> {plan.studentsList.length} (Kapasite: {getEffectiveRoomCapacity(plan.room)})
                           </span>
                         </div>
 

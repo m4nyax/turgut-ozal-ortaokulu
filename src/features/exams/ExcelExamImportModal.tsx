@@ -204,9 +204,9 @@ export const ExcelExamImportModal: React.FC<{
           const name = r.name?.trim();
           if (!name) continue;
           if (nextRooms.some((rm) => norm(rm.name) === norm(name))) continue;
-          const rowsNum = Number(r.rows) || 5;
-          const colsNum = Number(r.cols) || 4;
-          const cap = Number(r.examCapacity) || rowsNum * colsNum;
+          const rowsNum = Math.max(1, Number(r.rows) || 5);
+          const colsNum = Math.max(1, Number(r.cols) || 4);
+          const cap = rowsNum * colsNum;
           nextRooms.push({
             id: `er-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             code: name.slice(0, 10).toUpperCase(),

@@ -61,23 +61,23 @@ export const QuickSearchModal: React.FC<{
 
   const pages = useMemo(
     () => [
-      { to: '/', label: 'Genel Bakış (Ana Sayfa)', icon: LayoutDashboard },
-      { to: '/exams', label: 'Sınav Panosu & Sınav Görevlerim', icon: ClipboardCheck },
-      { to: '/schedule', label: 'Ders Programı, Nöbet & Etüt', icon: CalendarDays },
+      { to: '/', label: 'Genel Bakış', icon: LayoutDashboard },
+      { to: '/exams', label: 'Sınav Panosu', icon: ClipboardCheck },
+      { to: '/schedule', label: 'Ders Programı & Nöbet', icon: CalendarDays },
       ...(isAcademic
-        ? [{ to: '/students', label: 'Sınıf Öğrenci Listeleri & Yoklama', icon: GraduationCap }]
+        ? [{ to: '/students', label: 'Öğrenci Listeleri', icon: GraduationCap }]
         : []),
-      { to: '/announcements', label: 'Duyurular & Okundu Takibi', icon: Megaphone },
-      { to: '/tasks', label: 'Arıza & Bakım İş Emirleri', icon: Wrench },
-      { to: '/requests', label: 'Talep ve Evrak Akışı', icon: FileText },
-      { to: '/meetings', label: 'Zümre & Kurul Toplantıları', icon: ClipboardList },
-      { to: '/safety', label: 'Acil Güvenlik & Ziyaretçi Kaydı', icon: ShieldAlert },
+      { to: '/announcements', label: 'Duyurular', icon: Megaphone },
+      { to: '/tasks', label: 'Arıza & İş Emirleri', icon: Wrench },
+      { to: '/requests', label: 'Talep & Evrak', icon: FileText },
+      { to: '/meetings', label: 'Zümre & Toplantılar', icon: ClipboardList },
+      { to: '/safety', label: 'Güvenlik & Ziyaretçi', icon: ShieldAlert },
       { to: '/directory', label: 'Okul İçi Rehber', icon: Users },
-      { to: '/messages', label: 'Okul İçi Mesajlaşma', icon: MessageSquare },
+      { to: '/messages', label: 'Mesajlar', icon: MessageSquare },
       ...(canStaffManage
-        ? [{ to: '/admin', label: 'Personel, Yetki & Zil Saatleri', icon: ShieldCheck }]
+        ? [{ to: '/admin', label: 'Yetki & Personel', icon: ShieldCheck }]
         : []),
-      { to: '/settings', label: 'Ayarlar, Görünüm & Bildirimler', icon: Settings },
+      { to: '/settings', label: 'Ayarlar', icon: Settings },
     ],
     [canStaffManage, isAcademic]
   );

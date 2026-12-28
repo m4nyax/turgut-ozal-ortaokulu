@@ -2,12 +2,15 @@ import React, { useMemo, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  Download,
   Eye,
   Megaphone,
   Paperclip,
   Plus,
   Search,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   EmptyState,
@@ -22,6 +25,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { Announcement, AnnouncementAudience, AnnouncementPriority } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
+import { AttachmentPayload, readAttachmentFile } from '@/utils/imageCompressor';
 import { hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
 type FilterTab = 'all' | 'urgent' | 'admin' | 'teachers' | 'staff' | 'department';
@@ -51,6 +55,7 @@ export const AnnouncementsPage: React.FC = () => {
     markAnnouncementRead,
     deleteAnnouncement,
     confirmAction,
+    notify,
   } = useApp();
   const [filter, setFilter] = useState<FilterTab>('all');
   const [query, setQuery] = useState('');
@@ -63,7 +68,8 @@ export const AnnouncementsPage: React.FC = () => {
   const [priority, setPriority] = useState<AnnouncementPriority>('normal');
   const [audience, setAudience] = useState<AnnouncementAudience>('all');
   const [departmentName, setDepartmentName] = useState('');
-  const [attachmentName, setAttachmentName] = useState('');
+  const [attachment, setAttachment] = useState<AttachmentPayload | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   const filtered = useMemo(() => {
     if (!currentUser) return [];
@@ -98,6 +104,26 @@ export const AnnouncementsPage: React.FC = () => {
 
   const canCreate = hasPermission(currentUser, 'announcements_create', state.rolePermissions);
 
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingFile(true);
+    try {
+      const payload = await readAttachmentFile(file);
+      setAttachment(payload);
+    } catch (err) {
+      notify(
+        'Dosya eklenemedi',
+        err instanceof Error ? err.message : 'Dosya okunamadı.',
+        'normal',
+        'warning'
+      );
+    } finally {
+      setUploadingFile(false);
+      e.target.value = '';
+    }
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
@@ -107,14 +133,16 @@ export const AnnouncementsPage: React.FC = () => {
       priority,
       audience,
       departmentName: audience === 'department' ? departmentName.trim() || 'Genel Zümre' : undefined,
-      attachmentName: attachmentName.trim() || undefined,
+      attachmentName: attachment?.name || undefined,
+      attachmentDataUrl: attachment?.dataUrl || undefined,
+      attachmentMime: attachment?.mime || undefined,
     });
     setTitle('');
     setContent('');
     setPriority('normal');
     setAudience('all');
     setDepartmentName('');
-    setAttachmentName('');
+    setAttachment(null);
     setCreateOpen(false);
   };
 
@@ -208,10 +236,39 @@ export const AnnouncementsPage: React.FC = () => {
                   {ann.content}
                 </p>
 
-                {ann.attachmentName && (
-                  <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
-                    <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
-                    <span>{ann.attachmentName}</span>
+                {(ann.attachmentName || ann.attachmentDataUrl) && (
+                  <div className="mt-3 space-y-2">
+                    {ann.attachmentDataUrl && ann.attachmentMime?.startsWith('image/') && (
+                      <a
+                        href={ann.attachmentDataUrl}
+                        download={ann.attachmentName || 'duyuru-eki.jpg'}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block w-fit"
+                      >
+                        <img
+                          src={ann.attachmentDataUrl}
+                          alt={ann.attachmentName || 'Duyuru görseli'}
+                          className="max-h-48 rounded-2xl border border-[var(--border-glass)] object-contain"
+                        />
+                      </a>
+                    )}
+                    {ann.attachmentDataUrl ? (
+                      <a
+                        href={ann.attachmentDataUrl}
+                        download={ann.attachmentName || 'duyuru-eki'}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+                      >
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)] shrink-0" />
+                        <span className="truncate max-w-[240px]">{ann.attachmentName || 'Ek Dosya'}</span>
+                        <Download className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
+                      </a>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
+                        <span>{ann.attachmentName}</span>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -257,7 +314,7 @@ export const AnnouncementsPage: React.FC = () => {
                   >
                     <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-[#CCFF00] transition-all duration-300"
+                        className="h-full rounded-full bg-[var(--accent-color)] transition-all duration-300"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -343,21 +400,55 @@ export const AnnouncementsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className={labelClass}>Dosya / Ek Adı (Opsiyonel)</label>
-            <input
-              type="text"
-              value={attachmentName}
-              onChange={(e) => setAttachmentName(e.target.value)}
-              placeholder="Örn: Toplanti_Gundemi.pdf"
-              className={inputClass}
-            />
+            <label className={labelClass}>Ek Dosya / Belge / Fotoğraf (İsteğe Bağlı)</label>
+            {attachment ? (
+              <div className="p-3 rounded-2xl glass-pill space-y-2.5">
+                {attachment.mime.startsWith('image/') && (
+                  <img
+                    src={attachment.dataUrl}
+                    alt={attachment.name}
+                    className="max-h-36 rounded-xl object-contain border border-[var(--border-glass)]"
+                  />
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 text-xs font-semibold">
+                    <Paperclip className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
+                    <span className="truncate">{attachment.name}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachment(null)}
+                    aria-label="Ek Dosyayı Kaldır"
+                    className="p-1.5 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--semantic-danger)] cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="flex items-center justify-center gap-2 w-full min-h-[52px] px-4 py-3 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors">
+                <Upload className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                <span>
+                  {uploadingFile
+                    ? 'Dosya hazırlanıyor...'
+                    : 'Dosya Seç (PDF, Word, Excel veya Görsel — maks. 3.5 MB)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt"
+                  onChange={handleFileChange}
+                  disabled={uploadingFile}
+                  className="hidden"
+                />
+              </label>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary">
+            <GlassButton type="submit" variant="primary" disabled={uploadingFile}>
               Yayınla
             </GlassButton>
           </div>

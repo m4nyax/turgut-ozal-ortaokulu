@@ -51,3 +51,45 @@ export async function compressImageFile(
     reader.readAsDataURL(file);
   });
 }
+
+export interface AttachmentPayload {
+  name: string;
+  dataUrl: string;
+  mime: string;
+}
+
+const MAX_DOC_BYTES = 3.5 * 1024 * 1024; // 3.5 MB safe JSON payload ceiling
+
+/**
+ * Reads an uploaded attachment (image or PDF/Word/Excel/TXT document) for Announcements & Requests.
+ * Images are automatically compressed for mobile speed; documents are base64 data URL encoded.
+ */
+export async function readAttachmentFile(file: File): Promise<AttachmentPayload> {
+  if (file.type.startsWith('image/')) {
+    const dataUrl = await compressImageFile(file, 1400, 0.8);
+    return {
+      name: file.name,
+      dataUrl,
+      mime: 'image/jpeg',
+    };
+  }
+  if (file.size > MAX_DOC_BYTES) {
+    throw new Error('Dosya boyutu en fazla 3.5 MB olabilir.');
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Dosya okunamadı.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Geçersiz dosya formatı.'));
+        return;
+      }
+      resolve({
+        name: file.name,
+        dataUrl: reader.result,
+        mime: file.type || 'application/octet-stream',
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}

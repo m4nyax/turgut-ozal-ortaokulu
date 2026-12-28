@@ -106,6 +106,7 @@ export const OnboardingModal: React.FC = () => {
     pendingAdminRoleSelect,
     preferences,
     onboardingOpen,
+    pwaModalOpen,
     setOnboardingOpen,
     updatePreferences,
   } = useApp();
@@ -113,15 +114,28 @@ export const OnboardingModal: React.FC = () => {
   const [stepIndex, setStepIndex] = useState(-1); // -1 = Welcome prompt ("Tanımak ister misiniz?")
 
   useEffect(() => {
-    if (currentUser && !pendingAdminRoleSelect && !preferences.onboardingCompleted && !onboardingOpen) {
+    if (
+      currentUser &&
+      !pendingAdminRoleSelect &&
+      !preferences.onboardingCompleted &&
+      !onboardingOpen &&
+      !pwaModalOpen
+    ) {
       setStepIndex(-1);
       setOnboardingOpen(true);
     }
-  }, [currentUser, pendingAdminRoleSelect, preferences.onboardingCompleted, onboardingOpen, setOnboardingOpen]);
+  }, [
+    currentUser,
+    pendingAdminRoleSelect,
+    preferences.onboardingCompleted,
+    onboardingOpen,
+    pwaModalOpen,
+    setOnboardingOpen,
+  ]);
 
   const handleCloseOrSkip = () => {
-    updatePreferences({ onboardingCompleted: true });
     setOnboardingOpen(false);
+    updatePreferences({ onboardingCompleted: true });
     setStepIndex(0);
   };
 
@@ -130,8 +144,9 @@ export const OnboardingModal: React.FC = () => {
 
   return (
     <GlassModal
-      open={onboardingOpen && Boolean(currentUser) && !pendingAdminRoleSelect}
+      open={onboardingOpen && Boolean(currentUser) && !pendingAdminRoleSelect && !pwaModalOpen}
       onClose={handleCloseOrSkip}
+      zIndexClass="z-[80]"
       title={stepIndex === -1 ? 'Hoş Geldiniz' : 'Uygulama Kullanım Rehberi'}
       subtitle={
         stepIndex === -1

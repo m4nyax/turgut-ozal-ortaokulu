@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, FileText, Plus, QrCode } from 'lucide-react';
+import { CheckCircle2, Clock, Download, FileText, Paperclip, Plus, QrCode, Upload, X } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
@@ -14,6 +14,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { RequestStatus, RequestType, SchoolRequest } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
+import { AttachmentPayload, readAttachmentFile } from '@/utils/imageCompressor';
 import { hasPermission } from '@/utils/rbac';
 
 const REQUEST_TYPES: RequestType[] = [
@@ -24,7 +25,7 @@ const REQUEST_TYPES: RequestType[] = [
 ];
 
 export const RequestsPage: React.FC = () => {
-  const { state, currentUser, createRequest, updateRequestStatus } = useApp();
+  const { state, currentUser, createRequest, updateRequestStatus, notify } = useApp();
   const [filter, setFilter] = useState<'all' | 'mine' | 'pending'>('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<SchoolRequest | null>(null);
@@ -44,6 +45,8 @@ export const RequestsPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [dateRange, setDateRange] = useState('');
   const [quantity, setQuantity] = useState('');
+  const [attachment, setAttachment] = useState<AttachmentPayload | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   const canReview = currentUser
     ? hasPermission(currentUser, 'requests_review', state.rolePermissions)
@@ -61,6 +64,26 @@ export const RequestsPage: React.FC = () => {
 
   if (!currentUser) return null;
 
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingFile(true);
+    try {
+      const payload = await readAttachmentFile(file);
+      setAttachment(payload);
+    } catch (err) {
+      notify(
+        'Belge eklenemedi',
+        err instanceof Error ? err.message : 'Dosya okunamadı.',
+        'normal',
+        'warning'
+      );
+    } finally {
+      setUploadingFile(false);
+      e.target.value = '';
+    }
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !description.trim()) return;
@@ -70,11 +93,15 @@ export const RequestsPage: React.FC = () => {
       description: description.trim(),
       dateRange: dateRange.trim() || undefined,
       quantity: quantity.trim() || undefined,
+      attachmentName: attachment?.name || undefined,
+      attachmentDataUrl: attachment?.dataUrl || undefined,
+      attachmentMime: attachment?.mime || undefined,
     });
     setTitle('');
     setDescription('');
     setDateRange('');
     setQuantity('');
+    setAttachment(null);
     setCreateOpen(false);
   };
 
@@ -161,6 +188,42 @@ export const RequestsPage: React.FC = () => {
                 {req.dateRange && <span>• Tarih/Saat: {req.dateRange}</span>}
                 {req.quantity && <span>• Miktar: {req.quantity}</span>}
               </div>
+
+              {(req.attachmentName || req.attachmentDataUrl) && (
+                <div className="mt-3 space-y-2">
+                  {req.attachmentDataUrl && req.attachmentMime?.startsWith('image/') && (
+                    <a
+                      href={req.attachmentDataUrl}
+                      download={req.attachmentName || 'talep-belgesi.jpg'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block w-fit"
+                    >
+                      <img
+                        src={req.attachmentDataUrl}
+                        alt={req.attachmentName || 'Talep eki'}
+                        className="max-h-40 rounded-2xl border border-[var(--border-glass)] object-contain"
+                      />
+                    </a>
+                  )}
+                  {req.attachmentDataUrl ? (
+                    <a
+                      href={req.attachmentDataUrl}
+                      download={req.attachmentName || 'talep-belgesi'}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+                    >
+                      <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)] shrink-0" />
+                      <span className="truncate max-w-[240px]">{req.attachmentName || 'Ek Belge'}</span>
+                      <Download className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
+                    </a>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
+                      <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
+                      <span>{req.attachmentName}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="mt-4 pt-3.5 border-t border-[var(--border-glass)]">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
@@ -272,7 +335,7 @@ export const RequestsPage: React.FC = () => {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className={labelClass}>Tarih / Saat (Opsiyonel)</label>
+              <label className={labelClass}>Tarih / Saat (İsteğe Bağlı)</label>
               <input
                 type="text"
                 value={dateRange}
@@ -282,7 +345,7 @@ export const RequestsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelClass}>Adet / Miktar (Opsiyonel)</label>
+              <label className={labelClass}>Adet / Miktar (İsteğe Bağlı)</label>
               <input
                 type="text"
                 value={quantity}
@@ -303,11 +366,55 @@ export const RequestsPage: React.FC = () => {
               className={inputClass}
             />
           </div>
+          <div>
+            <label className={labelClass}>Belge / Fotokopi Dosyası Ekle (İsteğe Bağlı)</label>
+            {attachment ? (
+              <div className="p-3 rounded-2xl glass-pill space-y-2.5">
+                {attachment.mime.startsWith('image/') && (
+                  <img
+                    src={attachment.dataUrl}
+                    alt={attachment.name}
+                    className="max-h-36 rounded-xl object-contain border border-[var(--border-glass)]"
+                  />
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 text-xs font-semibold">
+                    <Paperclip className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
+                    <span className="truncate">{attachment.name}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachment(null)}
+                    aria-label="Ek Belgeyi Kaldır"
+                    className="p-1.5 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--semantic-danger)] cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="flex items-center justify-center gap-2 w-full min-h-[52px] px-4 py-3 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors">
+                <Upload className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                <span>
+                  {uploadingFile
+                    ? 'Belge hazırlanıyor...'
+                    : 'Belge / Fotokopi Dosyası Seç (PDF, Word, Excel, Görsel — maks. 3.5 MB)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt"
+                  onChange={handleFileChange}
+                  disabled={uploadingFile}
+                  className="hidden"
+                />
+              </label>
+            )}
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary">
+            <GlassButton type="submit" variant="primary" disabled={uploadingFile}>
               Talebi Gönder
             </GlassButton>
           </div>

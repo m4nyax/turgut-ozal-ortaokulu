@@ -23,7 +23,12 @@ import {
   getTermSlots,
   validateExamSchedule,
 } from '@/utils/examScheduler';
-import { formatRelativeTime, getTodayTurkishDay } from '@/utils/format';
+import {
+  formatRelativeTime,
+  formatTurkishFullDate,
+  getActualTurkishDayName,
+  isWeekendNow,
+} from '@/utils/format';
 import { getRoleLabel, getUserBranches, hasPermission, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
 
 export const DashboardPage: React.FC = () => {
@@ -56,7 +61,9 @@ export const DashboardPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const today = getTodayTurkishDay();
+  const actualDay = getActualTurkishDayName();
+  const weekend = isWeekendNow();
+  const fullTrDate = formatTurkishFullDate();
   const mgmt = isManagement(currentUser.role);
   const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
   const canExamsManage = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
@@ -65,9 +72,8 @@ export const DashboardPage: React.FC = () => {
   const visibleAnnouncements = state.announcements.filter((a) =>
     isAnnouncementVisibleToUser(a.audience, currentUser, a.targetUserIds, a.departmentName)
   );
-  const unreadUrgent = visibleAnnouncements.filter(
-    (a) => a.priority === 'urgent' && !a.readBy.includes(currentUser.id)
-  );
+  const totalUrgent = visibleAnnouncements.filter((a) => a.priority === 'urgent');
+  const unreadUrgent = totalUrgent.filter((a) => !a.readBy.includes(currentUser.id));
   const unreadAll = visibleAnnouncements.filter((a) => !a.readBy.includes(currentUser.id));
 
   const openOrders = state.workOrders.filter((w) => w.status !== 'Çözüldü');
@@ -78,19 +84,21 @@ export const DashboardPage: React.FC = () => {
     (r) => r.status === 'Bekliyor' || r.status === 'İnceleniyor'
   );
 
-  const todayDuties = state.duties.filter((d) => d.day === today);
-  const myTodayDuty = state.duties.find(
-    (d) => d.userId === currentUser.id && d.day === today
-  );
+  const todayDuties = weekend ? [] : state.duties.filter((d) => d.day === actualDay);
+  const myTodayDuty = weekend
+    ? undefined
+    : state.duties.find((d) => d.userId === currentUser.id && d.day === actualDay);
   const todaySubstitutions = state.lessons.filter((l) => Boolean(l.substituteTeacherId));
 
-  const myTodayLessons = state.lessons
-    .filter(
-      (l) =>
-        (l.teacherId === currentUser.id || l.substituteTeacherId === currentUser.id) &&
-        l.day === today
-    )
-    .sort((a, b) => a.period - b.period);
+  const myTodayLessons = weekend
+    ? []
+    : state.lessons
+        .filter(
+          (l) =>
+            (l.teacherId === currentUser.id || l.substituteTeacherId === currentUser.id) &&
+            l.day === actualDay
+        )
+        .sort((a, b) => a.period - b.period);
 
   const myFallbackLessons =
     myTodayLessons.length > 0
@@ -116,7 +124,9 @@ export const DashboardPage: React.FC = () => {
             <GlassBadge variant="lime">
               {getRoleLabel(currentUser.role, currentUser.staffType)}
             </GlassBadge>
-            <GlassBadge variant="outline">{today}</GlassBadge>
+            <GlassBadge variant="outline" className="capitalize">
+              {actualDay}{weekend ? ' • Hafta Sonu' : ''}
+            </GlassBadge>
             {userBranches.map((br) => (
               <GlassBadge key={br} variant="info">
                 {br}
@@ -129,10 +139,10 @@ export const DashboardPage: React.FC = () => {
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
             {mgmt
-              ? 'Turgut Özal Ortaokulu günlük işleyiş, sınav koordinasyon ve yönetim özeti.'
+              ? `${fullTrDate} • Turgut Özal Ortaokulu günlük işleyiş, sınav koordinasyon ve yönetim özeti.`
               : currentUser.role === 'teacher'
-              ? 'Bugünkü dersleriniz, sınav görevleriniz, nöbet yeriniz ve duyurularınız.'
-              : 'Size atanan görevler, vardiya bilgileriniz ve hızlı bildirim araçları.'}
+              ? `${fullTrDate} • Dersleriniz, sınav görevleriniz, nöbet yeriniz ve duyurularınız.`
+              : `${fullTrDate} • Size atanan görevler, vardiya bilgileriniz ve hızlı bildirim araçları.`}
           </p>
         </div>
 
@@ -180,7 +190,7 @@ export const DashboardPage: React.FC = () => {
             {canStaffManage && (
               <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
                 <UserPlus className="w-3.5 h-3.5" />
-                Personel & Yetki
+                Yetki & Personel
               </GlassButton>
             )}
             {mgmt && (
@@ -225,7 +235,9 @@ export const DashboardPage: React.FC = () => {
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{termSlots.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {examReport.criticalCount > 0
+              {termSlots.length === 0
+                ? 'Sınav henüz planlanmadı'
+                : examReport.criticalCount > 0
                 ? `${examReport.criticalCount} çakışma var`
                 : `Kalite: ${examReport.qualityScore}/100`}
             </p>
@@ -233,12 +245,14 @@ export const DashboardPage: React.FC = () => {
 
           <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadUrgent.length > 0}>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Acil Duyuru</span>
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Okunmamış Acil Duyuru
+              </span>
               <Megaphone className="w-4 h-4 text-[var(--semantic-danger)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{unreadUrgent.length}</p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Okunmamış toplam: {unreadAll.length}
+              Toplam acil: {totalUrgent.length} • Okunmamış: {unreadAll.length}
             </p>
           </GlassCard>
 
@@ -272,7 +286,9 @@ export const DashboardPage: React.FC = () => {
               <CalendarDays className="w-4 h-4 text-[var(--accent-ink)]" />
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold">{myTodayLessons.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">{today} programı</p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              {weekend ? `${actualDay} (Hafta Sonu)` : `${actualDay} programı`}
+            </p>
           </GlassCard>
 
           <GlassCard onClick={() => navigate('/exams')} highlighted={myExamDuties.length > 0}>
@@ -297,7 +313,11 @@ export const DashboardPage: React.FC = () => {
               {myTodayDuty ? myTodayDuty.location : 'Yok'}
             </p>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {myTodayDuty ? myTodayDuty.timeRange : 'Bugün nöbet göreviniz yok'}
+              {myTodayDuty
+                ? myTodayDuty.timeRange
+                : weekend
+                ? 'Hafta sonu nöbet görevi yok'
+                : 'Bugün nöbet göreviniz yok'}
             </p>
           </GlassCard>
 
@@ -355,7 +375,9 @@ export const DashboardPage: React.FC = () => {
           {mgmt && (
             <GlassCard>
               <div className="flex items-center justify-between mb-3.5">
-                <h3 className="text-sm font-bold">Bugünkü Nöbetçiler ({today})</h3>
+                <h3 className="text-sm font-bold">
+                  Bugünkü Nöbetçiler ({actualDay}{weekend ? ' • Hafta Sonu' : ''})
+                </h3>
                 <button
                   type="button"
                   onClick={() => navigate('/schedule')}
@@ -364,9 +386,13 @@ export const DashboardPage: React.FC = () => {
                   Tüm Çizelge <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {todayDuties.length === 0 ? (
+              {weekend ? (
                 <p className="text-xs text-[var(--text-secondary)] py-4">
-                  {today} günü için tanımlı nöbetçi kaydı bulunmuyor.
+                  Bugün hafta sonu ({actualDay}) olduğu için günlük nöbetçi çizelgesi uygulanmamaktadır. Haftalık çizelgeye “Tüm Çizelge” üzerinden ulaşabilirsiniz.
+                </p>
+              ) : todayDuties.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)] py-4">
+                  {actualDay} günü için tanımlı nöbetçi kaydı bulunmuyor.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -462,7 +488,7 @@ export const DashboardPage: React.FC = () => {
                           className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-pill"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-8 h-8 rounded-xl bg-[#CCFF00] text-[#0A0A0A] text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0">
+                            <span className="w-8 h-8 rounded-xl bg-[var(--accent-color)] text-[var(--accent-contrast)] text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0">
                               {lesson.period}.
                             </span>
                             <div className="min-w-0">

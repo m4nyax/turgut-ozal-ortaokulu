@@ -82,9 +82,26 @@ export const SettingsPage: React.FC = () => {
     { id: 'large', label: 'Büyük Yazı', desc: 'Daha rahat ve iri okuma' },
   ];
 
+  const pwChecks = {
+    len: newPw.trim().length >= 8,
+    upper: /[A-ZÇĞİÖŞÜ]/.test(newPw),
+    lower: /[a-zçğıöşü]/.test(newPw),
+    digit: /\d/.test(newPw),
+  };
+  const isStrongPw = pwChecks.len && pwChecks.upper && pwChecks.lower && pwChecks.digit;
+
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentPw || !newPw) return;
+    if (!isStrongPw) {
+      notify(
+        'Şifre politikası karşılanmıyor',
+        'Yeni şifre en az 8 karakter olmalı; büyük harf, küçük harf ve rakam içermelidir.',
+        'normal',
+        'warning'
+      );
+      return;
+    }
     if (newPw !== confirmPw) {
       notify('Şifreler eşleşmiyor', 'Yeni şifre ile tekrarı aynı olmalıdır.', 'normal', 'warning');
       return;
@@ -332,10 +349,10 @@ export const SettingsPage: React.FC = () => {
             <input
               type="password"
               required
-              minLength={4}
+              minLength={8}
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
-              placeholder="En az 4 karakter"
+              placeholder="En az 8 karakter (Büyük/küçük harf, rakam)"
               autoComplete="new-password"
               className={inputClass}
             />
@@ -345,7 +362,7 @@ export const SettingsPage: React.FC = () => {
             <input
               type="password"
               required
-              minLength={4}
+              minLength={8}
               value={confirmPw}
               onChange={(e) => setConfirmPw(e.target.value)}
               placeholder="Tekrar yazın"
@@ -353,7 +370,27 @@ export const SettingsPage: React.FC = () => {
               className={inputClass}
             />
           </div>
-          <div className="sm:col-span-3 flex justify-end">
+          <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {[
+                { ok: pwChecks.len, label: 'En az 8 karakter' },
+                { ok: pwChecks.upper, label: 'Büyük harf' },
+                { ok: pwChecks.lower, label: 'Küçük harf' },
+                { ok: pwChecks.digit, label: 'Rakam' },
+              ].map((rule) => (
+                <span
+                  key={rule.label}
+                  className={`px-2 py-0.5 rounded-full border font-semibold transition-colors ${
+                    rule.ok
+                      ? 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)] border-[var(--semantic-success-border)]'
+                      : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] border-[var(--border-glass)]'
+                  }`}
+                >
+                  {rule.ok ? '✓ ' : '• '}
+                  {rule.label}
+                </span>
+              ))}
+            </div>
             <GlassButton type="submit" size="sm" variant="primary" disabled={pwSaving}>
               {pwSaving ? 'Kaydediliyor...' : 'Şifremi Güncelle'}
             </GlassButton>

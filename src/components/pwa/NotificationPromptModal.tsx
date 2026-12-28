@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BellRing, ClipboardCheck, Megaphone, ShieldAlert } from 'lucide-react';
 import { GlassButton, GlassModal } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
@@ -10,25 +10,39 @@ export const NotificationPromptModal: React.FC = () => {
     pushSubscribed,
     preferences,
     onboardingOpen,
+    pwaModalOpen,
     enableWebPush,
     updatePreferences,
   } = useApp();
   const [busy, setBusy] = useState(false);
+  const [queueReady, setQueueReady] = useState(false);
 
   const browserPermission =
     typeof window !== 'undefined' && 'Notification' in window
       ? Notification.permission
       : 'denied';
 
-  // Show after onboarding is completed/skipped, if permission hasn't been granted/dismissed yet
-  const shouldShow =
+  const eligible =
     Boolean(currentUser) &&
     !pendingAdminRoleSelect &&
     !onboardingOpen &&
+    !pwaModalOpen &&
     preferences.onboardingCompleted &&
     !preferences.notificationPromptDismissed &&
     !pushSubscribed &&
     browserPermission === 'default';
+
+  // Wait until any preceding modal (e.g. OnboardingModal) completely finishes its exit animation
+  useEffect(() => {
+    if (!eligible) {
+      setQueueReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setQueueReady(true), 360);
+    return () => window.clearTimeout(timer);
+  }, [eligible]);
+
+  const shouldShow = eligible && queueReady;
 
   const handleDismiss = () => {
     updatePreferences({ notificationPromptDismissed: true });

@@ -21,8 +21,17 @@ import {
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
+import { TurkishDateInput, TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
+import { formatDateTr, formatTime24Tr } from '@/utils/format';
 import { hasPermission } from '@/utils/rbac';
+
+const DEFAULT_MIDDLE_SCHOOL_CLASSES = [
+  '5-A', '5-B', '5-C', '5-D',
+  '6-A', '6-B', '6-C', '6-D',
+  '7-A', '7-B', '7-C', '7-D',
+  '8-A', '8-B', '8-C', '8-D',
+];
 
 export const MeetingsPage: React.FC = () => {
   const {
@@ -63,14 +72,16 @@ export const MeetingsPage: React.FC = () => {
   const [agendaText, setAgendaText] = useState('');
 
   const allClasses = useMemo(() => {
-    const set = new Set<string>();
-    (state.students || []).forEach((s) => set.add(s.className));
-    (state.examPanel.classes || []).forEach((c) => set.add(c.name));
-    (state.lessons || []).forEach((l) => set.add(l.className));
+    const normalizeClass = (raw: string) => raw.trim().replace('/', '-').toLocaleUpperCase('tr-TR');
+    const set = new Set<string>(DEFAULT_MIDDLE_SCHOOL_CLASSES);
+    (state.students || []).forEach((s) => s.className && set.add(normalizeClass(s.className)));
+    (state.examPanel.classes || []).forEach((c) => c.name && set.add(normalizeClass(c.name)));
+    (state.lessons || []).forEach((l) => l.className && set.add(normalizeClass(l.className)));
+    (state.scheduleStudio?.classes || []).forEach((c) => c.name && set.add(normalizeClass(c.name)));
     return Array.from(set)
       .filter(Boolean)
       .sort((a, b) => a.localeCompare(b, 'tr-TR', { numeric: true }));
-  }, [state.students, state.examPanel.classes, state.lessons]);
+  }, [state.students, state.examPanel.classes, state.lessons, state.scheduleStudio?.classes]);
 
   if (!currentUser) return null;
   const mgmt = hasPermission(currentUser, 'meetings_manage', state.rolePermissions);
@@ -170,7 +181,7 @@ export const MeetingsPage: React.FC = () => {
               <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
                 <span className="inline-flex items-center gap-1 tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                  {meeting.date} • {meeting.time}
+                  {formatDateTr(meeting.date)} • {formatTime24Tr(meeting.time)}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5" />
@@ -568,23 +579,20 @@ export const MeetingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelClass}>Tarih</label>
-              <input
-                type="date"
+              <label className={labelClass}>Tarih (GG.AA.YYYY)</label>
+              <TurkishDateInput
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className={inputClass}
+                onChange={setDate}
+                ariaLabel="Toplantı Tarihi"
               />
             </div>
             <div>
-              <label className={labelClass}>Saat</label>
-              <input
-                type="time"
-                required
+              <label className={labelClass}>Saat (24 Saat)</label>
+              <TurkishTime24Input
                 value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className={inputClass}
+                onChange={setTime}
+                ariaLabel="Toplantı Saati"
               />
             </div>
           </div>

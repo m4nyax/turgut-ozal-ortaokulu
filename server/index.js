@@ -876,10 +876,17 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
   if (!verifyPassword(String(currentPassword), req.dbUser.passwordHash)) {
     return res.status(400).json({ error: 'Mevcut şifreniz hatalı.' });
   }
-  if (String(newPassword).trim().length < 4) {
-    return res.status(400).json({ error: 'Yeni şifre en az 4 karakter olmalıdır.' });
+  const nextPw = String(newPassword).trim();
+  const hasUpper = /[A-ZÇĞİÖŞÜ]/.test(nextPw);
+  const hasLower = /[a-zçğıöşü]/.test(nextPw);
+  const hasDigit = /\d/.test(nextPw);
+  if (nextPw.length < 8 || !hasUpper || !hasLower || !hasDigit) {
+    return res.status(400).json({
+      error:
+        'Yeni şifre en az 8 karakter olmalı; en az 1 büyük harf, 1 küçük harf ve 1 rakam içermelidir.',
+    });
   }
-  req.dbUser.passwordHash = hashPassword(String(newPassword).trim());
+  req.dbUser.passwordHash = hashPassword(nextPw);
   persistDb();
   res.json({ ok: true });
 });
@@ -1103,8 +1110,24 @@ app.post('/api/announcements', requireAuth, async (req, res) => {
   if (!hasPerm(req.user, 'announcements_create')) {
     return res.status(403).json({ error: 'Duyuru yayınlama yetkiniz yok.' });
   }
-  const { title, content, priority, audience, departmentName, attachmentName } = req.body || {};
+  const {
+    title,
+    content,
+    priority,
+    audience,
+    departmentName,
+    attachmentName,
+    attachmentDataUrl,
+    attachmentMime,
+  } = req.body || {};
   if (!title || !content) return res.status(400).json({ error: 'Başlık ve içerik zorunludur.' });
+
+  const safeAttachmentDataUrl =
+    typeof attachmentDataUrl === 'string' &&
+    attachmentDataUrl.startsWith('data:') &&
+    attachmentDataUrl.length <= 5_200_000
+      ? attachmentDataUrl
+      : undefined;
 
   const normDept = departmentName ? String(departmentName).trim().toLocaleLowerCase('tr-TR') : '';
 
@@ -1139,7 +1162,9 @@ app.post('/api/announcements', requireAuth, async (req, res) => {
     priority: priority === 'urgent' ? 'urgent' : 'normal',
     audience: audience || 'all',
     departmentName: departmentName || undefined,
-    attachmentName: attachmentName || undefined,
+    attachmentName: attachmentName ? String(attachmentName).trim() : undefined,
+    attachmentDataUrl: safeAttachmentDataUrl,
+    attachmentMime: safeAttachmentDataUrl && attachmentMime ? String(attachmentMime) : undefined,
     authorId: req.dbUser.id,
     authorName: req.dbUser.name,
     authorTitle: req.user.title,
@@ -1398,7 +1423,22 @@ app.delete('/api/work-orders/:id', requireAuth, (req, res) => {
 
 // === REQUESTS ===
 app.post('/api/requests', requireAuth, (req, res) => {
-  const { type, title, description, dateRange, quantity } = req.body || {};
+  const {
+    type,
+    title,
+    description,
+    dateRange,
+    quantity,
+    attachmentName,
+    attachmentDataUrl,
+    attachmentMime,
+  } = req.body || {};
+  const safeAttachmentDataUrl =
+    typeof attachmentDataUrl === 'string' &&
+    attachmentDataUrl.startsWith('data:') &&
+    attachmentDataUrl.length <= 5_200_000
+      ? attachmentDataUrl
+      : undefined;
   const now = new Date().toISOString();
   const item = {
     id: uid('req'),
@@ -1407,6 +1447,9 @@ app.post('/api/requests', requireAuth, (req, res) => {
     description: String(description || '').trim(),
     dateRange: dateRange || undefined,
     quantity: quantity || undefined,
+    attachmentName: attachmentName ? String(attachmentName).trim() : undefined,
+    attachmentDataUrl: safeAttachmentDataUrl,
+    attachmentMime: safeAttachmentDataUrl && attachmentMime ? String(attachmentMime) : undefined,
     requesterId: req.dbUser.id,
     requesterName: req.dbUser.name,
     requesterTitle: req.user.title,

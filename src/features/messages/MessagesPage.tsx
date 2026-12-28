@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { ChatMessage, ChatMessageReply, MessageChannel, UserRole } from '@/types';
-import { formatTimeClock } from '@/utils/format';
+import { formatMessageDayLabel, formatTimeClock, getDayKeyFromIso } from '@/utils/format';
 import { getRoleLabel } from '@/utils/rbac';
 
 const ROLE_OPTIONS: { role: UserRole; label: string }[] = [
@@ -144,9 +144,28 @@ export const MessagesPage: React.FC = () => {
     }
   }, [activeChannel?.id, activeChannel?.messages.length, currentUser?.id, markChannelRead]);
 
+  const messagesListRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeChannel?.messages.length, activeChannel?.id]);
+    const scrollToBottom = (instant: boolean) => {
+      const el = messagesListRef.current;
+      if (el) {
+        if (instant) {
+          el.scrollTop = el.scrollHeight;
+        } else {
+          el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        }
+      } else {
+        bottomRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
+      }
+    };
+    const raf = window.requestAnimationFrame(() => scrollToBottom(true));
+    const timer = window.setTimeout(() => scrollToBottom(false), 80);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [activeChannel?.id, activeChannel?.messages.length, mobileShowChat]);
 
   // Reset reply/edit when switching channels
   useEffect(() => {
@@ -371,16 +390,17 @@ export const MessagesPage: React.FC = () => {
           }`}
         >
           <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-[var(--border-glass)] shrink-0">
-            <div>
-              <h3 className="text-sm font-extrabold">Mesaj Kanalları</h3>
-              <p className="text-[11px] text-[var(--text-secondary)]">
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold whitespace-nowrap">Mesaj Kanalları</h3>
+              <p className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
                 {visibleChannels.length} aktif sohbet
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <GlassButton
                 size="sm"
                 variant="secondary"
+                className="!px-2.5"
                 onClick={() => setDirectModalOpen(true)}
                 title="Kişiye Özel Mesaj Başlat"
               >
@@ -391,6 +411,7 @@ export const MessagesPage: React.FC = () => {
                 <GlassButton
                   size="sm"
                   variant="primary"
+                  className="!px-2.5"
                   onClick={openCreateChannelModal}
                   title="Yeni Grup veya Duyuru Kanalı Aç"
                 >
@@ -432,15 +453,15 @@ export const MessagesPage: React.FC = () => {
                     }}
                     className={`w-full text-left p-2.5 sm:p-3 rounded-2xl border transition-all active:scale-[0.99] cursor-pointer flex items-center gap-3 ${
                       selected
-                        ? 'lg:bg-[var(--accent-color)] lg:text-[var(--accent-contrast)] lg:border-black/15 glass-pill'
-                        : 'glass-pill hover:bg-[var(--surface-hover)]'
+                        ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/20 dark:border-white/25 shadow-[0_6px_20px_-6px_var(--accent-glow)]'
+                        : 'bg-[var(--surface-subtle)] border-[var(--border-glass)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]'
                     }`}
                   >
                     {/* Circular # or Avatar Icon */}
                     <div
                       className={`w-11 h-11 rounded-full flex items-center justify-center font-extrabold text-xs shrink-0 border ${
                         selected
-                          ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] lg:bg-black/15 lg:text-[var(--accent-contrast)] border-black/10'
+                          ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)] border-black/15'
                           : ch.type === 'group'
                           ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[var(--accent-border)]'
                           : 'bg-[var(--surface-hover)] text-[var(--text-primary)] border-[var(--border-strong)]'
@@ -457,7 +478,7 @@ export const MessagesPage: React.FC = () => {
                           </span>
                           {readOnly && (
                             <Lock
-                              className="w-3 h-3 shrink-0 opacity-70"
+                              className="w-3 h-3 shrink-0 opacity-75"
                               aria-label="Salt-okunur kanal"
                             />
                           )}
@@ -465,7 +486,7 @@ export const MessagesPage: React.FC = () => {
                         {lastMsg && (
                           <span
                             className={`text-[10px] tabular-nums shrink-0 ${
-                              selected ? 'lg:opacity-80 text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
+                              selected ? 'opacity-80' : 'text-[var(--text-muted)]'
                             }`}
                           >
                             {formatTimeClock(lastMsg.timestamp)}
@@ -475,15 +496,17 @@ export const MessagesPage: React.FC = () => {
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         {chTyping.length > 0 ? (
-                          <span className="text-[11px] font-semibold text-[var(--accent-ink)] lg:text-current truncate">
+                          <span
+                            className={`text-[11px] font-semibold truncate ${
+                              selected ? 'opacity-90' : 'text-[var(--accent-ink)]'
+                            }`}
+                          >
                             {chTyping[0].userName.split(' ')[0]} yazıyor...
                           </span>
                         ) : (
                           <p
                             className={`text-[11px] truncate ${
-                              selected
-                                ? 'lg:opacity-85 text-[var(--text-secondary)]'
-                                : 'text-[var(--text-secondary)]'
+                              selected ? 'opacity-85' : 'text-[var(--text-secondary)]'
                             }`}
                           >
                             {lastMsg
@@ -497,7 +520,13 @@ export const MessagesPage: React.FC = () => {
                         )}
 
                         {unread > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[10px] font-extrabold tabular-nums flex items-center justify-center shrink-0">
+                          <span
+                            className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold tabular-nums flex items-center justify-center shrink-0 ${
+                              selected
+                                ? 'bg-[var(--accent-contrast)] text-[var(--accent-color)]'
+                                : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
+                            }`}
+                          >
                             {unread}
                           </span>
                         )}
@@ -578,8 +607,11 @@ export const MessagesPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Messages Stream */}
-            <div className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-4 space-y-2.5 overscroll-contain">
+            {/* Messages Stream with Date Separators & Reliable Auto-Scroll */}
+            <div
+              ref={messagesListRef}
+              className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-4 space-y-2.5 overscroll-contain"
+            >
               {activeChannel.messages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center gap-2 px-4">
                   <div className="w-12 h-12 rounded-full glass-pill flex items-center justify-center text-[var(--text-muted)]">
@@ -595,16 +627,27 @@ export const MessagesPage: React.FC = () => {
                   </p>
                 </div>
               ) : (
-                activeChannel.messages.map((msg) => {
+                activeChannel.messages.map((msg, idx) => {
                   const mine = msg.senderId === currentUser.id;
+                  const prevMsg = idx > 0 ? activeChannel.messages[idx - 1] : null;
+                  const showDateSep =
+                    !prevMsg ||
+                    getDayKeyFromIso(prevMsg.timestamp) !== getDayKeyFromIso(msg.timestamp);
                   return (
-                    <motion.div
-                      key={msg.id}
-                      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.18, ease: 'easeOut' }}
-                      className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}
-                    >
+                    <React.Fragment key={msg.id}>
+                      {showDateSep && (
+                        <div className="flex items-center justify-center my-2.5">
+                          <span className="px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-[var(--text-secondary)] shadow-xs">
+                            {formatMessageDayLabel(msg.timestamp)}
+                          </span>
+                        </div>
+                      )}
+                      <motion.div
+                        initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ duration: 0.18, ease: 'easeOut' }}
+                        className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}
+                      >
                       <div className="relative flex items-center gap-1.5 max-w-[88%] sm:max-w-[76%]">
                         {mine && (
                           <button
@@ -688,6 +731,7 @@ export const MessagesPage: React.FC = () => {
                         )}
                       </div>
                     </motion.div>
+                    </React.Fragment>
                   );
                 })
               )}

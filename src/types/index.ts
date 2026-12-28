@@ -59,6 +59,8 @@ export interface Announcement {
   audience: AnnouncementAudience;
   departmentName?: string;
   attachmentName?: string;
+  attachmentDataUrl?: string;
+  attachmentMime?: string;
   authorId: string;
   authorName: string;
   authorTitle: string;
@@ -175,6 +177,9 @@ export interface SchoolRequest {
   description: string;
   dateRange?: string;
   quantity?: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  attachmentMime?: string;
   requesterId: string;
   requesterName: string;
   requesterTitle: string;

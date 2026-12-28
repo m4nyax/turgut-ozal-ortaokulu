@@ -345,19 +345,23 @@ export const StudentsPage: React.FC = () => {
         </GlassCard>
       </div>
 
-      {/* Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: 'roster', label: 'Sınıf Öğrenci Listeleri', badge: state.students.length },
-            { id: 'attendance', label: 'Günlük Yoklama Özeti', badge: todayAttendance.length || undefined },
-            { id: 'slips', label: 'Geç Kağıdı & Revir Kayıtları', badge: todayLogs.length || undefined },
-          ]}
-        />
+      {/* Action Bar — Two-row responsive stack so tabs and action buttons never collide */}
+      <div className="flex flex-col gap-2.5">
+        <div className="w-full min-w-0">
+          <SegmentedRail
+            value={tab}
+            onChange={setTab}
+            fadeRight={false}
+            className="flex-wrap sm:flex-nowrap"
+            items={[
+              { id: 'roster', label: 'Sınıf Öğrenci Listeleri', badge: state.students.length },
+              { id: 'attendance', label: 'Günlük Yoklama Özeti', badge: todayAttendance.length || undefined },
+              { id: 'slips', label: 'Geç Kağıdı & Revir Kayıtları', badge: todayLogs.length || undefined },
+            ]}
+          />
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <GlassButton
             size="sm"
             variant="secondary"

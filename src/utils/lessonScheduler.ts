@@ -189,10 +189,13 @@ export function evaluateLessonSchedule(params: {
   const criticalCount = issues.filter((i) => i.severity === 'critical').length;
   const warningCount = issues.filter((i) => i.severity === 'warning').length;
   const totalGaps = Object.values(teacherWindowGaps).reduce((a, b) => a + b, 0);
-  const qualityScore = Math.max(
-    0,
-    Math.min(100, Math.round(100 - criticalCount * 20 - warningCount * 4 - totalGaps * 0.8))
-  );
+  const qualityScore =
+    lessons.length === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(100, Math.round(100 - criticalCount * 20 - warningCount * 4 - totalGaps * 0.8))
+        );
 
   return {
     issues,

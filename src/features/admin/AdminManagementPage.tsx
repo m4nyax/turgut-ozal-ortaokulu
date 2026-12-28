@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Clock, Plus, Search, ShieldCheck, UserCog, UserPlus } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Clock, Plus, RotateCcw, Save, Search, ShieldCheck, Trash2, UserCog, UserPlus } from 'lucide-react';
 import {
   GlassBadge,
   GlassButton,
@@ -10,8 +10,9 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
+import { TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
-import { BellPeriod, PermissionKey, StaffType, User, UserRole } from '@/types';
+import { BellPeriod, PermissionKey, RolePermissionMatrix, StaffType, User, UserRole } from '@/types';
 import { ALL_PERMISSIONS, getRoleLabel, getUserBranches, hasPermission } from '@/utils/rbac';
 
 const MEB_BRANCH_SUGGESTIONS = [
@@ -41,6 +42,15 @@ function parseBranchList(raw: string): string[] {
   );
 }
 
+function arePermMatricesEqual(a: RolePermissionMatrix, b: RolePermissionMatrix): boolean {
+  const roles: UserRole[] = ['admin', 'teacher', 'staff'];
+  return roles.every((r) => {
+    const la = [...(a[r] || [])].sort();
+    const lb = [...(b[r] || [])].sort();
+    return la.length === lb.length && la.every((v, i) => v === lb[i]);
+  });
+}
+
 export const AdminManagementPage: React.FC = () => {
   const {
     state,
@@ -49,6 +59,7 @@ export const AdminManagementPage: React.FC = () => {
     updateUser,
     updateRolePermissions,
     updateBellSchedule,
+    confirmAction,
   } = useApp();
 
   const [tab, setTab] = useState<'users' | 'roles' | 'bells'>('users');
@@ -83,8 +94,21 @@ export const AdminManagementPage: React.FC = () => {
   const [editActive, setEditActive] = useState(true);
   const [editPassword, setEditPassword] = useState('');
 
+  // Role Permission Matrix local draft (never saves live without explicit Save + Confirm!)
+  const [rolePermDraft, setRolePermDraft] = useState<RolePermissionMatrix>(() => state.rolePermissions);
+  const [savingPerms, setSavingPerms] = useState(false);
+
   // Bell schedule local editor
   const [bells, setBells] = useState<BellPeriod[]>(() => state.bellSchedule);
+
+  const hasUnsavedPerms = useMemo(
+    () => !arePermMatricesEqual(rolePermDraft, state.rolePermissions),
+    [rolePermDraft, state.rolePermissions]
+  );
+
+  useEffect(() => {
+    setRolePermDraft(state.rolePermissions);
+  }, [state.rolePermissions]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
@@ -208,15 +232,34 @@ export const AdminManagementPage: React.FC = () => {
     setEditUser(null);
   };
 
-  const toggleRolePerm = async (targetRole: UserRole, perm: PermissionKey) => {
-    const current = state.rolePermissions[targetRole] || [];
-    const next = current.includes(perm)
-      ? current.filter((p) => p !== perm)
-      : [...current, perm];
-    await updateRolePermissions({
-      ...state.rolePermissions,
-      [targetRole]: next,
+  const toggleRolePerm = (targetRole: UserRole, perm: PermissionKey) => {
+    setRolePermDraft((prev) => {
+      const current = prev[targetRole] || [];
+      const next = current.includes(perm)
+        ? current.filter((p) => p !== perm)
+        : [...current, perm];
+      return {
+        ...prev,
+        [targetRole]: next,
+      };
     });
+  };
+
+  const handleSaveRolePermissions = async () => {
+    const ok = await confirmAction({
+      title: 'Yetki Değişikliklerini Yayınla',
+      message:
+        'Rol Yetki Matrisindeki değişiklikler tüm bağlı kullanıcıların ekranlarına uygulanacaktır. Kaydetmek istediğinize emin misiniz?',
+      confirmLabel: 'Evet, Kaydet ve Uygula',
+      cancelLabel: 'Vazgeç',
+    });
+    if (!ok) return;
+    setSavingPerms(true);
+    try {
+      await updateRolePermissions(rolePermDraft);
+    } finally {
+      setSavingPerms(false);
+    }
   };
 
   return (
@@ -226,11 +269,16 @@ export const AdminManagementPage: React.FC = () => {
           value={tab}
           onChange={(next) => {
             if (next === 'bells') setBells(state.bellSchedule);
+            if (next === 'roles' && !hasUnsavedPerms) setRolePermDraft(state.rolePermissions);
             setTab(next);
           }}
           items={[
             { id: 'users', label: 'Personel & Sorumluluklar', badge: state.users.length },
-            { id: 'roles', label: 'Rol Yetki Matrisi' },
+            {
+              id: 'roles',
+              label: 'Rol Yetki Matrisi',
+              badge: hasUnsavedPerms ? 'Kaydedilmedi' : undefined,
+            },
             { id: 'bells', label: 'Zil Saatleri', badge: state.bellSchedule.length },
           ]}
         />
@@ -245,7 +293,7 @@ export const AdminManagementPage: React.FC = () => {
 
       {/* TAB 1: USERS */}
       {tab === 'users' && (
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           <div className="relative max-w-md">
             <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -324,27 +372,57 @@ export const AdminManagementPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: ROLE PERMISSION MATRIX */}
+      {/* TAB 2: ROLE PERMISSION MATRIX (Draft + Explicit Save & Confirmation, Zero Overflow) */}
       {tab === 'roles' && (
         <div className="space-y-4">
-          <GlassCard>
-            <div className="flex items-center gap-2 mb-1">
-              <ShieldCheck className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-sm font-bold">Dinamik Rol Yetki Matrisi</h3>
+          <GlassCard
+            highlighted={hasUnsavedPerms}
+            className="flex flex-col md:flex-row md:items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <ShieldCheck className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                <h3 className="text-sm font-bold">Dinamik Rol Yetki Matrisi</h3>
+                {hasUnsavedPerms && (
+                  <GlassBadge variant="warning">Kaydedilmemiş değişiklikler var</GlassBadge>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Anahtarları düzenledikten sonra “Değişiklikleri Kaydet” butonuna basıp onayladığınızda
+                tüm cihazlara uygulanır. Okul Müdürü her zaman tam yetkiye sahiptir.
+              </p>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Değişiklikler tüm bağlı telefon ve bilgisayarlarda anında senkronize olur. Okul Müdürü
-              her zaman tam yetkiye sahiptir.
-            </p>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {hasUnsavedPerms && (
+                <GlassButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={savingPerms}
+                  onClick={() => setRolePermDraft(state.rolePermissions)}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Vazgeç
+                </GlassButton>
+              )}
+              <GlassButton
+                size="sm"
+                variant="primary"
+                disabled={!hasUnsavedPerms || savingPerms}
+                onClick={handleSaveRolePermissions}
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingPerms ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}
+              </GlassButton>
+            </div>
           </GlassCard>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {(['admin', 'teacher', 'staff'] as UserRole[]).map((r) => (
-              <GlassCard key={r} className="space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-[var(--border-glass)]">
-                  <h4 className="text-sm font-extrabold">{getRoleLabel(r)}</h4>
-                  <GlassBadge variant="outline">
-                    {(state.rolePermissions[r] || []).length} Yetki
+              <GlassCard key={r} className="min-w-0 space-y-3 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-glass)]">
+                  <h4 className="text-sm font-extrabold truncate">{getRoleLabel(r)}</h4>
+                  <GlassBadge variant="outline" className="shrink-0">
+                    {(rolePermDraft[r] || []).length} Yetki
                   </GlassBadge>
                 </div>
                 <div className="space-y-3">
@@ -352,7 +430,7 @@ export const AdminManagementPage: React.FC = () => {
                     <LiquidGlassToggle
                       key={perm.key}
                       size="sm"
-                      checked={(state.rolePermissions[r] || []).includes(perm.key)}
+                      checked={(rolePermDraft[r] || []).includes(perm.key)}
                       onChange={() => toggleRolePerm(r, perm.key)}
                       label={perm.label}
                       description={perm.description}
@@ -365,17 +443,17 @@ export const AdminManagementPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: BELL SCHEDULE */}
+      {/* TAB 3: BELL SCHEDULE (24h Turkish SS:DD + Compact Confirmed Delete Icon) */}
       {tab === 'bells' && (
         <GlassCard className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
-                Okul Zil Saatleri (Canlı Geri Sayım & Sınav Seansları)
+                Okul Zil Saatleri (24 Saat • Canlı Geri Sayım & Sınav Seansları)
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Üst bardaki canlı ders/teneffüs göstergesi ve Sınav Panosu seansları bu saatleri baz alır.
+                Üst bardaki canlı ders/teneffüs göstergesi ve Sınav Panosu seansları bu 24 saatlik dilimleri baz alır.
               </p>
             </div>
             <GlassButton
@@ -402,45 +480,76 @@ export const AdminManagementPage: React.FC = () => {
             {bells.map((b, idx) => (
               <div
                 key={idx}
-                className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-2xl glass-pill items-center"
+                className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_1fr_auto] gap-2.5 p-3 rounded-2xl glass-pill items-end"
               >
-                <input
-                  type="text"
-                  value={b.label}
-                  onChange={(e) =>
-                    setBells((prev) =>
-                      prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x))
-                    )
-                  }
-                  className={inputClass}
-                />
-                <input
-                  type="time"
-                  value={b.start}
-                  onChange={(e) =>
-                    setBells((prev) =>
-                      prev.map((x, i) => (i === idx ? { ...x, start: e.target.value } : x))
-                    )
-                  }
-                  className={inputClass}
-                />
-                <input
-                  type="time"
-                  value={b.end}
-                  onChange={(e) =>
-                    setBells((prev) =>
-                      prev.map((x, i) => (i === idx ? { ...x, end: e.target.value } : x))
-                    )
-                  }
-                  className={inputClass}
-                />
-                <GlassButton
-                  size="sm"
-                  variant="danger"
-                  onClick={() => setBells((prev) => prev.filter((_, i) => i !== idx))}
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Ders Adı
+                  </label>
+                  <input
+                    type="text"
+                    value={b.label}
+                    onChange={(e) =>
+                      setBells((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x))
+                      )
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Başlangıç (24 Saat)
+                  </label>
+                  <TurkishTime24Input
+                    compact
+                    value={b.start}
+                    ariaLabel={`${b.label} Başlangıç Saati`}
+                    onChange={(next) =>
+                      setBells((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, start: next } : x))
+                      )
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Bitiş (24 Saat)
+                  </label>
+                  <TurkishTime24Input
+                    compact
+                    value={b.end}
+                    ariaLabel={`${b.label} Bitiş Saati`}
+                    onChange={(next) =>
+                      setBells((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, end: next } : x))
+                      )
+                    }
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label={`${b.label} zil saatini sil`}
+                  title="Zil Saatini Sil"
+                  onClick={async () => {
+                    const ok = await confirmAction({
+                      title: 'Zil Saatini Sil',
+                      message: `"${b.label}" (${b.start} - ${b.end}) zil kaydını silmek istediğinize emin misiniz?`,
+                      confirmLabel: 'Sil',
+                      danger: true,
+                    });
+                    if (ok) {
+                      setBells((prev) =>
+                        prev
+                          .filter((_, i) => i !== idx)
+                          .map((item, nIdx) => ({ ...item, period: nIdx + 1 }))
+                      );
+                    }
+                  }}
+                  className="w-10 h-10 rounded-xl glass-pill text-[var(--text-secondary)] hover:bg-[var(--semantic-danger-bg)] hover:text-[var(--semantic-danger)] hover:border-[var(--semantic-danger-border)] flex items-center justify-center cursor-pointer transition-colors shrink-0 justify-self-end sm:justify-self-auto"
                 >
-                  Sil
-                </GlassButton>
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             ))}
           </div>

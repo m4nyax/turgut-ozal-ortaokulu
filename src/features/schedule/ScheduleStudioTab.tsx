@@ -39,6 +39,7 @@ import {
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
+import { TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
 import {
   BellPeriod,
@@ -735,14 +736,18 @@ export const ScheduleStudioTab: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1.5 mb-1">
               <GlassBadge
                 variant={
-                  report.criticalCount > 0
+                  lessonsDraft.length === 0
+                    ? 'default'
+                    : report.criticalCount > 0
                     ? 'danger'
                     : report.warningCount > 0
                     ? 'warning'
                     : 'success'
                 }
               >
-                Program Kalitesi: {report.qualityScore}/100
+                {lessonsDraft.length === 0
+                  ? 'Program Kalitesi: Hesaplanmadı (0/100)'
+                  : `Program Kalitesi: ${report.qualityScore}/100`}
               </GlassBadge>
               <GlassBadge variant="outline">{lessonsDraft.length} Ders Saati</GlassBadge>
               {report.criticalCount > 0 && (
@@ -797,20 +802,24 @@ export const ScheduleStudioTab: React.FC = () => {
         </div>
 
         {/* 3-Step Studio Navigation + Export Bar */}
-        <div className="pt-2.5 border-t border-[var(--border-glass)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <SegmentedRail<StudioStep>
-            value={step}
-            onChange={setStep}
-            items={[
-              {
-                id: 'setup',
-                label: '1. Tanımlar & Ders Havuzu',
-                badge: studioDraft.curriculum.length,
-              },
-              { id: 'constraints', label: '2. Öğretmen Boş Gün & Kısıtlar' },
-              { id: 'matrix', label: '3. Sürükle-Bırak Haftalık Tablo' },
-            ]}
-          />
+        <div className="pt-2.5 border-t border-[var(--border-glass)] flex flex-col gap-2.5">
+          <div className="w-full min-w-0">
+            <SegmentedRail<StudioStep>
+              value={step}
+              onChange={setStep}
+              fadeRight={false}
+              className="flex-wrap sm:flex-nowrap"
+              items={[
+                {
+                  id: 'setup',
+                  label: '1. Tanımlar & Ders Havuzu',
+                  badge: studioDraft.curriculum.length,
+                },
+                { id: 'constraints', label: '2. Öğretmen Boş Gün & Kısıtlar' },
+                { id: 'matrix', label: '3. Sürükle-Bırak Haftalık Tablo' },
+              ]}
+            />
+          </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <GlassButton size="sm" variant="outline" onClick={handleApplySmartDuties}>
@@ -985,29 +994,29 @@ export const ScheduleStudioTab: React.FC = () => {
               </div>
               <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
                 {bellsDraft.map((b, idx) => (
-                  <div key={b.period} className="grid grid-cols-3 gap-2 items-center text-xs">
-                    <span className="font-bold px-2">{b.label}</span>
-                    <input
-                      type="time"
+                  <div key={b.period} className="grid grid-cols-[72px_1fr_1fr] gap-2 items-center text-xs">
+                    <span className="font-bold px-1.5 truncate">{b.label}</span>
+                    <TurkishTime24Input
+                      compact
                       value={b.start}
-                      onChange={(e) => {
+                      ariaLabel={`${b.label} Başlangıç`}
+                      onChange={(next) => {
                         setBellsDraft((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, start: e.target.value } : x))
+                          prev.map((x, i) => (i === idx ? { ...x, start: next } : x))
                         );
                         setDirty(true);
                       }}
-                      className={inputClass}
                     />
-                    <input
-                      type="time"
+                    <TurkishTime24Input
+                      compact
                       value={b.end}
-                      onChange={(e) => {
+                      ariaLabel={`${b.label} Bitiş`}
+                      onChange={(next) => {
                         setBellsDraft((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, end: e.target.value } : x))
+                          prev.map((x, i) => (i === idx ? { ...x, end: next } : x))
                         );
                         setDirty(true);
                       }}
-                      className={inputClass}
                     />
                   </div>
                 ))}
@@ -1425,79 +1434,81 @@ export const ScheduleStudioTab: React.FC = () => {
 
           {perspective === 'master' ? (
             /* MASTER SCHOOL SHEET (ÇARŞAF TABLO) */
-            <GlassCard className="p-0 touch-scroll-x">
-              <table className="w-full border-collapse text-[11px] min-w-[920px]">
-                <thead>
-                  <tr className="bg-[var(--surface-subtle)]">
-                    <th className="p-2 border border-[var(--border-glass)] text-left sticky left-0 bg-[var(--bg-secondary)] z-10 w-20">
-                      Şube
-                    </th>
-                    {STUDIO_DAYS.map((d) => (
-                      <th
-                        key={d}
-                        colSpan={bellsDraft.length}
-                        className="p-2 border border-[var(--border-glass)] text-center font-extrabold"
-                      >
-                        {d}
+            <GlassCard className="!p-0 overflow-hidden">
+              <div className="w-full overflow-x-auto touch-scroll-x">
+                <table className="w-full border-collapse text-[11px] min-w-[920px]">
+                  <thead>
+                    <tr className="bg-[var(--surface-subtle)]">
+                      <th className="p-2 border border-[var(--border-glass)] text-left sticky left-0 bg-[var(--bg-secondary)] z-10 w-20">
+                        Şube
                       </th>
-                    ))}
-                  </tr>
-                  <tr className="bg-[var(--surface-subtle)]/60">
-                    <th className="p-1.5 border border-[var(--border-glass)] sticky left-0 bg-[var(--bg-secondary)] z-10" />
-                    {STUDIO_DAYS.flatMap((d) =>
-                      bellsDraft.map((bp) => (
+                      {STUDIO_DAYS.map((d) => (
                         <th
-                          key={`${d}-${bp.period}`}
-                          className="p-1 border border-[var(--border-glass)] text-center text-[10px] tabular-nums"
+                          key={d}
+                          colSpan={bellsDraft.length}
+                          className="p-2 border border-[var(--border-glass)] text-center font-extrabold"
                         >
-                          {bp.period}
+                          {d}
                         </th>
-                      ))
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {allClassNames.map((cls) => (
-                    <tr key={cls}>
-                      <td className="p-2 border border-[var(--border-glass)] font-extrabold sticky left-0 bg-[var(--bg-secondary)] z-10">
-                        {cls}
-                      </td>
+                      ))}
+                    </tr>
+                    <tr className="bg-[var(--surface-subtle)]/60">
+                      <th className="p-1.5 border border-[var(--border-glass)] sticky left-0 bg-[var(--bg-secondary)] z-10" />
                       {STUDIO_DAYS.flatMap((d) =>
-                        bellsDraft.map((bp) => {
-                          const hit = lessonsDraft.find(
-                            (l) => l.className === cls && l.day === d && l.period === bp.period
-                          );
-                          const st = hit ? report.slotStatusMap[hit.id] : null;
-                          return (
-                            <td
-                              key={`${cls}-${d}-${bp.period}`}
-                              title={
-                                hit
-                                  ? `${hit.subject} — ${getUserName(hit.teacherId)}`
-                                  : `${cls} ${d} ${bp.period}. Ders Boş`
-                              }
-                              className={`p-1 border border-[var(--border-glass)] text-center truncate max-w-[54px] ${
-                                st === 'red'
-                                  ? 'bg-[#FF3B30]/20 text-[#FF3B30] font-bold'
-                                  : st === 'amber'
-                                  ? 'bg-amber-500/15 font-semibold'
-                                  : ''
-                              }`}
-                            >
-                              {hit ? hit.subject.slice(0, 4) : '·'}
-                            </td>
-                          );
-                        })
+                        bellsDraft.map((bp) => (
+                          <th
+                            key={`${d}-${bp.period}`}
+                            className="p-1 border border-[var(--border-glass)] text-center text-[10px] tabular-nums"
+                          >
+                            {bp.period}
+                          </th>
+                        ))
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {allClassNames.map((cls) => (
+                      <tr key={cls}>
+                        <td className="p-2 border border-[var(--border-glass)] font-extrabold sticky left-0 bg-[var(--bg-secondary)] z-10">
+                          {cls}
+                        </td>
+                        {STUDIO_DAYS.flatMap((d) =>
+                          bellsDraft.map((bp) => {
+                            const hit = lessonsDraft.find(
+                              (l) => l.className === cls && l.day === d && l.period === bp.period
+                            );
+                            const st = hit ? report.slotStatusMap[hit.id] : null;
+                            return (
+                              <td
+                                key={`${cls}-${d}-${bp.period}`}
+                                title={
+                                  hit
+                                    ? `${hit.subject} — ${getUserName(hit.teacherId)}`
+                                    : `${cls} ${d} ${bp.period}. Ders Boş`
+                                }
+                                className={`p-1 border border-[var(--border-glass)] text-center truncate max-w-[54px] ${
+                                  st === 'red'
+                                    ? 'bg-[#FF3B30]/20 text-[#FF3B30] font-bold'
+                                    : st === 'amber'
+                                    ? 'bg-amber-500/15 font-semibold'
+                                    : ''
+                                }`}
+                              >
+                                {hit ? hit.subject.slice(0, 4) : '·'}
+                              </td>
+                            );
+                          })
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </GlassCard>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* Unplaced Curriculum Pool */}
-              <GlassCard className="lg:col-span-4 space-y-3">
+              <GlassCard className="lg:col-span-4 min-w-0 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5">
                     <Layers className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -1544,81 +1555,83 @@ export const ScheduleStudioTab: React.FC = () => {
               </GlassCard>
 
               {/* 5-Day Interactive Drop Matrix */}
-              <div className="lg:col-span-8 space-y-3">
-                <GlassCard className="p-0 touch-scroll-x">
-                  <table className="w-full border-collapse text-xs min-w-[680px]">
-                    <thead>
-                      <tr className="bg-[var(--surface-subtle)]">
-                        <th className="p-2.5 border-b border-r border-[var(--border-glass)] text-left w-24">
-                          Saat
-                        </th>
-                        {STUDIO_DAYS.map((day) => (
-                          <th
-                            key={day}
-                            className="p-2.5 border-b border-r last:border-r-0 border-[var(--border-glass)] text-center font-bold"
-                          >
-                            {day}
+              <div className="lg:col-span-8 min-w-0 space-y-3">
+                <GlassCard className="!p-0 overflow-hidden">
+                  <div className="w-full overflow-x-auto touch-scroll-x">
+                    <table className="w-full table-fixed border-collapse text-xs min-w-[660px]">
+                      <thead>
+                        <tr className="bg-[var(--surface-subtle)]">
+                          <th className="p-2.5 border-b border-r border-[var(--border-glass)] text-left w-[86px]">
+                            Saat
                           </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bellsDraft.map((bp) => (
-                        <tr
-                          key={bp.period}
-                          className="border-b last:border-b-0 border-[var(--border-glass)]"
-                        >
-                          <td className="p-2 border-r border-[var(--border-glass)] bg-[var(--surface-subtle)]/40 tabular-nums">
-                            <p className="font-bold">{bp.label}</p>
-                            <p className="text-[10px] text-[var(--text-muted)]">
-                              {bp.start} - {bp.end}
-                            </p>
-                          </td>
-                          {STUDIO_DAYS.map((day) => {
-                            const cellSlots = lessonsDraft.filter((l) => {
-                              if (l.day !== day || l.period !== bp.period) return false;
-                              return perspective === 'class'
-                                ? l.className === activeClass
-                                : l.teacherId === activeTeacherId;
-                            });
-                            const evalTone = activeDrag
-                              ? dragCellEvalMap[`${day}|${bp.period}`] || null
-                              : null;
-
-                            return (
-                              <DroppableTimetableCell
-                                key={`${day}-${bp.period}`}
-                                day={day}
-                                period={bp.period}
-                                evalTone={evalTone}
-                              >
-                                {cellSlots.map((slot) => (
-                                  <DraggableMatrixLesson
-                                    key={slot.id}
-                                    slot={slot}
-                                    perspective={perspective}
-                                    teacherName={getUserName(slot.teacherId)}
-                                    status={report.slotStatusMap[slot.id] || 'green'}
-                                    reasons={report.slotReasonsMap[slot.id] || []}
-                                    onTogglePin={() =>
-                                      pushLessonsUpdate(
-                                        lessonsDraft.map((x) =>
-                                          x.id === slot.id ? { ...x, pinned: !x.pinned } : x
-                                        )
-                                      )
-                                    }
-                                    onRemove={() =>
-                                      pushLessonsUpdate(lessonsDraft.filter((x) => x.id !== slot.id))
-                                    }
-                                  />
-                                ))}
-                              </DroppableTimetableCell>
-                            );
-                          })}
+                          {STUDIO_DAYS.map((day) => (
+                            <th
+                              key={day}
+                              className="p-2.5 border-b border-r last:border-r-0 border-[var(--border-glass)] text-center font-bold"
+                            >
+                              {day}
+                            </th>
+                          ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {bellsDraft.map((bp) => (
+                          <tr
+                            key={bp.period}
+                            className="border-b last:border-b-0 border-[var(--border-glass)]"
+                          >
+                            <td className="p-2 border-r border-[var(--border-glass)] bg-[var(--surface-subtle)]/40 tabular-nums">
+                              <p className="font-bold">{bp.label}</p>
+                              <p className="text-[10px] text-[var(--text-muted)]">
+                                {bp.start} - {bp.end}
+                              </p>
+                            </td>
+                            {STUDIO_DAYS.map((day) => {
+                              const cellSlots = lessonsDraft.filter((l) => {
+                                if (l.day !== day || l.period !== bp.period) return false;
+                                return perspective === 'class'
+                                  ? l.className === activeClass
+                                  : l.teacherId === activeTeacherId;
+                              });
+                              const evalTone = activeDrag
+                                ? dragCellEvalMap[`${day}|${bp.period}`] || null
+                                : null;
+
+                              return (
+                                <DroppableTimetableCell
+                                  key={`${day}-${bp.period}`}
+                                  day={day}
+                                  period={bp.period}
+                                  evalTone={evalTone}
+                                >
+                                  {cellSlots.map((slot) => (
+                                    <DraggableMatrixLesson
+                                      key={slot.id}
+                                      slot={slot}
+                                      perspective={perspective}
+                                      teacherName={getUserName(slot.teacherId)}
+                                      status={report.slotStatusMap[slot.id] || 'green'}
+                                      reasons={report.slotReasonsMap[slot.id] || []}
+                                      onTogglePin={() =>
+                                        pushLessonsUpdate(
+                                          lessonsDraft.map((x) =>
+                                            x.id === slot.id ? { ...x, pinned: !x.pinned } : x
+                                          )
+                                        )
+                                      }
+                                      onRemove={() =>
+                                        pushLessonsUpdate(lessonsDraft.filter((x) => x.id !== slot.id))
+                                      }
+                                    />
+                                  ))}
+                                </DroppableTimetableCell>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </GlassCard>
 
                 {/* Live Conflict & Quality Assistant Feed */}

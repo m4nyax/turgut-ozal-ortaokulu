@@ -5,9 +5,9 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  Crown,
   LogOut,
   Shield,
-  ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
@@ -32,7 +32,7 @@ const ROLE_CARDS: {
     description:
       'Sınav Panosu & Kelebek Sistemi, personel & yetki yönetimi, duyurular, ders/nöbet programı, talepler, toplantılar ve güvenlik denetimi.',
     badge: 'Tam Yetki',
-    icon: ShieldCheck,
+    icon: Crown,
   },
   {
     role: 'admin',

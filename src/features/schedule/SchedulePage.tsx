@@ -323,27 +323,31 @@ export const SchedulePage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Mode Switcher (with right-edge fade-out & Drag-and-Drop Program Stüdyosu for Admins) */}
-      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: 'lessons', label: 'Ders Programı', badge: state.lessons.length },
-            ...(canSchedule
-              ? [{ id: 'studio' as const, label: 'Program Stüdyosu' }]
-              : []),
-            { id: 'duties', label: 'Nöbet & Defter', badge: state.duties.length },
-            { id: 'dyk', label: 'DYK / Etüt', badge: state.dykCourses.length },
-            {
-              id: 'substitutions',
-              label: 'Aylık İkame Özeti',
-              badge: substitutionSummary.reduce((s, x) => s + x.count, 0),
-            },
-          ]}
-        />
+      {/* Mode Switcher — Clean 2-row responsive stack so tabs and action buttons NEVER collide */}
+      <div className="no-print flex flex-col gap-2.5">
+        <div className="w-full min-w-0">
+          <SegmentedRail
+            value={tab}
+            onChange={setTab}
+            fadeRight={false}
+            className="flex-wrap sm:flex-nowrap"
+            items={[
+              { id: 'lessons', label: 'Ders Programı', badge: state.lessons.length },
+              ...(canSchedule
+                ? [{ id: 'studio' as const, label: 'Program Stüdyosu' }]
+                : []),
+              { id: 'duties', label: 'Nöbet & Defter', badge: state.duties.length },
+              { id: 'dyk', label: 'DYK / Etüt', badge: state.dykCourses.length },
+              {
+                id: 'substitutions',
+                label: 'Aylık İkame Özeti',
+                badge: substitutionSummary.reduce((s, x) => s + x.count, 0),
+              },
+            ]}
+          />
+        </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {tab === 'lessons' && (
             <>
               <div className="inline-flex p-0.5 rounded-2xl glass-pill">
@@ -569,77 +573,79 @@ export const SchedulePage: React.FC = () => {
               }
             />
           ) : lessonLayout === 'matrix' ? (
-            <GlassCard className="p-0 touch-scroll-x">
-              <table className="w-full border-collapse text-xs min-w-[680px]">
-                <thead>
-                  <tr className="bg-[var(--surface-subtle)]">
-                    <th className="p-2.5 border-b border-r border-[var(--border-glass)] text-left w-24">
-                      Ders Saati
-                    </th>
-                    {DAYS.map((day) => (
-                      <th
-                        key={day}
-                        className="p-2.5 border-b border-r last:border-r-0 border-[var(--border-glass)] text-center font-bold"
-                      >
-                        {day}
+            <GlassCard className="!p-0 overflow-hidden">
+              <div className="w-full overflow-x-auto touch-scroll-x">
+                <table className="w-full table-fixed border-collapse text-xs min-w-[680px]">
+                  <thead>
+                    <tr className="bg-[var(--surface-subtle)]">
+                      <th className="p-2.5 border-b border-r border-[var(--border-glass)] text-left w-[96px]">
+                        Ders Saati
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {periodsList.map((bp) => (
-                    <tr key={bp.period} className="border-b last:border-b-0 border-[var(--border-glass)]">
-                      <td className="p-2 border-r border-[var(--border-glass)] bg-[var(--surface-subtle)]/40 tabular-nums">
-                        <p className="font-bold">{bp.label}</p>
-                        <p className="text-[10px] text-[var(--text-muted)]">
-                          {bp.start} - {bp.end}
-                        </p>
-                      </td>
-                      {DAYS.map((day) => {
-                        const cellLessons = filteredAllLessons.filter(
-                          (l) => l.day === day && l.period === bp.period
-                        );
-                        return (
-                          <td
-                            key={day}
-                            className="p-1.5 border-r last:border-r-0 border-[var(--border-glass)] align-top space-y-1.5"
-                          >
-                            {cellLessons.map((les) => {
-                              const sub = les.substituteTeacherId
-                                ? state.users.find((u) => u.id === les.substituteTeacherId)
-                                : null;
-                              return (
-                                <div
-                                  key={les.id}
-                                  onClick={() => {
-                                    if (canSchedule) {
-                                      setSubModalLesson(les);
-                                      setSubNote(les.substitutionNote || '');
-                                    }
-                                  }}
-                                  className={`p-2 rounded-xl border text-[11px] ${
-                                    sub
-                                      ? 'bg-[var(--semantic-warning-bg)] border-[var(--semantic-warning-border)]'
-                                      : 'glass-pill'
-                                  } ${canSchedule ? 'cursor-pointer hover:border-[var(--border-strong)]' : ''}`}
-                                >
-                                  <div className="font-extrabold">
-                                    {les.className} • {les.subject}
-                                  </div>
-                                  <div className="text-[10px] text-[var(--text-secondary)] truncate">
-                                    {sub ? `İkame: ${sub.name}` : getUserName(les.teacherId)}
-                                    {les.room && les.room !== '-' ? ` (${les.room})` : ''}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </td>
-                        );
-                      })}
+                      {DAYS.map((day) => (
+                        <th
+                          key={day}
+                          className="p-2.5 border-b border-r last:border-r-0 border-[var(--border-glass)] text-center font-bold"
+                        >
+                          {day}
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {periodsList.map((bp) => (
+                      <tr key={bp.period} className="border-b last:border-b-0 border-[var(--border-glass)]">
+                        <td className="p-2 border-r border-[var(--border-glass)] bg-[var(--surface-subtle)]/40 tabular-nums">
+                          <p className="font-bold">{bp.label}</p>
+                          <p className="text-[10px] text-[var(--text-muted)]">
+                            {bp.start} - {bp.end}
+                          </p>
+                        </td>
+                        {DAYS.map((day) => {
+                          const cellLessons = filteredAllLessons.filter(
+                            (l) => l.day === day && l.period === bp.period
+                          );
+                          return (
+                            <td
+                              key={day}
+                              className="p-1.5 border-r last:border-r-0 border-[var(--border-glass)] align-top space-y-1.5"
+                            >
+                              {cellLessons.map((les) => {
+                                const sub = les.substituteTeacherId
+                                  ? state.users.find((u) => u.id === les.substituteTeacherId)
+                                  : null;
+                                return (
+                                  <div
+                                    key={les.id}
+                                    onClick={() => {
+                                      if (canSchedule) {
+                                        setSubModalLesson(les);
+                                        setSubNote(les.substitutionNote || '');
+                                      }
+                                    }}
+                                    className={`p-2 rounded-xl border text-[11px] ${
+                                      sub
+                                        ? 'bg-[var(--semantic-warning-bg)] border-[var(--semantic-warning-border)]'
+                                        : 'glass-pill'
+                                    } ${canSchedule ? 'cursor-pointer hover:border-[var(--border-strong)]' : ''}`}
+                                  >
+                                    <div className="font-extrabold truncate">
+                                      {les.className} • {les.subject}
+                                    </div>
+                                    <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                                      {sub ? `İkame: ${sub.name}` : getUserName(les.teacherId)}
+                                      {les.room && les.room !== '-' ? ` (${les.room})` : ''}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </GlassCard>
           ) : dayLessons.length === 0 ? (
             <EmptyState

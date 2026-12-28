@@ -45,7 +45,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
 
   const variants = {
     primary:
-      'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-semibold hover:bg-[var(--accent-hover)] active:scale-[0.97] shadow-[0_6px_20px_-4px_var(--accent-glow)] border border-black/10',
+      'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-bold hover:bg-[var(--accent-hover)] active:scale-[0.97] shadow-[0_6px_20px_-4px_var(--accent-glow)] border border-black/20 dark:border-black/15',
     secondary:
       'glass-pill text-[var(--text-primary)] font-medium hover:bg-[var(--surface-hover)] active:scale-[0.97]',
     outline:
@@ -83,7 +83,7 @@ export const GlassBadge: React.FC<{
 }> = ({ children, variant = 'default', className = '' }) => {
   const styles: Record<GlassBadgeVariant, string> = {
     default: 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border-[var(--border-glass)]',
-    lime: 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 font-semibold',
+    lime: 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/20 dark:border-black/10 font-bold',
     inverted:
       'bg-[var(--text-primary)] text-[var(--bg-primary)] border-[var(--text-primary)] font-semibold',
     outline: 'bg-transparent text-[var(--text-primary)] border-[var(--border-strong)]',
@@ -132,9 +132,9 @@ export function SegmentedRail<T extends string>({
             key={item.id}
             type="button"
             onClick={() => onChange(item.id)}
-            className={`shrink-0 min-h-[42px] px-4 py-1.5 rounded-2xl text-xs font-semibold border transition-[transform,background-color,color] duration-150 cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97] ${
+            className={`shrink-0 min-h-[42px] px-4 py-1.5 rounded-2xl text-xs font-semibold border transition-[transform,background-color,color] duration-150 cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97] whitespace-nowrap ${
               active
-                ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/15 shadow-sm'
+                ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/20 font-bold shadow-sm'
                 : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -164,40 +164,57 @@ export const GlassModal: React.FC<{
   subtitle?: string;
   children: React.ReactNode;
   maxWidth?: string;
-}> = ({ open, onClose, title, subtitle, children, maxWidth = 'max-w-lg' }) => {
+  zIndexClass?: string;
+}> = ({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  maxWidth = 'max-w-lg',
+  zIndexClass = 'z-[75]',
+}) => {
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onClose]);
 
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          className={`fixed inset-0 ${zIndexClass} isolate flex items-end sm:items-center justify-center p-0 sm:p-4`}
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm"
+            className="fixed inset-0 z-0 bg-black/72 backdrop-blur-md"
           />
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            initial={{ opacity: 0, y: 16, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className={`relative z-10 w-full ${maxWidth} glass-panel-strong rounded-t-3xl sm:rounded-3xl max-h-[90dvh] flex flex-col overflow-hidden safe-bottom`}
+            exit={{ opacity: 0, y: 10, scale: 0.985 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className={`relative z-10 w-full ${maxWidth} bg-[var(--bg-secondary)] border border-[var(--border-strong)] shadow-[var(--shadow-elevated)] rounded-t-3xl sm:rounded-3xl max-h-[90dvh] flex flex-col overflow-hidden safe-bottom`}
           >
             <div className="w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto mt-2.5 sm:hidden" />
-            <div className="flex items-start justify-between gap-3 px-5 py-3.5 sm:py-4 border-b border-[var(--border-glass)]">
-              <div className="min-w-0">
+            <div className="relative flex items-start justify-between gap-3 pl-5 pr-3.5 py-3.5 sm:py-4 border-b border-[var(--border-glass)]">
+              <div className="min-w-0 pr-1">
                 <h3 className="text-base font-bold text-[var(--text-primary)] leading-snug">
                   {title}
                 </h3>
@@ -209,7 +226,7 @@ export const GlassModal: React.FC<{
                 type="button"
                 onClick={onClose}
                 aria-label="Kapat"
-                className="w-11 h-11 -mr-1.5 -mt-1 rounded-2xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] active:scale-[0.95] cursor-pointer shrink-0 transition-transform"
+                className="w-9 h-9 -mt-0.5 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] active:scale-[0.95] cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>

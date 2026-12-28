@@ -331,69 +331,96 @@ export const TeacherExamDutiesView: React.FC = () => {
 
         {/* Interactive Availability Grid */}
         <GlassCard className="lg:col-span-5 space-y-3">
-          <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-glass)]">
-            <div>
-              <h3 className="text-sm font-bold">Gözetmenlik Müsaitlik Tercihim</h3>
-              <p className="text-[11px] text-[var(--text-secondary)]">
-                Uygun olmadığınız saat dilimlerine dokunarak kapatın.
-              </p>
-            </div>
-            {isLocked ? (
-              <GlassBadge variant="warning">
-                <Lock className="w-3 h-3" /> Kilitli
-              </GlassBadge>
-            ) : (
-              <span className="text-[11px] text-[var(--text-muted)]">
-                {savingCell ? 'Kaydediliyor...' : 'Anında kaydolur'}
-              </span>
-            )}
-          </div>
+          {(() => {
+            const isExempt = currentUser.canInvigilate === false;
+            const gridDisabled = isLocked || isExempt;
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-glass)]">
+                  <div>
+                    <h3 className="text-sm font-bold">Gözetmenlik Müsaitlik Tercihim</h3>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {isExempt
+                        ? 'Gözetmenlikten muaf olduğunuz için müsaitlik seçimi pasiftir.'
+                        : 'Uygun olmadığınız saat dilimlerine dokunarak kapatın.'}
+                    </p>
+                  </div>
+                  {isExempt ? (
+                    <GlassBadge variant="warning">
+                      <ShieldOff className="w-3 h-3" /> Muaf — Pasif
+                    </GlassBadge>
+                  ) : isLocked ? (
+                    <GlassBadge variant="warning">
+                      <Lock className="w-3 h-3" /> Kilitli
+                    </GlassBadge>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                      {savingCell ? 'Kaydediliyor...' : 'Anında kaydolur'}
+                    </span>
+                  )}
+                </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr>
-                  <th className="p-1.5 text-left text-[var(--text-secondary)] font-semibold">
-                    Saat
-                  </th>
-                  {WEEKDAYS.map((w) => (
-                    <th key={w.dow} className="p-1.5 text-center font-semibold">
-                      {w.short}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sessions.map((sess) => (
-                  <tr key={sess}>
-                    <td className="p-1.5 font-mono font-bold tabular-nums text-[var(--text-secondary)]">
-                      {sess}
-                    </td>
-                    {WEEKDAYS.map((w) => {
-                      const key = `DOW:${w.dow}|${sess}`;
-                      const closed = myUnavailSet.has(key);
-                      return (
-                        <td key={w.dow} className="p-1">
-                          <button
-                            type="button"
-                            disabled={isLocked}
-                            onClick={() => handleToggleAvailability(w.dow, sess)}
-                            className={`w-full min-h-[38px] rounded-xl border text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 ${
-                              closed
-                                ? 'bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)] border-[var(--semantic-danger-border)]'
-                                : 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)] border-[var(--semantic-success-border)]'
-                            }`}
-                          >
-                            {closed ? 'Kapalı' : 'Müsait'}
-                          </button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                {isExempt && (
+                  <div className="p-3 rounded-2xl bg-[var(--semantic-warning-bg)] border border-[var(--semantic-warning-border)] text-xs text-[var(--text-primary)] leading-relaxed">
+                    <strong>Bilgilendirme:</strong> Hesabınız okul idaresi tarafından{' '}
+                    <strong>Gözetmenlikten Muaf</strong> olarak tanımlandığı için otomatik sınav
+                    gözetmenliği ataması yapılmaz. Bu nedenle aşağıdaki müsaitlik saatleri
+                    değiştirilemez.
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead>
+                      <tr>
+                        <th className="p-1.5 text-left text-[var(--text-secondary)] font-semibold">
+                          Saat
+                        </th>
+                        {WEEKDAYS.map((w) => (
+                          <th key={w.dow} className="p-1.5 text-center font-semibold">
+                            {w.short}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sessions.map((sess) => (
+                        <tr key={sess}>
+                          <td className="p-1.5 font-mono font-bold tabular-nums text-[var(--text-secondary)]">
+                            {sess}
+                          </td>
+                          {WEEKDAYS.map((w) => {
+                            const key = `DOW:${w.dow}|${sess}`;
+                            const closed = myUnavailSet.has(key);
+                            return (
+                              <td key={w.dow} className="p-1">
+                                <button
+                                  type="button"
+                                  disabled={gridDisabled}
+                                  onClick={() => {
+                                    if (!gridDisabled) handleToggleAvailability(w.dow, sess);
+                                  }}
+                                  className={`w-full min-h-[38px] rounded-xl border text-[10px] font-bold transition-colors ${
+                                    isExempt
+                                      ? 'bg-[var(--surface-subtle)] text-[var(--text-muted)] border-[var(--border-glass)] opacity-60 cursor-not-allowed'
+                                      : closed
+                                      ? 'bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)] border-[var(--semantic-danger-border)] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed'
+                                      : 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)] border-[var(--semantic-success-border)] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed'
+                                  }`}
+                                >
+                                  {isExempt ? 'Muaf' : closed ? 'Kapalı' : 'Müsait'}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
         </GlassCard>
       </div>
     </div>
