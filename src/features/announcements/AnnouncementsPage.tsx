@@ -32,6 +32,7 @@ import {
   openAttachmentSafely,
   readAttachmentFile,
 } from '@/utils/imageCompressor';
+import { PollsTab } from '@/features/announcements/PollsTab';
 import { hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
 type FilterTab = 'all' | 'urgent' | 'admin' | 'teachers' | 'staff' | 'department';
@@ -64,6 +65,7 @@ export const AnnouncementsPage: React.FC = () => {
     confirmAction,
     notify,
   } = useApp();
+  const [section, setSection] = useState<'announcements' | 'polls'>('announcements');
   const [filter, setFilter] = useState<FilterTab>('all');
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -201,17 +203,15 @@ export const AnnouncementsPage: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Duyuru başlığı veya içerik ara..."
-            className={`${inputClass} pl-10`}
-          />
-        </div>
-        {canCreate && (
+        <SegmentedRail
+          value={section}
+          onChange={setSection}
+          items={[
+            { id: 'announcements', label: 'Duyurular', badge: filtered.length },
+            { id: 'polls', label: 'Hızlı Anket & Oylama', badge: state.polls.filter((p) => !p.closed).length || undefined },
+          ]}
+        />
+        {section === 'announcements' && canCreate && (
           <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
             <Plus className="w-4 h-4" />
             Yeni Duyuru Yayınla
@@ -219,9 +219,25 @@ export const AnnouncementsPage: React.FC = () => {
         )}
       </div>
 
-      <SegmentedRail value={filter} onChange={setFilter} items={FILTER_TABS} />
+      {section === 'polls' ? (
+        <PollsTab />
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Duyuru başlığı veya içerik ara..."
+                className={`${inputClass} pl-10`}
+              />
+            </div>
+            <SegmentedRail size="sm" value={filter} onChange={setFilter} items={FILTER_TABS} />
+          </div>
 
-      {filtered.length === 0 ? (
+          {filtered.length === 0 ? (
         <EmptyState
           icon={<Megaphone className="w-5 h-5" />}
           title="Duyuru bulunamadı"
@@ -399,6 +415,8 @@ export const AnnouncementsPage: React.FC = () => {
             );
           })}
         </div>
+          )}
+        </>
       )}
 
       {/* Create Announcement Modal */}

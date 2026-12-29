@@ -62,6 +62,35 @@ const SettingsPage = lazy(() =>
 const QrDeepLinkPage = lazy(() =>
   import('@/features/qr/QrDeepLinkPage').then((m) => ({ default: m.QrDeepLinkPage }))
 );
+const CampusPage = lazy(() =>
+  import('@/features/campus/CampusPage').then((m) => ({ default: m.CampusPage }))
+);
+const LibraryPage = lazy(() =>
+  import('@/features/library/LibraryPage').then((m) => ({ default: m.LibraryPage }))
+);
+const SpecialEdPage = lazy(() =>
+  import('@/features/special-ed/SpecialEdPage').then((m) => ({ default: m.SpecialEdPage }))
+);
+const EkDersPage = lazy(() =>
+  import('@/features/ek-ders/EkDersPage').then((m) => ({ default: m.EkDersPage }))
+);
+const AppointmentsPage = lazy(() =>
+  import('@/features/appointments/AppointmentsPage').then((m) => ({ default: m.AppointmentsPage }))
+);
+const PdrPage = lazy(() =>
+  import('@/features/pdr/PdrPage').then((m) => ({ default: m.PdrPage }))
+);
+const CommitteesPage = lazy(() =>
+  import('@/features/committees/CommitteesPage').then((m) => ({ default: m.CommitteesPage }))
+);
+const PublicTvBoardPage = lazy(() =>
+  import('@/features/tv-board/PublicTvBoardPage').then((m) => ({ default: m.PublicTvBoardPage }))
+);
+const PublicParentPortalPage = lazy(() =>
+  import('@/features/parent-portal/PublicParentPortalPage').then((m) => ({
+    default: m.PublicParentPortalPage,
+  }))
+);
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -126,6 +155,24 @@ const AppRoutes: React.FC = () => {
     );
   }
 
+  // Unauthenticated Corridor / Smartboard Digital TV Board (/pano — Module 7)
+  if (location.pathname === '/pano' || location.pathname === '/tv') {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <PublicTvBoardPage />
+      </Suspense>
+    );
+  }
+
+  // Unauthenticated Read-Only Parent Information Portal (/veli — Module 16)
+  if (location.pathname === '/veli') {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <PublicParentPortalPage />
+      </Suspense>
+    );
+  }
+
   const isAcademic =
     currentUser?.role === 'principal' ||
     currentUser?.role === 'admin' ||
@@ -175,6 +222,19 @@ const AppRoutes: React.FC = () => {
                 <Route
                   path="/students"
                   element={isAcademic ? <StudentsPage /> : <Navigate to="/" replace />}
+                />
+                <Route path="/campus" element={<CampusPage />} />
+                <Route path="/library" element={<LibraryPage />} />
+                <Route path="/special-ed" element={<SpecialEdPage />} />
+                <Route
+                  path="/pdr"
+                  element={isAcademic ? <PdrPage /> : <Navigate to="/" replace />}
+                />
+                <Route path="/committees" element={<CommitteesPage />} />
+                <Route path="/appointments" element={<AppointmentsPage />} />
+                <Route
+                  path="/ek-ders"
+                  element={isAcademic ? <EkDersPage /> : <Navigate to="/" replace />}
                 />
                 <Route path="/tasks" element={<TasksPage />} />
                 <Route path="/requests" element={<RequestsPage />} />

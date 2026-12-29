@@ -31,6 +31,7 @@ import { StudentOperationalLogType, StudentRecord } from '@/types';
 import { getTodayTurkishDay, getTurkeyTodayIso } from '@/utils/format';
 import { hasPermission } from '@/utils/rbac';
 import { AttendanceModal, AttendanceModalTarget } from '@/features/students/AttendanceModal';
+import { DutyStudentsAndBusesTab, LgsAnalysisTab } from '@/features/students/LgsAndDismissalTabs';
 import { StudentQuickSlipModal } from '@/features/students/StudentQuickSlipModal';
 
 const LOG_LABELS: Record<StudentOperationalLogType, { label: string; variant: 'warning' | 'danger' | 'info' | 'lime' }> = {
@@ -53,7 +54,7 @@ export const StudentsPage: React.FC = () => {
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'roster' | 'attendance' | 'slips'>('roster');
+  const [tab, setTab] = useState<'roster' | 'attendance' | 'slips' | 'lgs' | 'duty_bus'>('roster');
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [query, setQuery] = useState('');
 
@@ -369,9 +370,11 @@ export const StudentsPage: React.FC = () => {
             fadeRight={false}
             className="flex-wrap sm:flex-nowrap"
             items={[
-              { id: 'roster', label: 'Sınıf Öğrenci Listeleri', badge: state.students.length },
-              { id: 'attendance', label: 'Günlük Yoklama Özeti', badge: todayAttendance.length || undefined },
-              { id: 'slips', label: 'Geç Kağıdı & Revir Kayıtları', badge: todayLogs.length || undefined },
+              { id: 'roster', label: 'Sınıf Listeleri', badge: state.students.length },
+              { id: 'attendance', label: 'Yoklama Özeti', badge: todayAttendance.length || undefined },
+              { id: 'slips', label: 'Geç Kağıdı & Revir', badge: todayLogs.length || undefined },
+              { id: 'lgs', label: 'LGS & Deneme Analizi', badge: state.lgsTrials.length || undefined },
+              { id: 'duty_bus', label: 'Nöbetçi Öğrenci & Servis', badge: state.schoolBuses.length || undefined },
             ]}
           />
         </div>
@@ -741,6 +744,9 @@ export const StudentsPage: React.FC = () => {
           )}
         </div>
       )}
+
+      {tab === 'lgs' && <LgsAnalysisTab />}
+      {tab === 'duty_bus' && <DutyStudentsAndBusesTab />}
 
       {/* ADD / EDIT SINGLE STUDENT MODAL */}
       <GlassModal

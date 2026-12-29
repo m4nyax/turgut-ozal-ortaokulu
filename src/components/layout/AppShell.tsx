@@ -4,14 +4,21 @@ import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
   AlertTriangle,
   Bell,
+  BookOpen,
+  Building2,
+  Calculator,
+  CalendarClock,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
   FileText,
+  FolderKanban,
   GraduationCap,
+  HeartHandshake,
   LayoutDashboard,
+  Lock,
   LogOut,
   Megaphone,
   MessageSquare,
@@ -24,6 +31,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Tv,
   Users,
   UsersRound,
   Wrench,
@@ -41,7 +49,13 @@ interface NavItem {
   path: string;
   label: string;
   shortLabel: string;
-  group: 'Günlük Akış' | 'Akademik & Sınav' | 'Operasyon & Evrak' | 'İletişim' | 'Yönetim';
+  group:
+    | 'Günlük Akış'
+    | 'Akademik & Sınav'
+    | 'Okul Yaşamı & Tesis'
+    | 'Operasyon & Evrak'
+    | 'İletişim'
+    | 'Yönetim';
   icon: React.FC<{ className?: string }>;
   badge?: number;
   badgeTone?: 'lime' | 'danger' | 'warning';
@@ -50,16 +64,23 @@ interface NavItem {
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Genel Bakış',
   '/exams': 'Sınav Panosu',
-  '/announcements': 'Duyurular',
+  '/announcements': 'Duyurular & Anketler',
   '/schedule': 'Ders Programı & Nöbet',
-  '/students': 'Öğrenci Listeleri',
+  '/students': 'Öğrenci, LGS & Servis',
+  '/campus': 'Mekan & Temiz Sınıflar',
+  '/library': 'Okul Kütüphanesi',
+  '/special-ed': 'Anasınıfı & Özel Eğitim',
+  '/pdr': 'PDR & Rehberlik',
+  '/committees': 'Kurul, Kulüp & Projeler',
+  '/appointments': 'Veli Randevu Takvimi',
+  '/ek-ders': 'Ek Ders & KBS Puantaj',
   '/tasks': 'Arıza & İş Emirleri',
-  '/requests': 'Talep & Evrak',
+  '/requests': 'Talep, Evrak & Şablon',
   '/meetings': 'Zümre & Toplantılar',
   '/safety': 'Güvenlik & Ziyaretçi',
   '/directory': 'Okul İçi Rehber',
   '/messages': 'Mesajlar',
-  '/admin': 'Yetki & Personel',
+  '/admin': 'Yetki, Zil & Denetim',
   '/settings': 'Ayarlar',
 };
 
@@ -242,12 +263,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     },
     {
       path: '/announcements',
-      label: 'Duyurular',
+      label: 'Duyurular & Anketler',
       shortLabel: 'Duyuru',
       group: 'Günlük Akış',
       icon: Megaphone,
       badge: unreadAnnouncementsCount,
       badgeTone: 'lime',
+    },
+    {
+      path: '/pano',
+      label: 'Canlı TV Pano',
+      shortLabel: 'TV Pano',
+      group: 'Günlük Akış',
+      icon: Tv,
     },
     ...(showExamsNav
       ? [
@@ -273,13 +301,66 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ? [
           {
             path: '/students',
-            label: 'Öğrenci Listeleri',
+            label: 'Öğrenci, LGS & Servis',
             shortLabel: 'Öğrenciler',
             group: 'Akademik & Sınav' as const,
             icon: GraduationCap,
           },
+          {
+            path: '/pdr',
+            label: 'PDR & Rehberlik',
+            shortLabel: 'PDR',
+            group: 'Akademik & Sınav' as const,
+            icon: Lock,
+            badge: state.pdrReferrals.filter((r) => r.status === 'Bekliyor').length || undefined,
+            badgeTone: 'warning' as const,
+          },
+          {
+            path: '/ek-ders',
+            label: 'Ek Ders & KBS',
+            shortLabel: 'Ek Ders',
+            group: 'Operasyon & Evrak' as const,
+            icon: Calculator,
+          },
         ]
       : []),
+    {
+      path: '/campus',
+      label: 'Mekan & Temiz Sınıflar',
+      shortLabel: 'Kampüs',
+      group: 'Okul Yaşamı & Tesis',
+      icon: Building2,
+    },
+    {
+      path: '/library',
+      label: 'Okul Kütüphanesi',
+      shortLabel: 'Kütüphane',
+      group: 'Okul Yaşamı & Tesis',
+      icon: BookOpen,
+    },
+    {
+      path: '/special-ed',
+      label: 'Anasınıfı & Özel Eğitim',
+      shortLabel: 'Özel Eğt.',
+      group: 'Okul Yaşamı & Tesis',
+      icon: HeartHandshake,
+    },
+    {
+      path: '/committees',
+      label: 'Kurul, Kulüp & Projeler',
+      shortLabel: 'Projeler',
+      group: 'Okul Yaşamı & Tesis',
+      icon: FolderKanban,
+    },
+    {
+      path: '/appointments',
+      label: 'Veli Randevu Takvimi',
+      shortLabel: 'Randevu',
+      group: 'Okul Yaşamı & Tesis',
+      icon: CalendarClock,
+      badge: state.parentAppointments.filter((a) => a.status === 'Bekliyor').length || undefined,
+      badgeTone: 'lime',
+    },
     {
       path: '/tasks',
       label: 'Arıza & İş Emirleri',
@@ -291,7 +372,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     },
     {
       path: '/requests',
-      label: 'Talep & Evrak',
+      label: 'Talep, Evrak & Şablon',
       shortLabel: 'Talep',
       group: 'Operasyon & Evrak',
       icon: FileText,
@@ -334,7 +415,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ? [
           {
             path: '/admin',
-            label: 'Yetki & Personel',
+            label: 'Yetki, Zil & Denetim',
             shortLabel: 'Yetki',
             group: 'Yönetim' as const,
             icon: ShieldCheck,
@@ -351,7 +432,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   ];
 
   const groupedNav = (
-    ['Günlük Akış', 'Akademik & Sınav', 'Operasyon & Evrak', 'İletişim', 'Yönetim'] as const
+    [
+      'Günlük Akış',
+      'Akademik & Sınav',
+      'Okul Yaşamı & Tesis',
+      'Operasyon & Evrak',
+      'İletişim',
+      'Yönetim',
+    ] as const
   )
     .map((group) => ({
       group,

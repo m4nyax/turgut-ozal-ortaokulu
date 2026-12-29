@@ -1,5 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, Plus, RotateCcw, Save, Search, ShieldCheck, Trash2, UserCog, UserPlus } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Clock,
+  Copy,
+  Database,
+  ExternalLink,
+  History,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserCog,
+  UserPlus,
+} from 'lucide-react';
 import {
   GlassBadge,
   GlassButton,
@@ -10,9 +26,20 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
-import { TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
+import { TurkishDateInput, TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
-import { BellPeriod, PermissionKey, RolePermissionMatrix, StaffType, User, UserRole } from '@/types';
+import { apiClient } from '@/services/apiClient';
+import {
+  AuditLogEntry,
+  BellConfig,
+  BellPeriod,
+  PermissionKey,
+  RolePermissionMatrix,
+  StaffType,
+  StorageStatsDTO,
+  User,
+  UserRole,
+} from '@/types';
 import { ALL_PERMISSIONS, getRoleLabel, getUserBranches, hasPermission } from '@/utils/rbac';
 
 const MEB_BRANCH_SUGGESTIONS = [
@@ -58,12 +85,13 @@ export const AdminManagementPage: React.FC = () => {
     createUser,
     updateUser,
     updateRolePermissions,
-    updateBellSchedule,
+    updateBellConfig,
+    runEcosystemAction,
     confirmAction,
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'users' | 'roles' | 'bells'>('users');
+  const [tab, setTab] = useState<'users' | 'roles' | 'bells' | 'audit' | 'parent_codes'>('users');
   const [searchQuery, setSearchQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -101,8 +129,42 @@ export const AdminManagementPage: React.FC = () => {
   const [rolePermDirty, setRolePermDirty] = useState(false);
   const [savingPerms, setSavingPerms] = useState(false);
 
-  // Bell schedule local editor
-  const [bells, setBells] = useState<BellPeriod[]>(() => state.bellSchedule);
+  // Dual-shift Bell schedule local editor (Module 1)
+  const [bellDraft, setBellDraft] = useState<BellConfig>(() => state.bellConfig);
+  const [bellShiftView, setBellShiftView] = useState<'morning' | 'afternoon'>('morning');
+
+  // Audit Trail & SQLite health state (Module 15)
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [storageStats, setStorageStats] = useState<StorageStatsDTO | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('all');
+
+  // Parent Access Code generator state (Module 16)
+  const [codeClassFilter, setCodeClassFilter] = useState('');
+
+  const loadAuditLogs = useCallback(async () => {
+    setAuditLoading(true);
+    try {
+      const res = await apiClient.getAuditLogs({
+        limit: 120,
+        action: auditActionFilter,
+        search: auditSearch.trim() || undefined,
+      });
+      setAuditLogs(res.logs);
+      setStorageStats(res.stats);
+    } catch {
+      // handled silently
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [auditActionFilter, auditSearch]);
+
+  useEffect(() => {
+    if (tab === 'audit') {
+      void loadAuditLogs();
+    }
+  }, [tab, loadAuditLogs]);
 
   const hasUnsavedPerms = useMemo(
     () => !arePermMatricesEqual(rolePermDraft, state.rolePermissions),
@@ -266,30 +328,53 @@ export const AdminManagementPage: React.FC = () => {
       const [h, m] = (hhmm || '').split(':').map(Number);
       return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : -1;
     };
-    for (let i = 0; i < bells.length; i++) {
-      const s = toMin(bells[i].start);
-      const e = toMin(bells[i].end);
-      if (s < 0 || e < 0 || s >= e) {
-        notify(
-          'Geçersiz zil saati',
-          `"${bells[i].label}" için başlangıç saati bitiş saatinden önce olmalıdır.`,
-          'normal',
-          'warning'
-        );
-        return;
+    const validateList = (list: BellPeriod[], labelPrefix: string): boolean => {
+      for (let i = 0; i < list.length; i++) {
+        const s = toMin(list[i].start);
+        const e = toMin(list[i].end);
+        if (s < 0 || e < 0 || s >= e) {
+          notify(
+            'Geçersiz zil saati',
+            `${labelPrefix} "${list[i].label}" için başlangıç saati bitiş saatinden önce olmalıdır.`,
+            'normal',
+            'warning'
+          );
+          return false;
+        }
+        if (i > 0 && s < toMin(list[i - 1].end)) {
+          notify(
+            'Zil saati çakışıyor',
+            `${labelPrefix} "${list[i].label}" (${list[i].start}) önceki dersin bitişinden (${list[i - 1].end}) önce başlayamaz.`,
+            'normal',
+            'warning'
+          );
+          return false;
+        }
       }
-      if (i > 0 && s < toMin(bells[i - 1].end)) {
-        notify(
-          'Zil saati çakışıyor',
-          `"${bells[i].label}" (${bells[i].start}) önceki dersin bitişinden (${bells[i - 1].end}) önce başlayamaz.`,
-          'normal',
-          'warning'
-        );
-        return;
-      }
-    }
-    await updateBellSchedule(bells);
+      return true;
+    };
+    if (!validateList(bellDraft.morningSchedule, 'Sabahçı')) return;
+    if (bellDraft.shiftMode === 'dual' && !validateList(bellDraft.afternoonSchedule, 'Öğleci')) return;
+    await updateBellConfig(bellDraft);
   };
+
+  const activeBellPeriods =
+    bellShiftView === 'afternoon' && bellDraft.shiftMode === 'dual'
+      ? bellDraft.afternoonSchedule
+      : bellDraft.morningSchedule;
+
+  const setActiveBellPeriods = (updater: (prev: BellPeriod[]) => BellPeriod[]) => {
+    setBellDraft((prev) => {
+      if (bellShiftView === 'afternoon' && prev.shiftMode === 'dual') {
+        return { ...prev, afternoonSchedule: updater(prev.afternoonSchedule) };
+      }
+      return { ...prev, morningSchedule: updater(prev.morningSchedule) };
+    });
+  };
+
+  const studentClasses = Array.from(new Set(state.students.map((s) => s.className).filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b, 'tr-TR')
+  );
 
   const toggleRolePerm = (targetRole: UserRole, perm: PermissionKey) => {
     setRolePermDirty(true);
@@ -329,18 +414,24 @@ export const AdminManagementPage: React.FC = () => {
         <SegmentedRail
           value={tab}
           onChange={(next) => {
-            if (next === 'bells') setBells(state.bellSchedule);
+            if (next === 'bells') setBellDraft(state.bellConfig);
             if (next === 'roles' && !hasUnsavedPerms) setRolePermDraft(state.rolePermissions);
             setTab(next);
           }}
           items={[
-            { id: 'users', label: 'Personel & Sorumluluklar', badge: state.users.length },
+            { id: 'users', label: 'Personel', badge: state.users.length },
             {
               id: 'roles',
-              label: 'Rol Yetki Matrisi',
-              badge: hasUnsavedPerms ? 'Kaydedilmedi' : undefined,
+              label: 'Yetki Matrisi',
+              badge: hasUnsavedPerms ? 'Taslak' : undefined,
             },
-            { id: 'bells', label: 'Zil Saatleri', badge: state.bellSchedule.length },
+            {
+              id: 'bells',
+              label: 'Zil & İkili Öğretim',
+              badge: state.bellConfig.shiftMode === 'dual' ? 'İkili' : 'Tekli',
+            },
+            { id: 'audit', label: 'SQLite & Denetim Logu' },
+            { id: 'parent_codes', label: 'Veli Erişim Kodları', badge: state.parentAccessCodes.length },
           ]}
         />
 
@@ -507,30 +598,85 @@ export const AdminManagementPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: BELL SCHEDULE (24h Turkish SS:DD + Compact Confirmed Delete Icon) */}
+      {/* TAB 3: DUAL-SHIFT BELL SCHEDULE (MODÜL 1 — SABAHÇI 6-8 / ÖĞLECİ 5-7) */}
       {tab === 'bells' && (
         <GlassCard className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
-                Okul Zil Saatleri (24 Saat • Canlı Geri Sayım & Sınav Seansları)
+                İkili Öğretim (Sabahçı / Öğleci) & Zil Saatleri
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Üst bardaki canlı ders/teneffüs göstergesi ve Sınav Panosu seansları bu 24 saatlik dilimleri baz alır.
+                Sabahçı (6-8. sınıflar, 07:50–13:30) ve Öğleci (5-7. sınıflar, 13:40–19:20) ayrı zil planı. Üst bar, Ders Programı, Nöbet ve Canlı TV Pano bu ayarı kullanır.
               </p>
             </div>
+            <SegmentedRail
+              size="sm"
+              value={bellDraft.shiftMode}
+              onChange={(m) => setBellDraft((prev) => ({ ...prev, shiftMode: m }))}
+              items={[
+                { id: 'dual', label: 'İkili Öğretim' },
+                { id: 'single', label: 'Tekli Öğretim' },
+              ]}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className={labelClass}>Sabahçı Etiketi</label>
+              <input
+                type="text"
+                value={bellDraft.morningLabel}
+                onChange={(e) => setBellDraft((p) => ({ ...p, morningLabel: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+            {bellDraft.shiftMode === 'dual' && (
+              <div>
+                <label className={labelClass}>Öğleci Etiketi</label>
+                <input
+                  type="text"
+                  value={bellDraft.afternoonLabel}
+                  onChange={(e) => setBellDraft((p) => ({ ...p, afternoonLabel: e.target.value }))}
+                  className={inputClass}
+                />
+              </div>
+            )}
+            <div>
+              <label className={labelClass}>LGS Sınav Tarihi (TV Pano Geri Sayımı)</label>
+              <TurkishDateInput
+                value={bellDraft.lgsDate || '2027-06-06'}
+                onChange={(val) => setBellDraft((p) => ({ ...p, lgsDate: val }))}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-glass)]">
+            {bellDraft.shiftMode === 'dual' ? (
+              <SegmentedRail
+                size="sm"
+                value={bellShiftView}
+                onChange={setBellShiftView}
+                items={[
+                  { id: 'morning', label: `Sabahçı (${bellDraft.morningSchedule.length} Ders)` },
+                  { id: 'afternoon', label: `Öğleci (${bellDraft.afternoonSchedule.length} Ders)` },
+                ]}
+              />
+            ) : (
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">Günlük Ders Dilimleri</span>
+            )}
             <GlassButton
               size="sm"
               variant="secondary"
               onClick={() =>
-                setBells((prev) => [
+                setActiveBellPeriods((prev) => [
                   ...prev,
                   {
                     period: prev.length + 1,
                     label: `${prev.length + 1}. Ders`,
-                    start: '15:00',
-                    end: '15:40',
+                    start: bellShiftView === 'afternoon' ? '19:30' : '13:40',
+                    end: bellShiftView === 'afternoon' ? '20:10' : '14:20',
                   },
                 ])
               }
@@ -541,9 +687,9 @@ export const AdminManagementPage: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            {bells.map((b, idx) => (
+            {activeBellPeriods.map((b, idx) => (
               <div
-                key={idx}
+                key={`${bellShiftView}-${idx}`}
                 className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_1fr_auto] gap-2.5 p-3 rounded-2xl glass-pill items-end"
               >
                 <div>
@@ -554,7 +700,7 @@ export const AdminManagementPage: React.FC = () => {
                     type="text"
                     value={b.label}
                     onChange={(e) =>
-                      setBells((prev) =>
+                      setActiveBellPeriods((prev) =>
                         prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x))
                       )
                     }
@@ -570,7 +716,7 @@ export const AdminManagementPage: React.FC = () => {
                     value={b.start}
                     ariaLabel={`${b.label} Başlangıç Saati`}
                     onChange={(next) =>
-                      setBells((prev) =>
+                      setActiveBellPeriods((prev) =>
                         prev.map((x, i) => (i === idx ? { ...x, start: next } : x))
                       )
                     }
@@ -585,7 +731,7 @@ export const AdminManagementPage: React.FC = () => {
                     value={b.end}
                     ariaLabel={`${b.label} Bitiş Saati`}
                     onChange={(next) =>
-                      setBells((prev) =>
+                      setActiveBellPeriods((prev) =>
                         prev.map((x, i) => (i === idx ? { ...x, end: next } : x))
                       )
                     }
@@ -603,7 +749,7 @@ export const AdminManagementPage: React.FC = () => {
                       danger: true,
                     });
                     if (ok) {
-                      setBells((prev) =>
+                      setActiveBellPeriods((prev) =>
                         prev
                           .filter((_, i) => i !== idx)
                           .map((item, nIdx) => ({ ...item, period: nIdx + 1 }))
@@ -620,8 +766,239 @@ export const AdminManagementPage: React.FC = () => {
 
           <div className="flex justify-end">
             <GlassButton variant="primary" onClick={handleSaveBellSchedule}>
-              Zil Saatlerini Kaydet & Senkronize Et
+              <Save className="w-4 h-4" />
+              İkili Öğretim & Zil Saatlerini Kaydet
             </GlassButton>
+          </div>
+        </GlassCard>
+      )}
+
+      {/* TAB 4: SQLITE STORAGE & AUDIT TRAIL (MODÜL 15) */}
+      {tab === 'audit' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <GlassCard>
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Veritabanı Motoru</p>
+              <p className="text-sm font-extrabold mt-1 flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-[var(--accent-ink)]" />
+                {storageStats?.engine || 'SQLite (WAL)'}
+              </p>
+            </GlassCard>
+            <GlassCard>
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Yazma Modu</p>
+              <p className="text-sm font-extrabold mt-1 text-emerald-500">
+                {storageStats?.journalMode || 'WAL'} • ACID Güvenli
+              </p>
+            </GlassCard>
+            <GlassCard>
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Veritabanı Boyutu</p>
+              <p className="text-sm font-extrabold mt-1 tabular-nums">
+                {storageStats ? `${(storageStats.sizeBytes / 1024).toFixed(1)} KB` : '—'}
+              </p>
+            </GlassCard>
+            <GlassCard>
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Toplam Denetim Kaydı</p>
+              <p className="text-sm font-extrabold mt-1 tabular-nums">
+                {storageStats?.auditLogCount ?? auditLogs.length} İşlem
+              </p>
+            </GlassCard>
+          </div>
+
+          <GlassCard className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <History className="w-4 h-4 text-[var(--accent-ink)]" />
+                Kurumsal Denetim Kaydı (Audit Trail)
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  placeholder="İşlem veya kullanıcı ara..."
+                  className={`${inputClass} !w-48 !py-2`}
+                />
+                <select
+                  value={auditActionFilter}
+                  onChange={(e) => setAuditActionFilter(e.target.value)}
+                  className={`${inputClass} !w-36 !py-2`}
+                >
+                  <option value="all">Tüm İşlemler</option>
+                  <option value="CREATE">Oluşturma</option>
+                  <option value="UPDATE">Güncelleme</option>
+                  <option value="DELETE">Silme</option>
+                  <option value="QR_VERIFY">QR Doğrulama</option>
+                  <option value="MIGRATE">Veritabanı Geçişi</option>
+                </select>
+                <GlassButton size="sm" variant="secondary" onClick={loadAuditLogs}>
+                  <RefreshCw className={`w-3.5 h-3.5 ${auditLoading ? 'animate-spin' : ''}`} />
+                  Yenile
+                </GlassButton>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-glass)] text-left text-[var(--text-secondary)]">
+                    <th className="py-2 pr-3">Tarih / Saat</th>
+                    <th className="py-2 pr-3">Kullanıcı</th>
+                    <th className="py-2 pr-3">İşlem</th>
+                    <th className="py-2 pr-3">Modül</th>
+                    <th className="py-2">Açıklama</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-glass)]">
+                  {auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-[var(--text-secondary)]">
+                        Henüz denetim kaydı bulunmuyor.
+                      </td>
+                    </tr>
+                  ) : (
+                    auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-[var(--surface-hover)]">
+                        <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-[var(--text-secondary)]">
+                          {new Date(log.timestamp).toLocaleString('tr-TR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: false,
+                          })}
+                        </td>
+                        <td className="py-2 pr-3 font-semibold whitespace-nowrap">{log.actorName}</td>
+                        <td className="py-2 pr-3">
+                          <GlassBadge
+                            variant={
+                              log.action === 'DELETE'
+                                ? 'danger'
+                                : log.action === 'CREATE'
+                                ? 'success'
+                                : 'info'
+                            }
+                          >
+                            {log.action}
+                          </GlassBadge>
+                        </td>
+                        <td className="py-2 pr-3 text-[var(--text-secondary)] whitespace-nowrap">{log.entityType}</td>
+                        <td className="py-2">{log.summary}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {/* TAB 5: PARENT PORTAL ACCESS CODES (MODÜL 16) */}
+      {tab === 'parent_codes' && (
+        <GlassCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
+                Veli Bilgilendirme Portalı Erişim Kodları (/veli)
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Şifre yükü olmadan velilerin yalnızca kendi çocuğunun sınav tarihleri, devamsızlık özeti, servis bilgisi ve öğretmen randevu saatlerini görmesini sağlar.
+              </p>
+            </div>
+            <GlassButton
+              size="sm"
+              variant="secondary"
+              onClick={() => window.open('/veli', '_blank', 'noopener,noreferrer')}
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Veli Portalını Aç
+            </GlassButton>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2.5 pt-2 border-t border-[var(--border-glass)]">
+            <div className="min-w-[180px]">
+              <label className={labelClass}>Şubeye Toplu Kod Üret</label>
+              <select
+                value={codeClassFilter}
+                onChange={(e) => setCodeClassFilter(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">Şube seçin...</option>
+                {studentClasses.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <GlassButton
+              size="sm"
+              variant="primary"
+              disabled={!codeClassFilter}
+              onClick={async () => {
+                await runEcosystemAction(
+                  () => apiClient.generateParentCodes({ className: codeClassFilter }),
+                  {
+                    title: 'Veli Kodları Hazır',
+                    description: `${codeClassFilter} şubesi için veli erişim kodları oluşturuldu.`,
+                  }
+                );
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Şube İçin Kod Üret
+            </GlassButton>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {state.parentAccessCodes.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)] col-span-full py-4 text-center">
+                Henüz veli erişim kodu oluşturulmadı. Öğrenci Listeleri’ne öğrenci ekledikten sonra yukarıdan şube seçerek tek tıkla kod üretin.
+              </p>
+            ) : (
+              state.parentAccessCodes.map((pc) => (
+                <div
+                  key={pc.id}
+                  className="p-3 rounded-2xl glass-pill flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold truncate">
+                      {pc.studentName} <span className="text-[var(--text-muted)]">({pc.className})</span>
+                    </p>
+                    <p className="text-xs font-mono font-extrabold text-[var(--accent-ink)] mt-0.5">
+                      {pc.code}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      title="Kodu Kopyala"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(pc.code);
+                        notify('Kod Kopyalandı', `${pc.studentName}: ${pc.code}`, 'normal', 'success');
+                      }}
+                      className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center cursor-pointer hover:bg-[var(--surface-hover)]"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Kodu İptal Et"
+                      onClick={() =>
+                        runEcosystemAction(() => apiClient.deleteParentCode(pc.id), {
+                          title: 'Kod İptal Edildi',
+                        })
+                      }
+                      className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center cursor-pointer text-[var(--text-secondary)] hover:text-[var(--semantic-danger)]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </GlassCard>
       )}

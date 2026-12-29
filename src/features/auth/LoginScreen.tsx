@@ -123,7 +123,22 @@ export const LoginScreen: React.FC = () => {
             </GlassButton>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-[var(--border-glass)] flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+          <div className="mt-5 pt-4 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <a
+              href="/veli"
+              className="px-3 py-1.5 rounded-xl glass-pill font-semibold hover:bg-[var(--surface-hover)] transition-colors"
+            >
+              Veli Bilgilendirme Portalı
+            </a>
+            <a
+              href="/pano"
+              className="px-3 py-1.5 rounded-xl glass-pill font-semibold hover:bg-[var(--surface-hover)] transition-colors"
+            >
+              Canlı TV Pano
+            </a>
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5" />
               KVKK Uyumlu • Canlı Senkron
@@ -134,7 +149,7 @@ export const LoginScreen: React.FC = () => {
       </motion.div>
 
       <div className="text-center text-[11px] text-[var(--text-muted)]">
-        Turgut Özal Ortaokulu • Pursaklar, Ankara
+        Turgut Özal Ortaokulu • Pursaklar, Ankara (Kurum Kodu: 725531)
       </div>
     </div>
   );

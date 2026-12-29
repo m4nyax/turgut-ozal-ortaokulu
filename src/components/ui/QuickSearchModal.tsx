@@ -5,18 +5,24 @@ import {
   ArrowRight,
   BookOpen,
   Building2,
+  Calculator,
+  CalendarClock,
   CalendarDays,
   ClipboardCheck,
   ClipboardList,
   FileText,
+  FolderKanban,
   GraduationCap,
+  HeartHandshake,
   LayoutDashboard,
+  Lock,
   Megaphone,
   MessageSquare,
   Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Tv,
   Users,
   Wrench,
   X,
@@ -62,22 +68,32 @@ export const QuickSearchModal: React.FC<{
   const pages = useMemo(
     () => [
       { to: '/', label: 'Genel Bakış', icon: LayoutDashboard },
+      { to: '/announcements', label: 'Duyurular & Anketler', icon: Megaphone },
+      { to: '/pano', label: 'Canlı Dijital TV Pano', icon: Tv },
       ...(isAcademic
         ? [{ to: '/exams', label: currentUser?.role === 'teacher' ? 'Sınav Görevlerim' : 'Sınav Panosu', icon: ClipboardCheck }]
         : []),
       { to: '/schedule', label: 'Ders Programı & Nöbet', icon: CalendarDays },
       ...(isAcademic
-        ? [{ to: '/students', label: 'Öğrenci Listeleri', icon: GraduationCap }]
+        ? [
+            { to: '/students', label: 'Öğrenci, LGS & Servis', icon: GraduationCap },
+            { to: '/pdr', label: 'PDR & Rehberlik', icon: Lock },
+            { to: '/ek-ders', label: 'Ek Ders & KBS Puantaj', icon: Calculator },
+          ]
         : []),
-      { to: '/announcements', label: 'Duyurular', icon: Megaphone },
+      { to: '/campus', label: 'Mekan & Temiz Sınıflar', icon: Building2 },
+      { to: '/library', label: 'Okul Kütüphanesi', icon: BookOpen },
+      { to: '/special-ed', label: 'Anasınıfı & Özel Eğitim', icon: HeartHandshake },
+      { to: '/committees', label: 'Kurul, Kulüp & Projeler', icon: FolderKanban },
+      { to: '/appointments', label: 'Veli Randevu Takvimi', icon: CalendarClock },
       { to: '/tasks', label: 'Arıza & İş Emirleri', icon: Wrench },
-      { to: '/requests', label: 'Talep & Evrak', icon: FileText },
+      { to: '/requests', label: 'Talep, Evrak & Şablon', icon: FileText },
       { to: '/meetings', label: 'Zümre & Toplantılar', icon: ClipboardList },
       { to: '/safety', label: 'Güvenlik & Ziyaretçi', icon: ShieldAlert },
       { to: '/directory', label: 'Okul İçi Rehber', icon: Users },
       { to: '/messages', label: 'Mesajlar', icon: MessageSquare },
       ...(canStaffManage
-        ? [{ to: '/admin', label: 'Yetki & Personel', icon: ShieldCheck }]
+        ? [{ to: '/admin', label: 'Yetki, Zil & Denetim', icon: ShieldCheck }]
         : []),
       { to: '/settings', label: 'Ayarlar', icon: Settings },
     ],

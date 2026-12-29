@@ -1,23 +1,50 @@
 import {
   Announcement,
+  AnnouncementAudience,
   AppPreferences,
   AppState,
+  AuditLogEntry,
+  BellConfig,
   BellPeriod,
+  BepPlanRecord,
   ChatMessage,
   ChatMessageReply,
+  CleaningCheckItem,
+  CleanlinessScore,
+  CommitteeKind,
   DayOfWeek,
   DutySlot,
+  DutyStudentAssignment,
+  EkDersAdjustment,
+  EkDersTeacherRow,
   ExamPanelState,
   ExamSlot,
   ExamTerm,
   ExamTrackingFlags,
   ExamTrackingStatus,
+  FacilityKind,
+  FacilityReservation,
   LessonAttendanceRecord,
   LessonSlot,
+  LgsStudentResult,
+  LgsTrialExam,
+  LibraryBook,
+  LibraryLoan,
   Meeting,
   MessageChannel,
+  ParentAccessCode,
+  ParentAppointment,
+  ParentAppointmentStatus,
+  PdrCategory,
+  PdrConfidentialSession,
+  PdrReferral,
+  PdrReferralStatus,
   PermissionKey,
+  PreschoolMenuDay,
+  PreschoolPickupRecord,
   PublicExamScheduleDTO,
+  PublicParentPortalDTO,
+  PublicTvBoardDTO,
   QrToken,
   QrTokenKind,
   QrVerifyResponse,
@@ -26,12 +53,21 @@ import {
   SafetyLocation,
   SafetyStatus,
   ScheduleStudioState,
+  SchoolBusRoute,
+  SchoolCommittee,
+  SchoolFacility,
+  SchoolPoll,
   SchoolRequest,
+  ShiftKind,
+  SpecialDayEvent,
   StaffType,
+  StorageStatsDTO,
   StudentOperationalLog,
   StudentOperationalLogType,
   StudentRecord,
+  SubstitutionSuggestionSlot,
   TaskStatus,
+  TeacherOfficeHour,
   User,
   UserRole,
   WorkOrder,
@@ -233,6 +269,7 @@ export const apiClient = {
   createLesson: (payload: {
     day: DayOfWeek;
     period: number;
+    shift?: ShiftKind;
     timeRange: string;
     className: string;
     subject: string;
@@ -244,6 +281,7 @@ export const apiClient = {
     lessons: {
       day: DayOfWeek;
       period: number;
+      shift?: ShiftKind;
       timeRange: string;
       className: string;
       subject: string;
@@ -267,6 +305,7 @@ export const apiClient = {
 
   createDuty: (payload: {
     day: DayOfWeek;
+    shift?: ShiftKind;
     location: string;
     timeRange: string;
     userId: string;
@@ -627,4 +666,434 @@ export const apiClient = {
       addedCourses: number;
       examPanel: ExamPanelState;
     }>('/api/exams/sync-from-schedule', { method: 'POST' }),
+
+  // ============================================================================
+  // 16-MODULE ECOSYSTEM API METHODS
+  // ============================================================================
+
+  // Module 1: Dual-Shift Bell Configuration
+  updateBellConfig: (config: Partial<BellConfig>) =>
+    request<{ bellConfig: BellConfig; bellSchedule: BellPeriod[] }>('/api/bell-config', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    }),
+
+  // Module 2: Facilities & Lab Reservations
+  createFacility: (payload: {
+    name: string;
+    kind: FacilityKind;
+    floor: string;
+    capacity: number;
+    features: string[];
+  }) => request<{ facility: SchoolFacility }>('/api/facilities', { method: 'POST', body: JSON.stringify(payload) }),
+
+  deleteFacility: (id: string) => request<{ ok: boolean }>(`/api/facilities/${enc(id)}`, { method: 'DELETE' }),
+
+  createReservation: (payload: {
+    facilityId: string;
+    date: string;
+    shift: ShiftKind;
+    period: number;
+    className: string;
+    purpose: string;
+    techRequestNote?: string;
+    createWorkOrder?: boolean;
+  }) =>
+    request<{ reservation: FacilityReservation }>('/api/reservations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteReservation: (id: string) => request<{ ok: boolean }>(`/api/reservations/${enc(id)}`, { method: 'DELETE' }),
+
+  // Module 3: "Temiz Sınıflar" & Cleaning Checklist
+  saveCleanlinessScore: (payload: {
+    date: string;
+    shift: ShiftKind;
+    className: string;
+    deskOrder: number;
+    boardFloor: number;
+    recycling: number;
+    note?: string;
+  }) =>
+    request<{ score: CleanlinessScore }>('/api/cleanliness/scores', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCleanlinessScore: (id: string) =>
+    request<{ ok: boolean }>(`/api/cleanliness/scores/${enc(id)}`, { method: 'DELETE' }),
+
+  saveCleaningCheck: (payload: {
+    date: string;
+    shift: ShiftKind;
+    zone: string;
+    completed: boolean;
+    note?: string;
+  }) =>
+    request<{ check: CleaningCheckItem }>('/api/cleanliness/cleaning-check', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Module 4: School Library (QR / ISBN)
+  addLibraryBooks: (
+    books: {
+      title: string;
+      author: string;
+      isbn?: string;
+      category?: string;
+      shelf?: string;
+      copiesTotal?: number;
+    }[]
+  ) =>
+    request<{ added: number; books: LibraryBook[] }>('/api/library/books', {
+      method: 'POST',
+      body: JSON.stringify({ books }),
+    }),
+
+  deleteLibraryBook: (id: string) =>
+    request<{ ok: boolean }>(`/api/library/books/${enc(id)}`, { method: 'DELETE' }),
+
+  createLibraryLoan: (payload: { bookId: string; studentId: string; dueDays?: number }) =>
+    request<{ loan: LibraryLoan }>('/api/library/loans', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  returnLibraryLoan: (id: string) =>
+    request<{ loan: LibraryLoan }>(`/api/library/loans/${enc(id)}/return`, { method: 'POST' }),
+
+  // Module 5: Preschool & Special Ed / BEP
+  updatePreschoolMenu: (menus: PreschoolMenuDay[]) =>
+    request<{ preschoolMenus: PreschoolMenuDay[] }>('/api/preschool/menu', {
+      method: 'PUT',
+      body: JSON.stringify({ menus }),
+    }),
+
+  createPreschoolPickup: (payload: {
+    studentId?: string;
+    studentName?: string;
+    className?: string;
+    authorizedGuardians: string[];
+    note?: string;
+  }) =>
+    request<{ pickup: PreschoolPickupRecord }>('/api/preschool/pickups', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  handoverPreschoolPickup: (id: string, handedOverTo: string, note?: string) =>
+    request<{ pickup: PreschoolPickupRecord }>(`/api/preschool/pickups/${enc(id)}/handover`, {
+      method: 'PATCH',
+      body: JSON.stringify({ handedOverTo, note }),
+    }),
+
+  deletePreschoolPickup: (id: string) =>
+    request<{ ok: boolean }>(`/api/preschool/pickups/${enc(id)}`, { method: 'DELETE' }),
+
+  createBepPlan: (payload: {
+    studentId: string;
+    supportRoomHours: number;
+    supportTeacherId?: string;
+    supportScheduleText: string;
+    nextMeetingDate: string;
+    goalsSummary: string;
+    status?: BepPlanRecord['status'];
+  }) => request<{ plan: BepPlanRecord }>('/api/bep/plans', { method: 'POST', body: JSON.stringify(payload) }),
+
+  updateBepPlan: (id: string, patch: Partial<BepPlanRecord>) =>
+    request<{ plan: BepPlanRecord }>(`/api/bep/plans/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteBepPlan: (id: string) => request<{ ok: boolean }>(`/api/bep/plans/${enc(id)}`, { method: 'DELETE' }),
+
+  // Module 6: Ek Ders & KBS
+  getEkDersReport: (month: string) =>
+    request<{ month: string; rows: EkDersTeacherRow[] }>(`/api/ek-ders/report?month=${enc(month)}`),
+
+  saveEkDersAdjustment: (payload: {
+    month: string;
+    teacherId: string;
+    extraHours: number;
+    deductionHours: number;
+    note?: string;
+  }) =>
+    request<{ adjustment: EkDersAdjustment }>('/api/ek-ders/adjustments', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // Module 7: Public TV Board
+  getPublicTvBoard: () => request<PublicTvBoardDTO>('/api/public/tv-board'),
+
+  // Module 8: Parent Appointments & Office Hours
+  saveOfficeHours: (slots: { day: DayOfWeek; timeRange: string; location: string }[], teacherId?: string) =>
+    request<{ teacherOfficeHours: TeacherOfficeHour[] }>('/api/appointments/office-hours', {
+      method: 'PUT',
+      body: JSON.stringify({ slots, teacherId }),
+    }),
+
+  createParentAppointment: (payload: {
+    teacherId?: string;
+    parentName: string;
+    parentPhone?: string;
+    studentName: string;
+    className: string;
+    date: string;
+    time: string;
+    topic: string;
+    note?: string;
+  }) =>
+    request<{ appointment: ParentAppointment }>('/api/appointments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateParentAppointment: (
+    id: string,
+    patch: { status?: ParentAppointmentStatus; note?: string; createVisitor?: boolean }
+  ) =>
+    request<{ appointment: ParentAppointment }>(`/api/appointments/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteParentAppointment: (id: string) =>
+    request<{ ok: boolean }>(`/api/appointments/${enc(id)}`, { method: 'DELETE' }),
+
+  // Module 9: Leave -> Auto Substitution Recommender
+  getSubstitutionSuggestions: (requestId: string, day?: string) =>
+    request<{ requestId: string; requesterName: string; suggestions: SubstitutionSuggestionSlot[] }>(
+      `/api/requests/${enc(requestId)}/substitution-suggestions${day ? `?day=${enc(day)}` : ''}`
+    ),
+
+  applyAutoSubstitutions: (
+    requestId: string,
+    assignments: { lessonId: string; substituteTeacherId: string }[],
+    note?: string
+  ) =>
+    request<{ assignedCount: number }>(`/api/requests/${enc(requestId)}/auto-substitute`, {
+      method: 'POST',
+      body: JSON.stringify({ assignments, note }),
+    }),
+
+  // Module 10: PDR / Rehberlik (KVKK Isolated)
+  createPdrReferral: (payload: {
+    studentId: string;
+    category: PdrCategory;
+    urgency: 'Normal' | 'Öncelikli' | 'Acil';
+    briefReason: string;
+  }) =>
+    request<{ referral: PdrReferral }>('/api/pdr/referrals', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePdrReferral: (id: string, patch: { status?: PdrReferralStatus; counselorStatusNote?: string }) =>
+    request<{ referral: PdrReferral }>(`/api/pdr/referrals/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deletePdrReferral: (id: string) =>
+    request<{ ok: boolean }>(`/api/pdr/referrals/${enc(id)}`, { method: 'DELETE' }),
+
+  createPdrSession: (payload: {
+    referralId?: string;
+    studentId: string;
+    date: string;
+    sessionType: PdrConfidentialSession['sessionType'];
+    confidentialNotes: string;
+    followUpDate?: string;
+    riskLevel: PdrConfidentialSession['riskLevel'];
+  }) =>
+    request<{ session: PdrConfidentialSession }>('/api/pdr/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deletePdrSession: (id: string) =>
+    request<{ ok: boolean }>(`/api/pdr/sessions/${enc(id)}`, { method: 'DELETE' }),
+
+  // Module 11: Committees, Clubs, Projects & Special Days
+  createCommittee: (payload: {
+    kind: CommitteeKind;
+    name: string;
+    leadTeacherId?: string;
+    memberIds: string[];
+    description?: string;
+    meetingSchedule?: string;
+  }) =>
+    request<{ committee: SchoolCommittee }>('/api/committees', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  addCommitteeDeliverable: (committeeId: string, title: string, dueDate?: string) =>
+    request<{ committee: SchoolCommittee }>(`/api/committees/${enc(committeeId)}/deliverables`, {
+      method: 'POST',
+      body: JSON.stringify({ title, dueDate }),
+    }),
+
+  toggleCommitteeDeliverable: (committeeId: string, delId: string) =>
+    request<{ committee: SchoolCommittee }>(
+      `/api/committees/${enc(committeeId)}/deliverables/${enc(delId)}`,
+      { method: 'PATCH' }
+    ),
+
+  deleteCommittee: (id: string) =>
+    request<{ ok: boolean }>(`/api/committees/${enc(id)}`, { method: 'DELETE' }),
+
+  createSpecialDay: (payload: {
+    title: string;
+    date: string;
+    category: SpecialDayEvent['category'];
+    responsibleTeacherIds: string[];
+    responsibleClass?: string;
+    note?: string;
+  }) =>
+    request<{ specialDay: SpecialDayEvent }>('/api/special-days', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateSpecialDay: (id: string, patch: Partial<SpecialDayEvent>) =>
+    request<{ specialDay: SpecialDayEvent }>(`/api/special-days/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteSpecialDay: (id: string) =>
+    request<{ ok: boolean }>(`/api/special-days/${enc(id)}`, { method: 'DELETE' }),
+
+  // Module 12: LGS & Trial Exam Analysis
+  createLgsTrial: (payload: {
+    title: string;
+    date: string;
+    grade: string;
+    results: Partial<LgsStudentResult>[];
+  }) =>
+    request<{ trial: LgsTrialExam }>('/api/lgs/trials', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteLgsTrial: (id: string) =>
+    request<{ ok: boolean }>(`/api/lgs/trials/${enc(id)}`, { method: 'DELETE' }),
+
+  // Module 13: Duty Students & School Buses / Dismissal
+  createDutyStudent: (payload: {
+    date: string;
+    day?: DayOfWeek;
+    shift?: ShiftKind;
+    location: string;
+    studentId: string;
+  }) =>
+    request<{ dutyStudent: DutyStudentAssignment }>('/api/duty-students', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autoGenerateDutyStudents: (payload: {
+    startDate?: string;
+    shift: ShiftKind;
+    className?: string;
+    location?: string;
+  }) =>
+    request<{ created: DutyStudentAssignment[] }>('/api/duty-students/auto-generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteDutyStudent: (id: string) =>
+    request<{ ok: boolean }>(`/api/duty-students/${enc(id)}`, { method: 'DELETE' }),
+
+  createSchoolBus: (payload: {
+    plate: string;
+    routeName: string;
+    driverName: string;
+    driverPhone: string;
+    hostessName?: string;
+    shift: ShiftKind | 'both';
+    note?: string;
+  }) =>
+    request<{ bus: SchoolBusRoute }>('/api/school-buses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteSchoolBus: (id: string) =>
+    request<{ ok: boolean }>(`/api/school-buses/${enc(id)}`, { method: 'DELETE' }),
+
+  updateStudentDismissal: (studentId: string, dismissalMode: 'Servis' | 'Veli Alımı' | 'Yaya', busId?: string) =>
+    request<{ student: StudentRecord }>(`/api/students/${enc(studentId)}/dismissal`, {
+      method: 'PATCH',
+      body: JSON.stringify({ dismissalMode, busId }),
+    }),
+
+  // Module 14: School Polls
+  createPoll: (payload: {
+    title: string;
+    description?: string;
+    audience: AnnouncementAudience;
+    anonymous?: boolean;
+    options: string[];
+  }) => request<{ poll: SchoolPoll }>('/api/polls', { method: 'POST', body: JSON.stringify(payload) }),
+
+  votePoll: (pollId: string, optionId: string) =>
+    request<{ poll: SchoolPoll }>(`/api/polls/${enc(pollId)}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ optionId }),
+    }),
+
+  toggleClosePoll: (pollId: string) =>
+    request<{ poll: SchoolPoll }>(`/api/polls/${enc(pollId)}/close`, { method: 'PATCH' }),
+
+  deletePoll: (pollId: string) =>
+    request<{ ok: boolean }>(`/api/polls/${enc(pollId)}`, { method: 'DELETE' }),
+
+  // Module 15: Audit Logs & SQLite Stats
+  getAuditLogs: (params?: { limit?: number; entityType?: string; action?: string; search?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.limit) q.set('limit', String(params.limit));
+    if (params?.entityType && params.entityType !== 'all') q.set('entityType', params.entityType);
+    if (params?.action && params.action !== 'all') q.set('action', params.action);
+    if (params?.search) q.set('search', params.search);
+    return request<{ logs: AuditLogEntry[]; stats: StorageStatsDTO }>(
+      `/api/audit-logs${q.toString() ? `?${q.toString()}` : ''}`
+    );
+  },
+
+  // Module 16: Parent Portal Access Codes & Public Lookup
+  generateParentCodes: (payload: { studentId?: string; className?: string }) =>
+    request<{ codes: ParentAccessCode[] }>('/api/parent-codes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteParentCode: (id: string) =>
+    request<{ ok: boolean }>(`/api/parent-codes/${enc(id)}`, { method: 'DELETE' }),
+
+  lookupParentPortal: (code: string) =>
+    request<PublicParentPortalDTO>('/api/public/parent-portal/lookup', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+
+  requestParentPortalAppointment: (payload: {
+    code: string;
+    teacherId: string;
+    parentName: string;
+    parentPhone?: string;
+    date: string;
+    time: string;
+    topic: string;
+  }) =>
+    request<{ ok: boolean; appointment: ParentAppointment }>('/api/public/parent-portal/appointment', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

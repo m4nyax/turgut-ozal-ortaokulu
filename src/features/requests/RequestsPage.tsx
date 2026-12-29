@@ -7,9 +7,11 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Printer,
   QrCode,
   Trash2,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
@@ -24,7 +26,8 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
-import { RequestStatus, RequestType, SchoolRequest } from '@/types';
+import { apiClient } from '@/services/apiClient';
+import { RequestStatus, RequestType, SchoolRequest, SubstitutionSuggestionSlot } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
 import {
   AttachmentPayload,
@@ -32,6 +35,7 @@ import {
   openAttachmentSafely,
   readAttachmentFile,
 } from '@/utils/imageCompressor';
+import { OfficialDocPayload, printOfficialSchoolDocument } from '@/utils/officialDocsPrint';
 import { hasPermission } from '@/utils/rbac';
 
 const REQUEST_TYPES: RequestType[] = [
@@ -49,9 +53,11 @@ export const RequestsPage: React.FC = () => {
     resubmitRequest,
     deleteRequest,
     updateRequestStatus,
+    runEcosystemAction,
     confirmAction,
     notify,
   } = useApp();
+  const [pageView, setPageView] = useState<'requests' | 'templates'>('requests');
   const [filter, setFilter] = useState<'all' | 'mine' | 'pending'>('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<SchoolRequest | null>(null);
@@ -59,6 +65,22 @@ export const RequestsPage: React.FC = () => {
   const [reviewNote, setReviewNote] = useState('');
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Module 9: Leave -> Auto Substitution modal state
+  const [autoSubReq, setAutoSubReq] = useState<SchoolRequest | null>(null);
+  const [autoSubSlots, setAutoSubSlots] = useState<SubstitutionSuggestionSlot[]>([]);
+  const [autoSubPicks, setAutoSubPicks] = useState<Record<string, string>>({});
+  const [autoSubLoading, setAutoSubLoading] = useState(false);
+
+  // Module 14: Official A4 Document Generator state
+  const [docKind, setDocKind] = useState<OfficialDocPayload['kind']>('teblig_tebellug');
+  const [docTitle, setDocTitle] = useState('TEBLİĞ - TEBELLÜĞ ÇİZELGESİ');
+  const [docSubject, setDocSubject] = useState('2026-2027 Eğitim-Öğretim Yılı Resmî Yazı Tebliği');
+  const [docPerson, setDocPerson] = useState('');
+  const [docClassOrTitle, setDocClassOrTitle] = useState('');
+  const [docBody, setDocBody] = useState(
+    'Okulumuz personelinin aşağıda belirtilen tarih itibarıyla ilgili resmî duyuru/yazıyı okuyup tebellüğ ettiğine dair imza çizelgesidir.'
+  );
   const [qrDelivery, setQrDelivery] = useState<{
     open: boolean;
     id?: string;
@@ -213,37 +235,196 @@ export const RequestsPage: React.FC = () => {
     return 'info';
   };
 
+  const openAutoSubModal = async (reqItem: SchoolRequest) => {
+    setAutoSubReq(reqItem);
+    setAutoSubLoading(true);
+    setAutoSubSlots([]);
+    setAutoSubPicks({});
+    try {
+      const res = await apiClient.getSubstitutionSuggestions(reqItem.id);
+      setAutoSubSlots(res.suggestions);
+      const initialPicks: Record<string, string> = {};
+      for (const sl of res.suggestions) {
+        if (sl.currentSubstituteId) {
+          initialPicks[sl.lessonId] = sl.currentSubstituteId;
+        } else if (sl.candidates[0]) {
+          initialPicks[sl.lessonId] = sl.candidates[0].teacherId;
+        }
+      }
+      setAutoSubPicks(initialPicks);
+    } catch (err) {
+      notify('İkame önerisi alınamadı', err instanceof Error ? err.message : 'Hata oluştu', 'normal', 'warning');
+    } finally {
+      setAutoSubLoading(false);
+    }
+  };
+
+  const applyDocPreset = (kind: OfficialDocPayload['kind']) => {
+    setDocKind(kind);
+    if (kind === 'teblig_tebellug') {
+      setDocTitle('TEBLİĞ - TEBELLÜĞ ÇİZELGESİ');
+      setDocSubject('Resmî Yazı / Duyuru Tebliği');
+      setDocBody('Okulumuz personelinin ilgili resmî yazıyı okuyup tebellüğ ettiğine dair imza çizelgesidir.');
+    } else if (kind === 'gec_gelme_tutanagi') {
+      setDocTitle('ÖĞRENCİ GEÇ GELME / DEVAMSIZLIK TUTANAĞI');
+      setDocSubject('Öğrenci Geç Kalma Bilgilendirme Tutanağı');
+      setDocBody('Yukarıda kimliği belirtilen öğrencimiz ders başlangıç saatinden sonra okula gelmiş olup tarafımızca tutanak altına alınmıştır.');
+    } else if (kind === 'veli_gezi_izni') {
+      setDocTitle('VELİ GEZİ VE ETKİNLİK İZİN DİLEKÇESİ');
+      setDocSubject('Okul Gezisi / Sosyal Etkinlik Veli Onayı');
+      setDocBody('Okulunuz tarafından düzenlenecek eğitsel gezi/etkinliğe velisi bulunduğum öğrencimin katılmasına muvafakat ediyorum.');
+    } else if (kind === 'gorevlendirme_yazisi') {
+      setDocTitle('KURUM İÇİ GÖREVLENDİRME YAZISI');
+      setDocSubject('Kurum İçi Görevlendirme');
+      setDocBody('Okulumuzun eğitim-öğretim ve sosyal etkinlik faaliyetleri kapsamında aşağıda belirtilen görev tarafınıza tevdi edilmiştir. Bilgilerinizi ve gereğini rica ederim.');
+    } else {
+      setDocTitle('BAŞARI VE TEŞEKKÜR BELGESİ');
+      setDocSubject('Temiz Sınıflar / Üstün Gayret Takdiri');
+      setDocBody('Okulumuzda göstermiş olduğunuz örnek davranış, düzen ve üstün başarıdan dolayı sizi tebrik eder, başarılarınızın devamını dileriz.');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {canReview ? (
+        <div className="flex flex-wrap items-center gap-2">
           <SegmentedRail
-            value={filter}
-            onChange={setFilter}
+            value={pageView}
+            onChange={setPageView}
             items={[
-              { id: 'all', label: 'Tüm Talepler' },
-              { id: 'pending', label: 'Bekleyenler' },
-              { id: 'mine', label: 'Kendi Taleplerim' },
+              { id: 'requests', label: 'Talep & Evrak Akışı', badge: visibleRequests.length },
+              { id: 'templates', label: 'Hazır Resmî Belge / PDF' },
             ]}
           />
-        ) : (
-          <div>
-            <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
-              Gönderdiğim Evrak ve Malzeme Talepleri
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              İdare onay sürecini ve teslim durumunu aşağıdan takip edebilirsiniz.
-            </p>
-          </div>
-        )}
+          {pageView === 'requests' && canReview && (
+            <SegmentedRail
+              size="sm"
+              value={filter}
+              onChange={setFilter}
+              items={[
+                { id: 'all', label: 'Tümü' },
+                { id: 'pending', label: 'Bekleyen' },
+                { id: 'mine', label: 'Benim' },
+              ]}
+            />
+          )}
+        </div>
 
-        <GlassButton size="sm" variant="primary" onClick={openCreateModal} className="shrink-0">
-          <Plus className="w-4 h-4" />
-          Yeni Talep Oluştur
-        </GlassButton>
+        {pageView === 'requests' && (
+          <GlassButton size="sm" variant="primary" onClick={openCreateModal} className="shrink-0">
+            <Plus className="w-4 h-4" />
+            Yeni Talep Oluştur
+          </GlassButton>
+        )}
       </div>
 
-      {visibleRequests.length === 0 ? (
+      {/* MODÜL 14: HAZIR RESMÎ BELGE & TUTANAK A4 PDF ÜRETİCİSİ */}
+      {pageView === 'templates' && (
+        <GlassCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <Printer className="w-4 h-4 text-[var(--accent-ink)]" />
+                Turgut Özal Ortaokulu (725531) — Hazır A4 Resmî Belge & Tutanak Üreticisi
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Antetli, kurum kodlu ve personel/öğrenci bilgileriyle otomatik dolan A4 çıktıları tek tıkla yazdırın veya PDF olarak kaydedin.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['teblig_tebellug', 'Tebliğ-Tebellüğ Çizelgesi'],
+                ['gec_gelme_tutanagi', 'Geç Gelme Tutanağı'],
+                ['veli_gezi_izni', 'Veli Gezi İzin Dilekçesi'],
+                ['gorevlendirme_yazisi', 'Görevlendirme Üst Yazısı'],
+                ['basari_sertifikasi', 'Başarı / Temiz Sınıf Sertifikası'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <GlassButton
+                key={k}
+                size="sm"
+                variant={docKind === k ? 'primary' : 'secondary'}
+                onClick={() => applyDocPreset(k)}
+              >
+                {lbl}
+              </GlassButton>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass}>Belge Başlığı</label>
+              <input value={docTitle} onChange={(e) => setDocTitle(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Konu</label>
+              <input value={docSubject} onChange={(e) => setDocSubject(e.target.value)} className={inputClass} />
+            </div>
+            {docKind !== 'teblig_tebellug' && (
+              <>
+                <div>
+                  <label className={labelClass}>İlgili Kişi / Öğrenci / Sınıf</label>
+                  <input
+                    value={docPerson}
+                    onChange={(e) => setDocPerson(e.target.value)}
+                    placeholder="Örn: 8-A Sınıfı veya öğrenci/öğretmen adı"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Şube / Ünvan</label>
+                  <input
+                    value={docClassOrTitle}
+                    onChange={(e) => setDocClassOrTitle(e.target.value)}
+                    placeholder="Örn: 8-A • No: 214 veya Matematik Öğretmeni"
+                    className={inputClass}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          <div>
+            <label className={labelClass}>Belge Metni</label>
+            <textarea
+              rows={4}
+              value={docBody}
+              onChange={(e) => setDocBody(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <GlassButton
+              variant="primary"
+              onClick={() => {
+                const principal = state.users.find((u) => u.role === 'principal' && u.active)?.name;
+                printOfficialSchoolDocument({
+                  kind: docKind,
+                  title: docTitle,
+                  dateTr: new Date().toLocaleDateString('tr-TR'),
+                  subjectText: docSubject,
+                  bodyText: docBody,
+                  personName: docPerson,
+                  personClassOrTitle: docClassOrTitle,
+                  staffRows: state.users
+                    .filter((u) => u.active && u.role !== 'parent')
+                    .map((u) => ({ name: u.name, title: u.title })),
+                  principalName: principal,
+                });
+              }}
+            >
+              <Printer className="w-4 h-4" />
+              A4 Önizle & Yazdır / PDF Kaydet
+            </GlassButton>
+          </div>
+        </GlassCard>
+      )}
+
+      {pageView === 'requests' && (visibleRequests.length === 0 ? (
         <EmptyState
           icon={<FileText className="w-5 h-5" />}
           title="Talep kaydı yok"
@@ -424,6 +605,16 @@ export const RequestsPage: React.FC = () => {
                           : 'QR ile Teslim Al'}
                       </GlassButton>
                     )}
+                    {canReview && req.type === 'İzin / Rapor Ön Bildirimi' && (
+                      <GlassButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void openAutoSubModal(req)}
+                      >
+                        <Wand2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        Boş Ders İkamesi Öner
+                      </GlassButton>
+                    )}
                     {canReview && (
                       <GlassButton
                         size="sm"
@@ -442,7 +633,7 @@ export const RequestsPage: React.FC = () => {
             );
           })}
         </div>
-      )}
+      ))}
 
       {/* Create / Resubmit Request Modal */}
       <GlassModal
@@ -642,6 +833,102 @@ export const RequestsPage: React.FC = () => {
             Tamamlandı Olarak Kapat
           </GlassButton>
         </div>
+      </GlassModal>
+
+      {/* MODÜL 9: İZİN/RAPOR -> OTOMATİK BOŞ DERS (İKAME) ÖNERİ MOTORU */}
+      <GlassModal
+        open={Boolean(autoSubReq)}
+        onClose={() => setAutoSubReq(null)}
+        title="Otomatik Boş Ders (İkame) Öneri Motoru"
+        subtitle={
+          autoSubReq
+            ? `${autoSubReq.requesterName} • ${autoSubReq.dateRange || 'İzin / Rapor'} — Aynı saatte boş ve aynı branş öncelikli öğretmenler`
+            : ''
+        }
+        size="lg"
+      >
+        {autoSubLoading ? (
+          <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
+            Etkilenen dersler ve boş öğretmenler analiz ediliyor...
+          </p>
+        ) : autoSubSlots.length === 0 ? (
+          <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
+            Bu öğretmenin ilgili gün/programda kayıtlı ders saati bulunamadı.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {autoSubSlots.map((sl) => (
+              <div
+                key={sl.lessonId}
+                className="p-3 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <GlassBadge variant="lime">
+                      {sl.day} • {sl.period}. Ders
+                    </GlassBadge>
+                    <GlassBadge variant="outline">
+                      {sl.shift === 'afternoon' ? 'Öğleci' : 'Sabahçı'}
+                    </GlassBadge>
+                    <span className="text-xs font-bold">
+                      {sl.className} — {sl.subject}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] mt-1">
+                    {sl.timeRange} • Derslik {sl.room}
+                  </p>
+                </div>
+                <div className="min-w-[220px]">
+                  <select
+                    value={autoSubPicks[sl.lessonId] || ''}
+                    onChange={(e) =>
+                      setAutoSubPicks((prev) => ({ ...prev, [sl.lessonId]: e.target.value }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">İkame atama (boş bırak)</option>
+                    {sl.candidates.map((c) => (
+                      <option key={c.teacherId} value={c.teacherId}>
+                        {c.sameBranch ? '★ ' : ''}
+                        {c.teacherName} ({c.dailyLoad} ders/gün)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ))}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <GlassButton variant="ghost" onClick={() => setAutoSubReq(null)}>
+                Kapat
+              </GlassButton>
+              <GlassButton
+                variant="primary"
+                onClick={async () => {
+                  if (!autoSubReq) return;
+                  const assignments = Object.entries(autoSubPicks)
+                    .filter(([, tid]) => Boolean(tid))
+                    .map(([lessonId, substituteTeacherId]) => ({ lessonId, substituteTeacherId }));
+                  if (assignments.length === 0) {
+                    notify('Seçim yapılmadı', 'En az bir ders için öğretmen seçin.', 'normal', 'warning');
+                    return;
+                  }
+                  await runEcosystemAction(
+                    () => apiClient.applyAutoSubstitutions(autoSubReq.id, assignments),
+                    {
+                      title: 'İkameler Atandı & Bildirildi',
+                      description: `${assignments.length} boş derse ikame öğretmen atandı ve anlık bildirim gönderildi.`,
+                    }
+                  );
+                  setAutoSubReq(null);
+                }}
+              >
+                <Wand2 className="w-4 h-4" />
+                Seçili İkameleri 1 Tıkla Ata & Bildir
+              </GlassButton>
+            </div>
+          </div>
+        )}
       </GlassModal>
 
       <QrActionModal

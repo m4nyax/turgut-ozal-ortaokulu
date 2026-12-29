@@ -12,6 +12,7 @@ import {
   Announcement,
   AppPreferences,
   AppState,
+  BellConfig,
   BellPeriod,
   ChatMessageReply,
   DayOfWeek,
@@ -30,6 +31,7 @@ import {
   SafetyStatus,
   ScheduleStudioState,
   SchoolRequest,
+  ShiftKind,
   StaffType,
   TaskStatus,
   ThemePreference,
@@ -66,6 +68,33 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+const DEFAULT_BELL_CONFIG_CLIENT: BellConfig = {
+  shiftMode: 'dual',
+  morningLabel: 'Sabahçı (6 ve 8. Sınıflar)',
+  afternoonLabel: 'Öğleci (5 ve 7. Sınıflar)',
+  morningGrades: ['6', '8'],
+  afternoonGrades: ['5', '7'],
+  morningSchedule: [
+    { period: 1, label: '1. Ders', start: '07:50', end: '08:30' },
+    { period: 2, label: '2. Ders', start: '08:40', end: '09:20' },
+    { period: 3, label: '3. Ders', start: '09:30', end: '10:10' },
+    { period: 4, label: '4. Ders', start: '10:20', end: '11:00' },
+    { period: 5, label: '5. Ders', start: '11:10', end: '11:50' },
+    { period: 6, label: '6. Ders', start: '12:00', end: '12:40' },
+    { period: 7, label: '7. Ders', start: '12:50', end: '13:30' },
+  ],
+  afternoonSchedule: [
+    { period: 1, label: '1. Ders', start: '13:40', end: '14:20' },
+    { period: 2, label: '2. Ders', start: '14:30', end: '15:10' },
+    { period: 3, label: '3. Ders', start: '15:20', end: '16:00' },
+    { period: 4, label: '4. Ders', start: '16:10', end: '16:50' },
+    { period: 5, label: '5. Ders', start: '17:00', end: '17:40' },
+    { period: 6, label: '6. Ders', start: '17:50', end: '18:30' },
+    { period: 7, label: '7. Ders', start: '18:40', end: '19:20' },
+  ],
+  lgsDate: '2027-06-06',
+};
+
 const EMPTY_STATE: AppState = {
   revision: 0,
   users: [],
@@ -81,6 +110,9 @@ const EMPTY_STATE: AppState = {
       'safety_manage',
       'staff_manage',
       'qr_manage',
+      'pdr_manage',
+      'library_manage',
+      'ek_ders_manage',
     ],
     admin: [
       'announcements_create',
@@ -92,12 +124,15 @@ const EMPTY_STATE: AppState = {
       'meetings_manage',
       'safety_manage',
       'qr_manage',
+      'library_manage',
+      'ek_ders_manage',
     ],
     teacher: [],
     staff: [],
     parent: [],
   },
   bellSchedule: [],
+  bellConfig: DEFAULT_BELL_CONFIG_CLIENT,
   announcements: [],
   lessons: [],
   duties: [],
@@ -127,6 +162,27 @@ const EMPTY_STATE: AppState = {
     curriculum: [],
     teacherConstraints: {},
   },
+  facilities: [],
+  reservations: [],
+  cleanlinessScores: [],
+  cleaningChecks: [],
+  libraryBooks: [],
+  libraryLoans: [],
+  preschoolMenus: [],
+  preschoolPickups: [],
+  bepPlans: [],
+  ekDersAdjustments: [],
+  teacherOfficeHours: [],
+  parentAppointments: [],
+  pdrReferrals: [],
+  pdrSessions: [],
+  committees: [],
+  specialDays: [],
+  lgsTrials: [],
+  dutyStudents: [],
+  schoolBuses: [],
+  polls: [],
+  parentAccessCodes: [],
 };
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -145,6 +201,19 @@ function normalizeIncomingState(incoming: Partial<AppState> | null | undefined):
   return {
     ...EMPTY_STATE,
     ...incoming,
+    bellConfig:
+      incoming.bellConfig && typeof incoming.bellConfig === 'object'
+        ? {
+            ...DEFAULT_BELL_CONFIG_CLIENT,
+            ...incoming.bellConfig,
+            morningSchedule: Array.isArray(incoming.bellConfig.morningSchedule)
+              ? incoming.bellConfig.morningSchedule
+              : DEFAULT_BELL_CONFIG_CLIENT.morningSchedule,
+            afternoonSchedule: Array.isArray(incoming.bellConfig.afternoonSchedule)
+              ? incoming.bellConfig.afternoonSchedule
+              : DEFAULT_BELL_CONFIG_CLIENT.afternoonSchedule,
+          }
+        : DEFAULT_BELL_CONFIG_CLIENT,
     students: Array.isArray(incoming.students) ? incoming.students : [],
     attendanceRecords: Array.isArray(incoming.attendanceRecords) ? incoming.attendanceRecords : [],
     studentLogs: Array.isArray(incoming.studentLogs) ? incoming.studentLogs : [],
@@ -163,6 +232,27 @@ function normalizeIncomingState(incoming: Partial<AppState> | null | undefined):
           updatedAt: incoming.scheduleStudio.updatedAt,
         }
       : EMPTY_STATE.scheduleStudio,
+    facilities: Array.isArray(incoming.facilities) ? incoming.facilities : [],
+    reservations: Array.isArray(incoming.reservations) ? incoming.reservations : [],
+    cleanlinessScores: Array.isArray(incoming.cleanlinessScores) ? incoming.cleanlinessScores : [],
+    cleaningChecks: Array.isArray(incoming.cleaningChecks) ? incoming.cleaningChecks : [],
+    libraryBooks: Array.isArray(incoming.libraryBooks) ? incoming.libraryBooks : [],
+    libraryLoans: Array.isArray(incoming.libraryLoans) ? incoming.libraryLoans : [],
+    preschoolMenus: Array.isArray(incoming.preschoolMenus) ? incoming.preschoolMenus : [],
+    preschoolPickups: Array.isArray(incoming.preschoolPickups) ? incoming.preschoolPickups : [],
+    bepPlans: Array.isArray(incoming.bepPlans) ? incoming.bepPlans : [],
+    ekDersAdjustments: Array.isArray(incoming.ekDersAdjustments) ? incoming.ekDersAdjustments : [],
+    teacherOfficeHours: Array.isArray(incoming.teacherOfficeHours) ? incoming.teacherOfficeHours : [],
+    parentAppointments: Array.isArray(incoming.parentAppointments) ? incoming.parentAppointments : [],
+    pdrReferrals: Array.isArray(incoming.pdrReferrals) ? incoming.pdrReferrals : [],
+    pdrSessions: Array.isArray(incoming.pdrSessions) ? incoming.pdrSessions : [],
+    committees: Array.isArray(incoming.committees) ? incoming.committees : [],
+    specialDays: Array.isArray(incoming.specialDays) ? incoming.specialDays : [],
+    lgsTrials: Array.isArray(incoming.lgsTrials) ? incoming.lgsTrials : [],
+    dutyStudents: Array.isArray(incoming.dutyStudents) ? incoming.dutyStudents : [],
+    schoolBuses: Array.isArray(incoming.schoolBuses) ? incoming.schoolBuses : [],
+    polls: Array.isArray(incoming.polls) ? incoming.polls : [],
+    parentAccessCodes: Array.isArray(incoming.parentAccessCodes) ? incoming.parentAccessCodes : [],
   };
 }
 
@@ -211,6 +301,8 @@ interface AppContextValue {
   updateUser: (id: string, patch: Partial<User> & { password?: string }) => Promise<void>;
   updateRolePermissions: (matrix: RolePermissionMatrix) => Promise<void>;
   updateBellSchedule: (schedule: BellPeriod[]) => Promise<void>;
+  updateBellConfig: (config: Partial<BellConfig>) => Promise<void>;
+  runEcosystemAction: <T>(fn: () => Promise<T>, successToast?: { title: string; description?: string }) => Promise<T>;
   createAnnouncement: (
     payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds' | 'authorId' | 'authorName' | 'authorTitle'>
   ) => Promise<void>;
@@ -229,6 +321,7 @@ interface AppContextValue {
   assignSubstitution: (lessonId: string, substituteTeacherId?: string, note?: string) => Promise<void>;
   createDuty: (payload: {
     day: DayOfWeek;
+    shift?: ShiftKind;
     location: string;
     timeRange: string;
     userId: string;
@@ -1179,6 +1272,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               };
             })
           ),
+        updateBellConfig: (config) =>
+          runMutation(() =>
+            apiClient.updateBellConfig(config).then(() => {
+              notify('Zil Düzeni Kaydedildi', 'Sabahçı / Öğleci zil saatleri güncellendi.', 'normal', 'success');
+            })
+          ),
+        runEcosystemAction: async (fn, successToast) => {
+          const result = await runMutation(fn);
+          if (successToast) {
+            notify(successToast.title, successToast.description, 'normal', 'success');
+          }
+          return result;
+        },
       }}
     >
       {children}

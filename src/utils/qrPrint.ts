@@ -9,6 +9,8 @@ export const QR_KIND_LABELS: Record<QrTokenKind, string> = {
   visitor_pass: 'Ana Kapı Ziyaretçi Geçiş Kartı',
   exam_envelope: 'Sınav Evrak Zarfı Teslim & İade',
   request_delivery: 'Evrak / Malzeme Teslim-Tesellüm',
+  facility_checkin: 'Ortak Mekan / Laboratuvar Kapı Onayı',
+  library_book: 'Kütüphane Kitap Barkod / QR Etiketi',
 };
 
 export const QR_KIND_INSTRUCTIONS: Record<QrTokenKind, string> = {
@@ -26,6 +28,10 @@ export const QR_KIND_INSTRUCTIONS: Record<QrTokenKind, string> = {
     '1. okutmada sınav zarfının gözetmene teslim edildiği, sınav bitiminde 2. okutmada cevap zarfının idareye iade edildiği kayda geçer.',
   request_delivery:
     'Onaylanan fotokopi, malzeme veya resmi evrak teslim edilirken okutularak teslim-tesellüm kaydı tamamlanır.',
+  facility_checkin:
+    'Fen Laboratuvarı, Bilişim Sınıfı veya Çok Amaçlı Salon kapısındaki QR okutulduğunda rezervasyon kullanımı anında onaylanır.',
+  library_book:
+    'Kütüphane kitabının üzerindeki QR veya ISBN okutulduğunda doğrudan ödünç-iade ekranı o kitapla açılır.',
 };
 
 export function buildQrDeepLink(code: string): string {

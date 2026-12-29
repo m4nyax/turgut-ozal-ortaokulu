@@ -12,7 +12,10 @@ export type PermissionKey =
   | 'meetings_manage'
   | 'safety_manage'
   | 'staff_manage'
-  | 'qr_manage';
+  | 'qr_manage'
+  | 'pdr_manage'
+  | 'library_manage'
+  | 'ek_ders_manage';
 
 export type RolePermissionMatrix = Record<UserRole, PermissionKey[]>;
 
@@ -41,11 +44,24 @@ export interface User {
   active: boolean;
 }
 
+export type ShiftKind = 'morning' | 'afternoon';
+
 export interface BellPeriod {
   period: number;
   label: string;
-  start: string; // "08:30"
-  end: string;   // "09:10"
+  start: string; // "07:50"
+  end: string;   // "08:30"
+}
+
+export interface BellConfig {
+  shiftMode: 'single' | 'dual';
+  morningLabel: string;
+  afternoonLabel: string;
+  morningGrades: string[];
+  afternoonGrades: string[];
+  morningSchedule: BellPeriod[];
+  afternoonSchedule: BellPeriod[];
+  lgsDate?: string; // e.g. "2027-06-06"
 }
 
 export type AnnouncementPriority = 'normal' | 'urgent';
@@ -75,6 +91,7 @@ export interface LessonSlot {
   id: string;
   day: DayOfWeek;
   period: number;
+  shift?: ShiftKind;
   timeRange: string;
   className: string;
   subject: string;
@@ -91,6 +108,7 @@ export interface LessonSlot {
 export interface DutySlot {
   id: string;
   day: DayOfWeek;
+  shift?: ShiftKind;
   location: string;
   timeRange: string;
   userId: string;
@@ -312,7 +330,9 @@ export type QrTokenKind =
   | 'task_report_location'
   | 'visitor_pass'
   | 'exam_envelope'
-  | 'request_delivery';
+  | 'request_delivery'
+  | 'facility_checkin'
+  | 'library_book';
 
 export interface QrVerificationRecord {
   userId: string;
@@ -547,6 +567,8 @@ export interface StudentRecord {
   frontRowPreferred?: boolean;
   specialNeedsNote?: string;
   parentContactNote?: string;
+  dismissalMode?: 'Servis' | 'Veli Alımı' | 'Yaya';
+  busId?: string;
   createdAt: string;
 }
 
@@ -600,6 +622,7 @@ export interface ScheduleStudioClass {
   grade: string;       // "8. Sınıf"
   defaultRoom: string; // "D-201"
   studentCount: number;
+  shift?: ShiftKind;
 }
 
 export interface ScheduleStudioRoom {
@@ -634,6 +657,477 @@ export interface ScheduleStudioState {
   updatedAt?: string;
 }
 
+// ============================================================================
+// 16 MODÜLLÜK KURUMSAL EKOSİSTEM GENİŞLEMELERİ (PURSAKLAR TURGUT ÖZAL ORTAOKULU)
+// ============================================================================
+
+// Modül 2: Ortak Mekan & Laboratuvar Rezervasyonu
+export type FacilityKind = 'lab' | 'computer' | 'workshop' | 'hall' | 'library' | 'playroom' | 'other';
+
+export interface SchoolFacility {
+  id: string;
+  name: string;
+  kind: FacilityKind;
+  floor: string;
+  capacity: number;
+  features: string[];
+  active: boolean;
+}
+
+export interface FacilityReservation {
+  id: string;
+  facilityId: string;
+  facilityName: string;
+  date: string; // YYYY-MM-DD
+  shift: ShiftKind;
+  period: number;
+  timeRange: string;
+  className: string;
+  purpose: string;
+  teacherId: string;
+  teacherName: string;
+  techRequestNote?: string;
+  qrVerified?: boolean;
+  qrVerifiedAt?: string;
+  createdAt: string;
+}
+
+// Modül 3: "Temiz Sınıflar" Günlük Puanlama & Temizlik Kontrol
+export interface CleanlinessScore {
+  id: string;
+  date: string; // YYYY-MM-DD
+  shift: ShiftKind;
+  className: string;
+  deskOrder: number;   // 1-5
+  boardFloor: number;  // 1-5
+  recycling: number;   // 1-5
+  averageScore: number;
+  note?: string;
+  scorerId: string;
+  scorerName: string;
+  createdAt: string;
+}
+
+export interface CleaningCheckItem {
+  id: string;
+  date: string; // YYYY-MM-DD
+  shift: ShiftKind;
+  zone: string;
+  completed: boolean;
+  completedById?: string;
+  completedByName?: string;
+  completedAt?: string;
+  note?: string;
+}
+
+// Modül 4: Okul Kütüphanesi (QR / ISBN Barkod)
+export interface LibraryBook {
+  id: string;
+  title: string;
+  author: string;
+  isbn: string;
+  category: string;
+  shelf: string;
+  copiesTotal: number;
+  copiesAvailable: number;
+  createdAt: string;
+}
+
+export interface LibraryLoan {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookIsbn: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  borrowedAt: string;
+  dueDate: string; // YYYY-MM-DD
+  returnedAt?: string;
+  issuedById: string;
+  issuedByName: string;
+}
+
+// Modül 5: Anasınıfı (3 Şube) & Özel Eğitim / Destek Eğitim / BEP
+export interface PreschoolMenuDay {
+  day: DayOfWeek;
+  breakfast: string;
+  lunch: string;
+  snack: string;
+  allergenNote?: string;
+}
+
+export interface PreschoolPickupRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  authorizedGuardians: string[];
+  handedOverDate?: string;
+  handedOverTime?: string;
+  handedOverTo?: string;
+  handedOverByName?: string;
+  note?: string;
+}
+
+export interface BepPlanRecord {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  supportRoomHours: number;
+  supportTeacherId?: string;
+  supportTeacherName?: string;
+  supportScheduleText: string;
+  nextMeetingDate: string;
+  goalsSummary: string;
+  status: 'Aktif' | 'Gözden Geçirilecek' | 'Tamamlandı';
+  updatedAt: string;
+}
+
+// Modül 6: Ek Ders Puantaj & KBS
+export interface EkDersAdjustment {
+  id: string;
+  month: string; // YYYY-MM
+  teacherId: string;
+  extraHours: number;
+  deductionHours: number;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface EkDersTeacherRow {
+  teacherId: string;
+  teacherName: string;
+  title: string;
+  branch: string;
+  weeklyLessonHours: number;
+  monthlyLessonExtra: number;
+  dutyExtraHours: number;
+  dykExtraHours: number;
+  substitutionHours: number;
+  examDutyHours: number;
+  approvedLeaveDeduction: number;
+  manualExtraHours: number;
+  manualDeductionHours: number;
+  manualNote?: string;
+  totalPayableHours: number;
+}
+
+// Modül 8: Veli Görüşme & Randevu Takvimi
+export interface TeacherOfficeHour {
+  id: string;
+  teacherId: string;
+  day: DayOfWeek;
+  timeRange: string;
+  location: string;
+}
+
+export type ParentAppointmentStatus = 'Bekliyor' | 'Onaylandı' | 'Kapıda' | 'Tamamlandı' | 'İptal';
+
+export interface ParentAppointment {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  parentName: string;
+  parentPhone?: string;
+  studentName: string;
+  className: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  topic: string;
+  status: ParentAppointmentStatus;
+  visitorRecordId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+// Modül 9: İzin/Rapor -> Otomatik İkame Önerisi
+export interface SubstitutionSuggestionSlot {
+  lessonId: string;
+  day: DayOfWeek;
+  period: number;
+  shift: ShiftKind;
+  timeRange: string;
+  className: string;
+  subject: string;
+  room: string;
+  currentSubstituteId?: string;
+  candidates: {
+    teacherId: string;
+    teacherName: string;
+    sameBranch: boolean;
+    dailyLoad: number;
+    branches: string[];
+  }[];
+}
+
+// Modül 10: PDR / Rehberlik Servisi (Yüksek KVKK İzolasyonu)
+export type PdrReferralStatus = 'Bekliyor' | 'Görüşüldü' | 'Takip Ediliyor' | 'Kapandı';
+export type PdrCategory =
+  | 'Devamsızlık'
+  | 'Akademik Destek'
+  | 'Akran İlişkileri'
+  | 'Duygusal/Sosyal'
+  | 'Aile/Veli Görüşmesi'
+  | 'Diğer';
+
+export interface PdrReferral {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  category: PdrCategory;
+  urgency: 'Normal' | 'Öncelikli' | 'Acil';
+  briefReason: string;
+  status: PdrReferralStatus;
+  referrerId: string;
+  referrerName: string;
+  counselorStatusNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PdrConfidentialSession {
+  id: string;
+  referralId?: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  date: string;
+  sessionType: 'Bireysel Öğrenci' | 'Veli Görüşmesi' | 'Öğretmen Müşavirliği' | 'Risk Takibi';
+  confidentialNotes: string;
+  followUpDate?: string;
+  riskLevel: 'Düşük' | 'Orta' | 'Yüksek';
+  counselorId: string;
+  counselorName: string;
+  createdAt: string;
+}
+
+// Modül 11: Kurul, Komisyon, Kulüp, Proje (TÜBİTAK/eTwinning) & Belirli Günler
+export type CommitteeKind = 'Kurul' | 'Komisyon' | 'Kulüp' | 'Proje (TÜBİTAK / eTwinning)';
+
+export interface SchoolCommittee {
+  id: string;
+  kind: CommitteeKind;
+  name: string;
+  leadTeacherId?: string;
+  memberIds: string[];
+  description?: string;
+  meetingSchedule?: string;
+  deliverables: { id: string; title: string; dueDate?: string; completed: boolean }[];
+  createdAt: string;
+}
+
+export interface SpecialDayEvent {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  category: 'Resmî Bayram' | 'Anma Günü' | 'Belirli Hafta' | 'Okul Etkinliği / Fuar';
+  responsibleTeacherIds: string[];
+  responsibleClass?: string;
+  note?: string;
+  completed?: boolean;
+}
+
+// Modül 12: LGS & Deneme Sınavı Analizi
+export interface LgsStudentResult {
+  studentId?: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  turkce: number;
+  mat: number;
+  fen: number;
+  inkilap: number;
+  din: number;
+  ing: number;
+  totalNet: number;
+  score: number;
+}
+
+export interface LgsTrialExam {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  grade: string;
+  results: LgsStudentResult[];
+  createdById: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+// Modül 13: Nöbetçi Öğrenci & Okul Servisi / Çıkış
+export interface DutyStudentAssignment {
+  id: string;
+  date: string; // YYYY-MM-DD
+  day: DayOfWeek;
+  shift: ShiftKind;
+  location: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  createdAt: string;
+}
+
+export interface SchoolBusRoute {
+  id: string;
+  plate: string;
+  routeName: string;
+  driverName: string;
+  driverPhone: string;
+  hostessName?: string;
+  shift: ShiftKind | 'both';
+  studentIds: string[];
+  note?: string;
+}
+
+// Modül 14: Kurum İçi Hızlı Anket / Oylama
+export interface SchoolPollOption {
+  id: string;
+  text: string;
+  voterIds: string[];
+}
+
+export interface SchoolPoll {
+  id: string;
+  title: string;
+  description?: string;
+  audience: AnnouncementAudience;
+  anonymous: boolean;
+  closed: boolean;
+  options: SchoolPollOption[];
+  authorId: string;
+  authorName: string;
+  createdAt: string;
+}
+
+// Modül 15: SQLite Denetim Kaydı (Audit Log)
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actorId?: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId?: string;
+  summary: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface StorageStatsDTO {
+  engine: string;
+  journalMode: string;
+  filePath: string;
+  sizeBytes: number;
+  bucketCount: number;
+  auditLogCount: number;
+}
+
+// Modül 16: Salt-Okunur Veli Bilgilendirme Portalı
+export interface ParentAccessCode {
+  id: string;
+  code: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface PublicTvBoardDTO {
+  schoolTitle: string;
+  schoolCode: string;
+  serverTimeIso: string;
+  turkeyDate: string;
+  turkeyTime: string;
+  todayName: string;
+  bellConfig: BellConfig;
+  todayLessons: {
+    id: string;
+    shift: ShiftKind;
+    period: number;
+    timeRange: string;
+    className: string;
+    subject: string;
+    teacherName: string;
+    room: string;
+    isSubstituted: boolean;
+  }[];
+  todayDuties: {
+    id: string;
+    shift: ShiftKind;
+    location: string;
+    timeRange: string;
+    teacherName: string;
+    roleLabel: string;
+  }[];
+  announcements: {
+    id: string;
+    title: string;
+    content: string;
+    priority: AnnouncementPriority;
+    createdAt: string;
+  }[];
+  upcomingExams: {
+    id: string;
+    date: string;
+    time: string;
+    courseName: string;
+    classNames: string[];
+  }[];
+  cleanestClassesMorning: { className: string; avgScore: number; count: number }[];
+  cleanestClassesAfternoon: { className: string; avgScore: number; count: number }[];
+  upcomingSpecialDays: { id: string; title: string; date: string; category: string }[];
+  lgsDate: string;
+}
+
+export interface PublicParentPortalDTO {
+  student: {
+    studentNo: string;
+    fullName: string;
+    className: string;
+    grade: string;
+    dismissalMode?: string;
+    busInfo?: { plate: string; routeName: string; driverName: string; driverPhone: string };
+  };
+  attendanceSummary: {
+    absentCount: number;
+    lateCount: number;
+    excusedCount: number;
+    recentLogs: { date: string; time: string; type: string }[];
+  };
+  upcomingExams: {
+    id: string;
+    date: string;
+    time: string;
+    courseName: string;
+    rooms: string[];
+  }[];
+  preschoolMenu: PreschoolMenuDay[];
+  teacherOfficeHours: {
+    teacherId: string;
+    teacherName: string;
+    branch: string;
+    day: DayOfWeek;
+    timeRange: string;
+    location: string;
+  }[];
+  schoolAnnouncements: {
+    id: string;
+    title: string;
+    content: string;
+    createdAt: string;
+  }[];
+}
+
 export type ThemePreference = 'system' | 'dark' | 'light';
 export type FontScalePreference = 'normal' | 'large';
 export type AccentTheme =
@@ -665,6 +1159,7 @@ export interface AppState {
   users: User[];
   rolePermissions: RolePermissionMatrix;
   bellSchedule: BellPeriod[];
+  bellConfig: BellConfig;
   announcements: Announcement[];
   lessons: LessonSlot[];
   duties: DutySlot[];
@@ -682,4 +1177,26 @@ export interface AppState {
   attendanceRecords: LessonAttendanceRecord[];
   studentLogs: StudentOperationalLog[];
   scheduleStudio: ScheduleStudioState;
+  // 16-Module Ecosystem Collections
+  facilities: SchoolFacility[];
+  reservations: FacilityReservation[];
+  cleanlinessScores: CleanlinessScore[];
+  cleaningChecks: CleaningCheckItem[];
+  libraryBooks: LibraryBook[];
+  libraryLoans: LibraryLoan[];
+  preschoolMenus: PreschoolMenuDay[];
+  preschoolPickups: PreschoolPickupRecord[];
+  bepPlans: BepPlanRecord[];
+  ekDersAdjustments: EkDersAdjustment[];
+  teacherOfficeHours: TeacherOfficeHour[];
+  parentAppointments: ParentAppointment[];
+  pdrReferrals: PdrReferral[];
+  pdrSessions: PdrConfidentialSession[];
+  committees: SchoolCommittee[];
+  specialDays: SpecialDayEvent[];
+  lgsTrials: LgsTrialExam[];
+  dutyStudents: DutyStudentAssignment[];
+  schoolBuses: SchoolBusRoute[];
+  polls: SchoolPoll[];
+  parentAccessCodes: ParentAccessCode[];
 }

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, DoorOpen, LogOut, MapPin, Plus, QrCode, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Bus, CalendarClock, CheckCircle2, DoorOpen, LogOut, MapPin, Plus, QrCode, ShieldAlert } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import { GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { apiClient } from '@/services/apiClient';
 import { SafetyLocation } from '@/types';
-import { formatRelativeTime, formatTimeClock } from '@/utils/format';
+import { formatRelativeTime, formatTimeClock, getTurkeyTodayIso } from '@/utils/format';
 import { hasPermission } from '@/utils/rbac';
 
 const LOCATIONS: SafetyLocation[] = [
@@ -26,6 +27,7 @@ export const SafetyPage: React.FC = () => {
     updateSafetyAlert,
     createVisitor,
     checkoutVisitor,
+    runEcosystemAction,
     confirmAction,
   } = useApp();
 
@@ -408,6 +410,96 @@ export const SafetyPage: React.FC = () => {
               </p>
             </GlassCard>
           )}
+
+          {/* MODÜL 8 & 13: BUGÜN BEKLENEN RANDEVULU VELİLER & OKUL SERVİSLERİ */}
+          {(() => {
+            const todayIso = getTurkeyTodayIso();
+            const expectedToday = state.parentAppointments.filter(
+              (a) => a.date === todayIso && (a.status === 'Onaylandı' || a.status === 'Bekliyor')
+            );
+            return (
+              <>
+                {expectedToday.length > 0 && (
+                  <GlassCard highlighted className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold flex items-center gap-2">
+                        <CalendarClock className="w-4 h-4 text-[var(--accent-ink)]" />
+                        Bugün Beklenen Randevulu Veliler ({expectedToday.length})
+                      </h3>
+                      <GlassBadge variant="lime">Kapı Onayı Hazır</GlassBadge>
+                    </div>
+                    <div className="space-y-2">
+                      {expectedToday.map((apt) => (
+                        <div
+                          key={apt.id}
+                          className="p-2.5 rounded-2xl glass-pill flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold">
+                              {apt.parentName}{' '}
+                              <span className="text-[var(--text-secondary)]">
+                                ({apt.studentName} {apt.className})
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              Saat {apt.time} • Görüşülecek: <strong>{apt.teacherName}</strong>
+                            </p>
+                          </div>
+                          {canManage && (
+                            <GlassButton
+                              size="sm"
+                              variant="primary"
+                              onClick={() =>
+                                runEcosystemAction(
+                                  () =>
+                                    apiClient.updateParentAppointment(apt.id, {
+                                      status: 'Kapıda',
+                                      createVisitor: true,
+                                    }),
+                                  {
+                                    title: 'Randevulu Veli Girişi Yapıldı',
+                                    description: `${apt.parentName} ziyaretçi listesine alındı ve ${apt.teacherName} bilgilendirildi.`,
+                                  }
+                                )
+                              }
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              Kapı Girişi Yap
+                            </GlassButton>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </GlassCard>
+                )}
+
+                {state.schoolBuses.length > 0 && (
+                  <GlassCard className="space-y-2">
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Bus className="w-4 h-4 text-[var(--accent-ink)]" />
+                      Kayıtlı Okul Servisleri ({state.schoolBuses.length})
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {state.schoolBuses.map((b) => (
+                        <div key={b.id} className="p-2.5 rounded-xl glass-pill text-xs">
+                          <div className="flex items-center justify-between gap-1">
+                            <GlassBadge variant="lime">{b.plate}</GlassBadge>
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {b.studentIds.length} öğrenci
+                            </span>
+                          </div>
+                          <p className="font-semibold mt-1">{b.routeName}</p>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            {b.driverName} {b.driverPhone ? `• ${b.driverPhone}` : ''}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </GlassCard>
+                )}
+              </>
+            );
+          })()}
 
           <GlassCard>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">

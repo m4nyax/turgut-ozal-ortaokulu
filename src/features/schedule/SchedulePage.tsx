@@ -34,7 +34,7 @@ import { useApp } from '@/context/AppContext';
 import { ScheduleStudioTab } from '@/features/schedule/ScheduleStudioTab';
 import { AttendanceModal, AttendanceModalTarget } from '@/features/students/AttendanceModal';
 import { StudentQuickSlipModal } from '@/features/students/StudentQuickSlipModal';
-import { DayOfWeek, LessonSlot } from '@/types';
+import { DayOfWeek, LessonSlot, ShiftKind } from '@/types';
 import { formatRelativeTime, getTodayTurkishDay } from '@/utils/format';
 import { buildQrDeepLink, printQrPostersA4, QR_KIND_INSTRUCTIONS } from '@/utils/qrPrint';
 import { hasPermission } from '@/utils/rbac';
@@ -71,6 +71,7 @@ export const SchedulePage: React.FC = () => {
   const [studioDirty, setStudioDirty] = useState(false);
   const [lessonLayout, setLessonLayout] = useState<'daily' | 'matrix'>('daily');
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(() => getTodayTurkishDay());
+  const [shiftFilter, setShiftFilter] = useState<'all' | ShiftKind>('all');
   const [teacherFilter, setTeacherFilter] = useState<string>('all');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
@@ -97,8 +98,9 @@ export const SchedulePage: React.FC = () => {
   // Create Lesson modal
   const [addLessonOpen, setAddLessonOpen] = useState(false);
   const [lDay, setLDay] = useState<DayOfWeek>('Pazartesi');
+  const [lShift, setLShift] = useState<ShiftKind>('morning');
   const [lPeriod, setLPeriod] = useState('1');
-  const [lTime, setLTime] = useState('08:30 - 09:10');
+  const [lTime, setLTime] = useState('07:50 - 08:30');
   const [lClass, setLClass] = useState('');
   const [lSubject, setLSubject] = useState('');
   const [lTeacher, setLTeacher] = useState('');
@@ -112,8 +114,9 @@ export const SchedulePage: React.FC = () => {
   // Create Duty modal & Duty End-of-Day Log modal
   const [addDutyOpen, setAddDutyOpen] = useState(false);
   const [dDay, setDDay] = useState<DayOfWeek>('Pazartesi');
+  const [dShift, setDShift] = useState<ShiftKind>('morning');
   const [dLoc, setDLoc] = useState('');
-  const [dTime, setDTime] = useState('08:00 - 15:30');
+  const [dTime, setDTime] = useState('07:40 - 13:40');
   const [dUser, setDUser] = useState('');
   const [dRole, setDRole] = useState('Nöbetçi Öğretmen');
 
@@ -163,6 +166,8 @@ export const SchedulePage: React.FC = () => {
   const filteredAllLessons = useMemo(() => {
     if (!currentUser) return [];
     return state.lessons.filter((l) => {
+      const lSh = l.shift || (/^[57]/.test(l.className || '') && state.bellConfig.shiftMode === 'dual' ? 'afternoon' : 'morning');
+      if (shiftFilter !== 'all' && lSh !== shiftFilter) return false;
       if (classFilter !== 'all' && l.className !== classFilter) return false;
       if (teacherFilter === 'mine') {
         return l.teacherId === currentUser.id || l.substituteTeacherId === currentUser.id;
@@ -172,7 +177,7 @@ export const SchedulePage: React.FC = () => {
       }
       return true;
     });
-  }, [state.lessons, classFilter, teacherFilter, currentUser]);
+  }, [state.lessons, state.bellConfig.shiftMode, shiftFilter, classFilter, teacherFilter, currentUser]);
 
   const dayLessons = useMemo(
     () =>
@@ -183,15 +188,25 @@ export const SchedulePage: React.FC = () => {
   );
 
   const dayDuties = useMemo(
-    () => state.duties.filter((d) => d.day === selectedDay),
-    [state.duties, selectedDay]
+    () =>
+      state.duties.filter(
+        (d) =>
+          d.day === selectedDay &&
+          (shiftFilter === 'all' || (d.shift || 'morning') === shiftFilter)
+      ),
+    [state.duties, selectedDay, shiftFilter]
   );
 
   const availableTeachers = useMemo(() => {
     if (!subModalLesson) return [];
     const busyIds = new Set(
       state.lessons
-        .filter((l) => l.day === subModalLesson.day && l.period === subModalLesson.period)
+        .filter(
+          (l) =>
+            l.day === subModalLesson.day &&
+            l.period === subModalLesson.period &&
+            (l.shift || 'morning') === (subModalLesson.shift || 'morning')
+        )
         .flatMap((l) => [l.teacherId, l.substituteTeacherId].filter(Boolean) as string[])
     );
     return teachers.filter((t) => t.id !== subModalLesson.teacherId && !busyIds.has(t.id));
@@ -211,14 +226,18 @@ export const SchedulePage: React.FC = () => {
   }, [state.lessons, state.users]);
 
   const periodsList = useMemo(() => {
+    if (shiftFilter === 'afternoon' && state.bellConfig.shiftMode === 'dual' && state.bellConfig.afternoonSchedule.length > 0) {
+      return state.bellConfig.afternoonSchedule;
+    }
+    if (state.bellConfig.morningSchedule.length > 0) return state.bellConfig.morningSchedule;
     if (state.bellSchedule.length > 0) return state.bellSchedule;
     return Array.from({ length: 7 }, (_, i) => ({
       period: i + 1,
       label: `${i + 1}. Ders`,
-      start: '08:30',
-      end: '09:10',
+      start: '07:50',
+      end: '08:30',
     }));
-  }, [state.bellSchedule]);
+  }, [shiftFilter, state.bellConfig, state.bellSchedule]);
 
   if (!currentUser) return null;
 
@@ -232,6 +251,7 @@ export const SchedulePage: React.FC = () => {
     if (!lClass.trim() || !lSubject.trim() || !lTeacher) return;
     await createLesson({
       day: lDay,
+      shift: lShift,
       period: Number(lPeriod) || 1,
       timeRange: lTime,
       className: lClass,
@@ -388,6 +408,18 @@ export const SchedulePage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {state.bellConfig.shiftMode === 'dual' && (tab === 'lessons' || tab === 'duties') && (
+            <SegmentedRail
+              size="sm"
+              value={shiftFilter}
+              onChange={setShiftFilter}
+              items={[
+                { id: 'all', label: 'Tümü' },
+                { id: 'morning', label: 'Sabahçı (6-8)' },
+                { id: 'afternoon', label: 'Öğleci (5-7)' },
+              ]}
+            />
+          )}
           {tab === 'lessons' && (
             <>
               <div className="inline-flex p-0.5 rounded-2xl glass-pill">
@@ -1027,7 +1059,7 @@ export const SchedulePage: React.FC = () => {
       {/* ADD LESSON MODAL */}
       <GlassModal open={addLessonOpen} onClose={() => setAddLessonOpen(false)} title="Ders Programına Ders Ekle">
         <form onSubmit={handleAddLesson} className="space-y-3.5">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className={labelClass}>Gün</label>
               <select value={lDay} onChange={(e) => setLDay(e.target.value as DayOfWeek)} className={inputClass}>
@@ -1035,8 +1067,37 @@ export const SchedulePage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className={labelClass}>Ders Saati (1-8)</label>
-              <input type="number" min={1} max={10} value={lPeriod} onChange={(e) => setLPeriod(e.target.value)} className={inputClass} />
+              <label className={labelClass}>Devre</label>
+              <select
+                value={lShift}
+                onChange={(e) => {
+                  const s = e.target.value as ShiftKind;
+                  setLShift(s);
+                  const sched = s === 'afternoon' ? state.bellConfig.afternoonSchedule : state.bellConfig.morningSchedule;
+                  const b = sched.find((x) => x.period === Number(lPeriod)) || sched[0];
+                  if (b) setLTime(`${b.start} - ${b.end}`);
+                }}
+                className={inputClass}
+              >
+                <option value="morning">Sabahçı (6-8)</option>
+                <option value="afternoon">Öğleci (5-7)</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Ders Saati</label>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={lPeriod}
+                onChange={(e) => {
+                  setLPeriod(e.target.value);
+                  const sched = lShift === 'afternoon' ? state.bellConfig.afternoonSchedule : state.bellConfig.morningSchedule;
+                  const b = sched.find((x) => x.period === Number(e.target.value));
+                  if (b) setLTime(`${b.start} - ${b.end}`);
+                }}
+                className={inputClass}
+              />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -1102,7 +1163,7 @@ export const SchedulePage: React.FC = () => {
             required
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
-            placeholder={'Pazartesi;1;08:30 - 09:10;8-A;Türkçe;Ahmet Yılmaz;201\nPazartesi;2;09:20 - 10:00;7-B;Matematik;Ayşe Kaya;108'}
+            placeholder={'Pazartesi;1;07:50 - 08:30;8-A;Türkçe;Ahmet Yılmaz;201\nPazartesi;2;14:30 - 15:10;7-B;Matematik;Ayşe Kaya;108'}
             className={`${inputClass} font-mono`}
           />
           <label className="flex items-center gap-2 text-xs cursor-pointer">
@@ -1126,17 +1187,32 @@ export const SchedulePage: React.FC = () => {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!dLoc.trim() || !dUser) return;
-            await createDuty({ day: dDay, location: dLoc, timeRange: dTime, userId: dUser, roleLabel: dRole });
+            await createDuty({ day: dDay, shift: dShift, location: dLoc, timeRange: dTime, userId: dUser, roleLabel: dRole });
             setDLoc('');
             setAddDutyOpen(false);
           }}
           className="space-y-3.5"
         >
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className={labelClass}>Gün</label>
               <select value={dDay} onChange={(e) => setDDay(e.target.value as DayOfWeek)} className={inputClass}>
                 {DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Devre</label>
+              <select
+                value={dShift}
+                onChange={(e) => {
+                  const s = e.target.value as ShiftKind;
+                  setDShift(s);
+                  setDTime(s === 'afternoon' ? '13:30 - 19:30' : '07:40 - 13:40');
+                }}
+                className={inputClass}
+              >
+                <option value="morning">Sabahçı</option>
+                <option value="afternoon">Öğleci</option>
               </select>
             </div>
             <div>

@@ -5,17 +5,26 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import webpush from 'web-push';
+import { SchoolSqliteStorage } from './storage.js';
+import {
+  DEFAULT_BELL_CONFIG,
+  DEFAULT_MORNING_BELLS,
+  ensureEcosystemCollections,
+  inferShiftFromClassName,
+  isPdrAuthorizedUser,
+  registerEcosystemRoutes,
+} from './ecosystemRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3002);
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_PATH = path.join(DATA_DIR, 'db.json');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const VAPID_PATH = path.join(DATA_DIR, 'vapid.json');
 const SECRET_PATH = path.join(DATA_DIR, 'secret.key');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+const storage = new SchoolSqliteStorage(DATA_DIR);
 
 // Persistent signing secret
 function getJwtSecret() {
@@ -216,6 +225,9 @@ const DEFAULT_ROLE_PERMISSIONS = {
     'safety_manage',
     'staff_manage',
     'qr_manage',
+    'pdr_manage',
+    'library_manage',
+    'ek_ders_manage',
   ],
   admin: [
     'announcements_create',
@@ -227,21 +239,15 @@ const DEFAULT_ROLE_PERMISSIONS = {
     'meetings_manage',
     'safety_manage',
     'qr_manage',
+    'library_manage',
+    'ek_ders_manage',
   ],
   teacher: [],
   staff: [],
   parent: [],
 };
 
-const DEFAULT_BELL_SCHEDULE = [
-  { period: 1, label: '1. Ders', start: '08:30', end: '09:10' },
-  { period: 2, label: '2. Ders', start: '09:20', end: '10:00' },
-  { period: 3, label: '3. Ders', start: '10:10', end: '10:50' },
-  { period: 4, label: '4. Ders', start: '11:00', end: '11:40' },
-  { period: 5, label: '5. Ders', start: '11:50', end: '12:30' },
-  { period: 6, label: '6. Ders', start: '13:20', end: '14:00' },
-  { period: 7, label: '7. Ders', start: '14:10', end: '14:50' },
-];
+const DEFAULT_BELL_SCHEDULE = DEFAULT_MORNING_BELLS;
 
 const DEFAULT_EXAM_DOC_SETTINGS = {
   governorateTitle: 'T.C. PURSAKLAR KAYMAKAMLIĞI',
@@ -610,24 +616,9 @@ function normalizeBranchesInput(branches, branch) {
 let db = loadDb();
 
 function loadDb() {
-  if (fs.existsSync(DB_PATH)) {
-    let parsed;
-    try {
-      parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-    } catch (err) {
-      // NEVER overwrite a corrupt db.json with an empty DB! Preserve forensic copy and abort safely.
-      const backupPath = `${DB_PATH}.corrupt.${Date.now()}`;
-      try {
-        fs.copyFileSync(DB_PATH, backupPath);
-      } catch {
-        // best effort
-      }
-      console.error(
-        `[FATAL] db.json okunamadı/bozuk! Yedek kaydedildi: ${backupPath}. Boş DB üzerine yazılmadı.`,
-        err
-      );
-      process.exit(1);
-    }
+  const loaded = storage.loadState();
+  if (loaded.data && typeof loaded.data === 'object') {
+    const parsed = loaded.data;
 
     // Ensure master admin keeps principal base role & tokenVersion in DB (never overwrite passwordHash!)
     parsed.users = (parsed.users || []).map((u) => {
@@ -678,12 +669,14 @@ function loadDb() {
       if (c.type === 'group') {
         return {
           ...c,
-          readRoles: Array.isArray(c.readRoles) && c.readRoles.length > 0
-            ? c.readRoles
-            : ['principal', 'admin', 'teacher', 'staff'],
-          writeRoles: Array.isArray(c.writeRoles) && c.writeRoles.length > 0
-            ? c.writeRoles
-            : ['principal', 'admin', 'teacher', 'staff'],
+          readRoles:
+            Array.isArray(c.readRoles) && c.readRoles.length > 0
+              ? c.readRoles
+              : ['principal', 'admin', 'teacher', 'staff'],
+          writeRoles:
+            Array.isArray(c.writeRoles) && c.writeRoles.length > 0
+              ? c.writeRoles
+              : ['principal', 'admin', 'teacher', 'staff'],
           lastReadBy: c.lastReadBy && typeof c.lastReadBy === 'object' ? c.lastReadBy : {},
         };
       }
@@ -694,29 +687,18 @@ function loadDb() {
     });
     parsed.examPanel = normalizeExamPanel(parsed.examPanel, parsed.bellSchedule);
     if (!parsed.pushSubscriptions) parsed.pushSubscriptions = [];
+    ensureEcosystemCollections(parsed);
+    storage.saveState(parsed);
     return parsed;
   }
-  const fresh = createFreshProductionDb();
-  persistDb(fresh);
+
+  const fresh = ensureEcosystemCollections(createFreshProductionDb());
+  storage.saveState(fresh);
   return fresh;
 }
 
 function persistDb(data = db) {
-  const tmp = `${DB_PATH}.tmp`;
-  const serialized = JSON.stringify(data, null, 2);
-  const fd = fs.openSync(tmp, 'w', 0o600);
-  try {
-    fs.writeFileSync(fd, serialized, 'utf8');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, DB_PATH);
-  try {
-    fs.chmodSync(DB_PATH, 0o600);
-  } catch {
-    // ignore on platforms without chmod
-  }
+  storage.saveState(data);
 }
 
 function uid(prefix) {
@@ -849,11 +831,36 @@ function getPublicState(sessionUser = null) {
         availability: {},
       };
 
+  const canAccessPdr = sessionUser ? isPdrAuthorizedUser(sessionUser, db.rolePermissions) : false;
+  const isSecurityOrSafety =
+    (role === 'staff' && sessionUser?.staffType === 'guvenlik') ||
+    (sessionUser ? hasPerm(sessionUser, 'safety_manage') : false);
+
+  const pdrReferralsProjected = canAccessPdr
+    ? db.pdrReferrals || []
+    : canSeeStudents
+    ? (db.pdrReferrals || []).filter((r) => r.referrerId === userId)
+    : [];
+
+  const pdrSessionsProjected = canAccessPdr ? db.pdrSessions || [] : [];
+
+  const parentAppointmentsProjected =
+    role === 'principal' || role === 'admin' || isSecurityOrSafety
+      ? db.parentAppointments || []
+      : role === 'teacher'
+      ? (db.parentAppointments || []).filter((a) => a.teacherId === userId)
+      : [];
+
+  const pollsProjected = sessionUser
+    ? (db.polls || []).filter((p) => isAnnouncementVisibleForSession({ ...p, readBy: [], targetUserIds: [] }, sessionUser))
+    : [];
+
   return {
     revision: db.revision,
     users: db.users.map(sanitizeUser),
     rolePermissions: db.rolePermissions,
     bellSchedule: db.bellSchedule,
+    bellConfig: db.bellConfig || DEFAULT_BELL_CONFIG,
     announcements: announcementsProjected,
     lessons: db.lessons,
     duties: db.duties,
@@ -871,6 +878,31 @@ function getPublicState(sessionUser = null) {
     attendanceRecords: canSeeStudents ? db.attendanceRecords : [],
     studentLogs: canSeeStudents ? db.studentLogs : [],
     scheduleStudio: db.scheduleStudio,
+    // 16-Module Ecosystem Collections (Strict KVKK Projections)
+    facilities: db.facilities || [],
+    reservations: db.reservations || [],
+    cleanlinessScores: db.cleanlinessScores || [],
+    cleaningChecks: db.cleaningChecks || [],
+    libraryBooks: db.libraryBooks || [],
+    libraryLoans: canSeeStudents || (sessionUser && hasPerm(sessionUser, 'library_manage')) ? db.libraryLoans || [] : [],
+    preschoolMenus: db.preschoolMenus || [],
+    preschoolPickups: canSeeStudents || isSecurityOrSafety ? db.preschoolPickups || [] : [],
+    bepPlans: canSeeStudents ? db.bepPlans || [] : [],
+    ekDersAdjustments:
+      role === 'principal' || role === 'admin' || (sessionUser && hasPerm(sessionUser, 'ek_ders_manage'))
+        ? db.ekDersAdjustments || []
+        : [],
+    teacherOfficeHours: db.teacherOfficeHours || [],
+    parentAppointments: parentAppointmentsProjected,
+    pdrReferrals: pdrReferralsProjected,
+    pdrSessions: pdrSessionsProjected,
+    committees: db.committees || [],
+    specialDays: db.specialDays || [],
+    lgsTrials: canSeeStudents ? db.lgsTrials || [] : [],
+    dutyStudents: canSeeStudents || isSecurityOrSafety ? db.dutyStudents || [] : [],
+    schoolBuses: canSeeStudents || isSecurityOrSafety ? db.schoolBuses || [] : [],
+    polls: pollsProjected,
+    parentAccessCodes: canSeeStudents ? db.parentAccessCodes || [] : [],
   };
 }
 
@@ -1537,6 +1569,15 @@ app.patch('/api/users/:id', requireAuth, (req, res) => {
       db.pushSubscriptions = db.pushSubscriptions.filter((s) => s.userId !== target.id);
     }
   }
+  storage.logAudit({
+    actorId: req.dbUser.id,
+    actorName: req.dbUser.name,
+    actorRole: req.user.role,
+    action: 'UPDATE',
+    entityType: 'user',
+    entityId: target.id,
+    summary: `Personel güncellendi: ${target.name}`,
+  });
   broadcastSync({ kind: 'info', title: 'Personel kaydı güncellendi', body: target.name }, req.dbUser.id);
   res.json({ user: sanitizeUser(target) });
 });
@@ -1558,6 +1599,15 @@ app.put('/api/role-permissions', requireAuth, (req, res) => {
     staff: cleanPerms(rolePermissions.staff ?? db.rolePermissions.staff),
     parent: [],
   };
+  storage.logAudit({
+    actorId: req.dbUser.id,
+    actorName: req.dbUser.name,
+    actorRole: req.user.role,
+    action: 'UPDATE',
+    entityType: 'role_permissions',
+    entityId: 'matrix',
+    summary: 'Rol yetki matrisi güncellendi',
+  });
   broadcastSync({ kind: 'info', title: 'Rol yetkileri güncellendi' }, req.dbUser.id);
   res.json({ rolePermissions: db.rolePermissions });
 });
@@ -1570,6 +1620,18 @@ app.put('/api/bell-schedule', requireAuth, (req, res) => {
   const { bellSchedule } = req.body || {};
   if (!Array.isArray(bellSchedule)) return res.status(400).json({ error: 'Geçersiz zil listesi.' });
   db.bellSchedule = bellSchedule;
+  if (db.bellConfig) {
+    db.bellConfig.morningSchedule = bellSchedule;
+  }
+  storage.logAudit({
+    actorId: req.dbUser.id,
+    actorName: req.dbUser.name,
+    actorRole: req.user.role,
+    action: 'UPDATE',
+    entityType: 'bell_schedule',
+    entityId: 'morning',
+    summary: `Zil saatleri güncellendi (${bellSchedule.length} ders saati)`,
+  });
   broadcastSync({ kind: 'info', title: 'Zil saatleri güncellendi' }, req.dbUser.id);
   res.json({ bellSchedule: db.bellSchedule });
 });
@@ -1709,13 +1771,19 @@ app.post('/api/lessons', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'schedule_manage')) {
     return res.status(403).json({ error: 'Ders programı düzenleme yetkiniz yok.' });
   }
-  const { day, period, timeRange, className, subject, teacherId, room } = req.body || {};
+  const { day, period, shift, timeRange, className, subject, teacherId, room } = req.body || {};
+  const cleanClass = String(className || '').trim();
+  const resolvedShift =
+    shift === 'afternoon' || shift === 'morning'
+      ? shift
+      : inferShiftFromClassName(cleanClass, db.bellConfig);
   const lesson = {
     id: uid('les'),
     day,
     period: Number(period),
-    timeRange: timeRange || '08:30 - 09:10',
-    className: String(className || '').trim(),
+    shift: resolvedShift,
+    timeRange: timeRange || '07:50 - 08:30',
+    className: cleanClass,
     subject: String(subject || '').trim(),
     teacherId,
     room: String(room || '').trim() || '-',
@@ -1734,16 +1802,23 @@ app.post('/api/lessons/import', requireAuth, (req, res) => {
   }
   const { lessons, replaceExisting } = req.body || {};
   if (!Array.isArray(lessons)) return res.status(400).json({ error: 'Geçersiz ders listesi.' });
-  const normalized = lessons.map((l) => ({
-    id: uid('les'),
-    day: l.day,
-    period: Number(l.period) || 1,
-    timeRange: l.timeRange || '08:30 - 09:10',
-    className: String(l.className || '').trim(),
-    subject: String(l.subject || '').trim(),
-    teacherId: l.teacherId,
-    room: String(l.room || '').trim() || '-',
-  }));
+  const normalized = lessons.map((l) => {
+    const cleanClass = String(l.className || '').trim();
+    return {
+      id: uid('les'),
+      day: l.day,
+      period: Number(l.period) || 1,
+      shift:
+        l.shift === 'afternoon' || l.shift === 'morning'
+          ? l.shift
+          : inferShiftFromClassName(cleanClass, db.bellConfig),
+      timeRange: l.timeRange || '07:50 - 08:30',
+      className: cleanClass,
+      subject: String(l.subject || '').trim(),
+      teacherId: l.teacherId,
+      room: String(l.room || '').trim() || '-',
+    };
+  });
   db.lessons = replaceExisting ? normalized : [...db.lessons, ...normalized];
   broadcastSync({ kind: 'info', title: `${normalized.length} ders içe aktarıldı` }, req.dbUser.id);
   res.json({ count: normalized.length });
@@ -1786,17 +1861,19 @@ app.patch('/api/lessons/:id/substitute', requireAuth, async (req, res) => {
 
 app.post('/api/duties', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'duty_manage')) return res.status(403).json({ error: 'Nöbet düzenleme yetkiniz yok.' });
-  const { day, location, timeRange, userId, roleLabel } = req.body || {};
+  const { day, shift, location, timeRange, userId, roleLabel } = req.body || {};
+  const resolvedShift = shift === 'afternoon' ? 'afternoon' : 'morning';
   const duty = {
     id: uid('duty'),
     day,
+    shift: resolvedShift,
     location: String(location || '').trim(),
-    timeRange: String(timeRange || '08:00 - 15:30').trim(),
+    timeRange: String(timeRange || (resolvedShift === 'afternoon' ? '13:30 - 19:30' : '07:40 - 13:40')).trim(),
     userId,
     roleLabel: roleLabel || 'Nöbetçi Öğretmen',
   };
   db.duties.push(duty);
-  broadcastSync({ kind: 'info', title: 'Nöbet eklendi', body: `${duty.day} • ${duty.location}` }, req.dbUser.id);
+  broadcastSync({ kind: 'info', title: 'Nöbet eklendi', body: `${duty.day} (${resolvedShift === 'afternoon' ? 'Öğleci' : 'Sabahçı'}) • ${duty.location}` }, req.dbUser.id);
   res.json({ duty });
 });
 
@@ -3012,6 +3089,8 @@ function canCreateQrKind(user, kind) {
   if (kind === 'exam_envelope') return hasPerm(user, 'exams_manage');
   if (kind === 'duty_checkin') return hasPerm(user, 'duty_manage');
   if (kind === 'task_close' || kind === 'task_report_location') return hasPerm(user, 'tasks_assign');
+  if (kind === 'facility_checkin') return isAcademicStaffRole(user.role);
+  if (kind === 'library_book') return isAcademicStaffRole(user.role) || hasPerm(user, 'library_manage');
   if (kind === 'request_delivery') {
     return hasPerm(user, 'requests_review') || (user.role === 'staff' && user.staffType === 'memur');
   }
@@ -3313,6 +3392,39 @@ app.post('/api/qr/verify', requireAuth, qrVerifyLimiter, (req, res) => {
       actionDetail = `${rq.title} (${rq.requesterName}) teslim edildi olarak kapatıldı.`;
     }
     redirectUrl = '/requests';
+  } else if (token.kind === 'facility_checkin') {
+    const resv = token.targetId ? (db.reservations || []).find((r) => r.id === token.targetId) : null;
+    if (resv) {
+      resv.qrVerified = true;
+      resv.qrVerifiedAt = now;
+      actionTitle = 'Mekan Kullanımı QR ile Onaylandı';
+      actionDetail = `${resv.facilityName} (${resv.className} • ${resv.timeRange}) kullanımı başlatıldı.`;
+    } else {
+      const todayIso = getTurkeyDateIso();
+      const matching = (db.reservations || []).find(
+        (r) =>
+          r.date === todayIso &&
+          !r.qrVerified &&
+          r.facilityName.toLocaleLowerCase('tr-TR') === String(token.locationName || token.label).toLocaleLowerCase('tr-TR')
+      );
+      if (matching) {
+        matching.qrVerified = true;
+        matching.qrVerifiedAt = now;
+        actionTitle = 'Mekan Kapı QR Girişi Onaylandı';
+        actionDetail = `${matching.facilityName} (${matching.teacherName} • ${matching.timeRange})`;
+      } else {
+        actionTitle = 'Ortak Mekan QR Etiketi Okundu';
+        actionDetail = `${token.locationName || token.label} rezervasyon sayfasına yönlendiriliyorsunuz.`;
+      }
+    }
+    redirectUrl = '/campus';
+  } else if (token.kind === 'library_book') {
+    const book = token.targetId ? (db.libraryBooks || []).find((b) => b.id === token.targetId) : null;
+    actionTitle = 'Kütüphane Kitap QR / Barkod Okundu';
+    actionDetail = book
+      ? `${book.title} (${book.isbn}) • Rafta: ${book.copiesAvailable}/${book.copiesTotal}`
+      : `${token.label} • Kütüphane ekranına yönlendiriliyorsunuz.`;
+    redirectUrl = book ? `/library?isbn=${encodeURIComponent(book.isbn)}` : '/library';
   }
 
   token.verifications.unshift({
@@ -3321,6 +3433,16 @@ app.post('/api/qr/verify', requireAuth, qrVerifyLimiter, (req, res) => {
     userTitle: req.user.title,
     timestamp: now,
     actionSummary: actionTitle,
+  });
+
+  storage.logAudit({
+    actorId: req.dbUser.id,
+    actorName: req.dbUser.name,
+    actorRole: req.user.role,
+    action: 'QR_VERIFY',
+    entityType: token.kind,
+    entityId: token.targetId || token.id,
+    summary: `${actionTitle}: ${token.label}`,
   });
 
   broadcastSync(
@@ -3619,7 +3741,25 @@ app.post('/api/exams/sync-from-schedule', requireAuth, (req, res) => {
   res.json({ addedClasses, addedRooms, addedCourses, examPanel: db.examPanel });
 });
 
-// Serve built Vite SPA in production (supports /p/:publicCode & all client routes)
+// ============================================================================
+// REGISTER 16-MODULE INSTITUTIONAL ECOSYSTEM ROUTES
+// ============================================================================
+registerEcosystemRoutes({
+  app,
+  getDb: () => db,
+  storage,
+  uid,
+  requireAuth,
+  hasPerm,
+  isAcademicStaffRole,
+  broadcastSync,
+  queueWebPush,
+  getTurkeyDateIso,
+  getTurkeyTimeHHMM,
+  createRateLimiter,
+});
+
+// Serve built Vite SPA in production (supports /p/:publicCode, /pano, /veli & all client routes)
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));

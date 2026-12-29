@@ -134,12 +134,14 @@ export function SegmentedRail<T extends string>({
   value,
   onChange,
   fadeRight = true,
+  size = 'md',
   className = '',
 }: {
   items: { id: T; label: string; badge?: number | string }[];
   value: T;
   onChange: (id: T) => void;
   fadeRight?: boolean;
+  size?: 'sm' | 'md';
   className?: string;
 }) {
   return (
@@ -151,7 +153,9 @@ export function SegmentedRail<T extends string>({
             key={item.id}
             type="button"
             onClick={() => onChange(item.id)}
-            className={`shrink-0 min-h-[42px] px-4 py-1.5 rounded-2xl text-xs font-semibold border transition-[transform,background-color,color] duration-150 cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97] whitespace-nowrap ${
+            className={`shrink-0 ${
+              size === 'sm' ? 'min-h-[36px] px-3 py-1 text-[11px]' : 'min-h-[42px] px-4 py-1.5 text-xs'
+            } rounded-2xl font-semibold border transition-[transform,background-color,color] duration-150 cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97] whitespace-nowrap ${
               active
                 ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/20 font-bold shadow-sm'
                 : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -183,6 +187,7 @@ export const GlassModal: React.FC<{
   subtitle?: string;
   children: React.ReactNode;
   maxWidth?: string;
+  size?: 'md' | 'lg';
   zIndexClass?: string;
 }> = ({
   open,
@@ -190,9 +195,11 @@ export const GlassModal: React.FC<{
   title,
   subtitle,
   children,
-  maxWidth = 'max-w-lg',
+  maxWidth,
+  size = 'md',
   zIndexClass = 'z-[75]',
 }) => {
+  const resolvedMaxWidth = maxWidth || (size === 'lg' ? 'max-w-2xl' : 'max-w-lg');
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -245,7 +252,7 @@ export const GlassModal: React.FC<{
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.985 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className={`relative z-10 w-full ${maxWidth} bg-[var(--bg-secondary)] border border-[var(--border-strong)] shadow-[var(--shadow-elevated)] rounded-t-3xl sm:rounded-3xl max-h-[90dvh] flex flex-col overflow-hidden safe-bottom`}
+            className={`relative z-10 w-full ${resolvedMaxWidth} bg-[var(--bg-secondary)] border border-[var(--border-strong)] shadow-[var(--shadow-elevated)] rounded-t-3xl sm:rounded-3xl max-h-[90dvh] flex flex-col overflow-hidden safe-bottom`}
           >
             <div className="w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto mt-2.5 sm:hidden" />
             <div className="relative flex items-start justify-between gap-3 pl-5 pr-3.5 py-3.5 sm:py-4 border-b border-[var(--border-glass)]">

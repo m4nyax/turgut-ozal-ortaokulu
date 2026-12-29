@@ -53,10 +53,35 @@ export const ALL_PERMISSIONS: { key: PermissionKey; label: string; description: 
     label: 'Personel & Yetki Yönetimi',
     description: 'Yeni personel oluşturma, rollere ve kişilere sorumluluk atama',
   },
+  {
+    key: 'pdr_manage',
+    label: 'PDR / Rehberlik Gizli Katmanı',
+    description: 'Rehberlik yönlendirmelerini yönetme ve gizli görüşme kayıtları (KVKK)',
+  },
+  {
+    key: 'library_manage',
+    label: 'Okul Kütüphanesi Yönetimi',
+    description: 'Kitap envanteri, barkod/QR ödünç verme ve iade takibi',
+  },
+  {
+    key: 'ek_ders_manage',
+    label: 'Ek Ders & KBS Puantaj',
+    description: 'Aylık ek ders çizelgesi düzenleme ve KBS/Excel raporlama',
+  },
 ];
 
 export function isManagement(role: UserRole): boolean {
   return role === 'principal' || role === 'admin';
+}
+
+export function isPdrAuthorized(user?: User | null, rolePermissions?: RolePermissionMatrix): boolean {
+  if (!user) return false;
+  if (user.role === 'principal') return true;
+  if (user.isSuperAdmin && !user.inPerspectivePreview) return true;
+  if (user.extraPermissions?.includes('pdr_manage')) return true;
+  if (rolePermissions && rolePermissions[user.role]?.includes('pdr_manage')) return true;
+  const hay = `${user.title || ''} ${user.branch || ''} ${(user.branches || []).join(' ')}`.toLocaleLowerCase('tr-TR');
+  return hay.includes('rehber') || hay.includes('pdr') || hay.includes('psikolojik');
 }
 
 export function getRoleLabel(role: UserRole, staffType?: StaffType): string {
@@ -73,7 +98,7 @@ export function getRoleLabel(role: UserRole, staffType?: StaffType): string {
       if (staffType === 'guvenlik') return 'Güvenlik';
       return 'Destek Personeli';
     case 'parent':
-      return 'Veli (Faz 2)';
+      return 'Veli';
   }
 }
 
