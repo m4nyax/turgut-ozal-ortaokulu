@@ -14,6 +14,11 @@ import {
   isPdrAuthorizedUser,
   registerEcosystemRoutes,
 } from './ecosystemRoutes.js';
+import {
+  ensureProDefaults,
+  projectProState,
+  registerProModulesRoutes,
+} from './proModulesRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -688,11 +693,13 @@ function loadDb() {
     parsed.examPanel = normalizeExamPanel(parsed.examPanel, parsed.bellSchedule);
     if (!parsed.pushSubscriptions) parsed.pushSubscriptions = [];
     ensureEcosystemCollections(parsed);
+    ensureProDefaults(parsed);
     storage.saveState(parsed);
     return parsed;
   }
 
   const fresh = ensureEcosystemCollections(createFreshProductionDb());
+  ensureProDefaults(fresh);
   storage.saveState(fresh);
   return fresh;
 }
@@ -903,6 +910,12 @@ function getPublicState(sessionUser = null) {
     schoolBuses: canSeeStudents || isSecurityOrSafety ? db.schoolBuses || [] : [],
     polls: pollsProjected,
     parentAccessCodes: canSeeStudents ? db.parentAccessCodes || [] : [],
+    ...projectProState(db, sessionUser, {
+      canSeeStudents,
+      isManager: role === 'principal' || role === 'admin',
+      isSecurityOrSafety,
+      canAccessPdrVault: canAccessPdr,
+    }),
   };
 }
 
@@ -1649,6 +1662,7 @@ app.post('/api/announcements', requireAuth, (req, res) => {
     departmentName,
     attachmentName,
     attachmentDataUrl,
+    requiresSignature,
   } = req.body || {};
   if (!String(title || '').trim() || !String(content || '').trim()) {
     return res.status(400).json({ error: 'Başlık ve içerik zorunludur.' });
@@ -1703,6 +1717,10 @@ app.post('/api/announcements', requireAuth, (req, res) => {
     createdAt: new Date().toISOString(),
     readBy: [req.dbUser.id],
     targetUserIds,
+    requiresSignature: Boolean(requiresSignature),
+    acknowledgedBy: requiresSignature
+      ? [{ userId: req.dbUser.id, userName: req.dbUser.name, timestamp: new Date().toISOString() }]
+      : [],
   };
   db.announcements.unshift(ann);
   broadcastSync(
@@ -3756,6 +3774,23 @@ registerEcosystemRoutes({
   queueWebPush,
   getTurkeyDateIso,
   getTurkeyTimeHHMM,
+  createRateLimiter,
+});
+
+// ============================================================================
+// REGISTER 20 PRO MEB MODULES ROUTES
+// ============================================================================
+registerProModulesRoutes({
+  app,
+  getDb: () => db,
+  storage,
+  uid,
+  requireAuth,
+  hasPerm,
+  isAcademicStaffRole,
+  broadcastSync,
+  queueWebPush,
+  getTurkeyDateIso,
   createRateLimiter,
 });
 

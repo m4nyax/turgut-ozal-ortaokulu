@@ -4,6 +4,7 @@ import { QrActionModal } from '@/components/qr/QrActionModal';
 import { GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
+import { LostAndPhoneTabs } from '@/features/safety/SafetyProTabs';
 import { SafetyLocation } from '@/types';
 import { formatRelativeTime, formatTimeClock, getTurkeyTodayIso } from '@/utils/format';
 import { hasPermission } from '@/utils/rbac';
@@ -31,7 +32,7 @@ export const SafetyPage: React.FC = () => {
     confirmAction,
   } = useApp();
 
-  const [tab, setTab] = useState<'emergency' | 'visitors'>('emergency');
+  const [tab, setTab] = useState<'emergency' | 'visitors' | 'lost_phone'>('emergency');
   const [selectedLocation, setSelectedLocation] = useState<SafetyLocation>('Ana Kapı');
   const [note, setNote] = useState('');
   const [holding, setHolding] = useState(false);
@@ -131,6 +132,8 @@ export const SafetyPage: React.FC = () => {
     }
   };
 
+  const waitingLostCount = state.lostItems.filter((x) => x.status === 'Güvenlikte Bekliyor').length;
+
   return (
     <div className="space-y-5">
       <SegmentedRail
@@ -139,10 +142,13 @@ export const SafetyPage: React.FC = () => {
         items={[
           { id: 'emergency', label: 'Acil Güvenlik Çağrısı', badge: activeAlerts.length || undefined },
           { id: 'visitors', label: 'Ana Kapı Ziyaretçi Kaydı', badge: activeVisitorsCount || undefined },
+          { id: 'lost_phone', label: 'Kayıp Eşya & Telefon Emanet', badge: waitingLostCount || undefined },
         ]}
       />
 
-      {tab === 'emergency' ? (
+      {tab === 'lost_phone' ? (
+        <LostAndPhoneTabs />
+      ) : tab === 'emergency' ? (
         <>
           <GlassCard className="border-2 border-[#FF3B30]/80 shadow-[0_12px_36px_-10px_rgba(255,59,48,0.28)]">
             <div className="flex items-start justify-between gap-3 mb-4">

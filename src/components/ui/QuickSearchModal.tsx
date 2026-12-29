@@ -99,11 +99,13 @@ export const QuickSearchModal: React.FC<{
       ...(isAcademic
         ? [
             { to: '/students', label: 'Öğrenci, LGS & Servis', icon: GraduationCap, external: false },
+            { to: '/classroom-tools', label: 'Ders Araçları & Seçmeli', icon: ClipboardList, external: false },
             { to: '/pdr', label: 'PDR & Rehberlik', icon: Lock, external: false },
             { to: '/ek-ders', label: 'Ek Ders & KBS Puantaj', icon: Calculator, external: false },
           ]
         : []),
       { to: '/campus', label: 'Mekan & Temiz Sınıflar', icon: Building2, external: false },
+      { to: '/compliance', label: 'Denetim, İSG & Demirbaş', icon: ShieldCheck, external: false },
       { to: '/library', label: 'Okul Kütüphanesi', icon: BookOpen, external: false },
       { to: '/special-ed', label: 'Anasınıfı & Özel Eğitim', icon: HeartHandshake, external: false },
       { to: '/committees', label: 'Kurul, Kulüp & Projeler', icon: FolderKanban, external: false },

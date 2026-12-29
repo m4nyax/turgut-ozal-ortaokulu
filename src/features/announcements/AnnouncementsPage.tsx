@@ -4,10 +4,12 @@ import {
   CheckCheck,
   Download,
   Eye,
+  FileSignature,
   Megaphone,
   Paperclip,
   Pencil,
   Plus,
+  Printer,
   Search,
   Trash2,
   Upload,
@@ -24,6 +26,7 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { apiClient } from '@/services/apiClient';
 import { Announcement, AnnouncementAudience, AnnouncementPriority } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
 import {
@@ -32,6 +35,7 @@ import {
   openAttachmentSafely,
   readAttachmentFile,
 } from '@/utils/imageCompressor';
+import { printOfficialSchoolDocument } from '@/utils/officialDocsPrint';
 import { PollsTab } from '@/features/announcements/PollsTab';
 import { hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
@@ -62,6 +66,7 @@ export const AnnouncementsPage: React.FC = () => {
     updateAnnouncement,
     markAnnouncementRead,
     deleteAnnouncement,
+    runEcosystemAction,
     confirmAction,
     notify,
   } = useApp();
@@ -77,6 +82,7 @@ export const AnnouncementsPage: React.FC = () => {
   const [priority, setPriority] = useState<AnnouncementPriority>('normal');
   const [audience, setAudience] = useState<AnnouncementAudience>('all');
   const [departmentName, setDepartmentName] = useState('');
+  const [requiresSignature, setRequiresSignature] = useState(false);
   const [attachment, setAttachment] = useState<AttachmentPayload | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -160,12 +166,14 @@ export const AnnouncementsPage: React.FC = () => {
         attachmentName: attachment?.name || undefined,
         attachmentDataUrl: attachment?.dataUrl || undefined,
         attachmentMime: attachment?.mime || undefined,
+        requiresSignature,
       });
       setTitle('');
       setContent('');
       setPriority('normal');
       setAudience('all');
       setDepartmentName('');
+      setRequiresSignature(false);
       setAttachment(null);
       setCreateOpen(false);
     } catch {
@@ -370,14 +378,80 @@ export const AnnouncementsPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {!isRead && (
+                    {ann.requiresSignature && !(ann.acknowledgedBy || []).some((x) => x.userId === currentUser.id) ? (
                       <GlassButton
                         size="sm"
                         variant="primary"
-                        onClick={() => markAnnouncementRead(ann.id)}
+                        onClick={() =>
+                          runEcosystemAction(() => apiClient.acknowledgeAnnouncement(ann.id), {
+                            title: 'Resmî Tebliğ Onaylandı',
+                            description: 'Tarih ve saat damgalı dijital imzanız kaydedildi.',
+                          })
+                        }
                       >
-                        <Check className="w-3.5 h-3.5" />
-                        Okudum, Anladım
+                        <FileSignature className="w-3.5 h-3.5" />
+                        Okudum, Tebellüğ Ettim
+                      </GlassButton>
+                    ) : ann.requiresSignature ? (
+                      <GlassBadge variant="success">
+                        <FileSignature className="w-3 h-3" /> Tebellüğ Edildi (
+                        {(ann.acknowledgedBy || []).length}/{totalTarget})
+                      </GlassBadge>
+                    ) : (
+                      !isRead && (
+                        <GlassButton
+                          size="sm"
+                          variant="primary"
+                          onClick={() => markAnnouncementRead(ann.id)}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Okudum, Anladım
+                        </GlassButton>
+                      )
+                    )}
+
+                    {ann.requiresSignature && canCreate && (
+                      <GlassButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const principal =
+                            state.users.find((u) => u.role === 'principal' && u.active)?.name ||
+                            'Okul Müdürü';
+                          const ackMap = new Map(
+                            (ann.acknowledgedBy || []).map((a) => [a.userId, a.timestamp])
+                          );
+                          const rows = state.users
+                            .filter((u) => ann.targetUserIds.includes(u.id))
+                            .map((u) => {
+                              const ts = ackMap.get(u.id);
+                              return {
+                                name: u.name,
+                                title: u.branch || u.title,
+                                signedAt: ts
+                                  ? new Date(ts).toLocaleString('tr-TR', {
+                                      day: '2-digit',
+                                      month: '2-digit',
+                                      year: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })
+                                  : undefined,
+                              };
+                            });
+                          printOfficialSchoolDocument({
+                            kind: 'teblig_tebellug',
+                            title: 'RESMÎ TEBLİĞ - TEBELLÜĞ İMZA ÇİZELGESİ',
+                            dateTr: new Date().toLocaleDateString('tr-TR'),
+                            subjectText: ann.title,
+                            bodyText: ann.content,
+                            staffRows: rows,
+                            principalName: principal,
+                          });
+                        }}
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        A4 İmza Çizelgesi
                       </GlassButton>
                     )}
 
@@ -491,6 +565,24 @@ export const AnnouncementsPage: React.FC = () => {
               className={inputClass}
             />
           </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-2xl glass-pill cursor-pointer">
+            <input
+              type="checkbox"
+              checked={requiresSignature}
+              onChange={(e) => setRequiresSignature(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[var(--accent-color)]"
+            />
+            <div>
+              <p className="text-xs font-extrabold flex items-center gap-1.5">
+                <FileSignature className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                Resmî Tebliğ – Tebellüğ (İmza Zorunlu)
+              </p>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Personel tarih/saat damgalı “Okudum, Tebellüğ Ettim” onayı verir ve tek tıkla A4 İmza Çizelgesi çıkarılır.
+              </p>
+            </div>
+          </label>
 
           <div>
             <label className={labelClass}>Ek Dosya / Belge / Fotoğraf (İsteğe Bağlı)</label>

@@ -31,6 +31,7 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { AutoSubstitutePanel, ShiftHandoverPanel } from '@/features/schedule/ScheduleProWidgets';
 import { ScheduleStudioTab } from '@/features/schedule/ScheduleStudioTab';
 import { AttendanceModal, AttendanceModalTarget } from '@/features/students/AttendanceModal';
 import { StudentQuickSlipModal } from '@/features/students/StudentQuickSlipModal';
@@ -951,6 +952,8 @@ export const SchedulePage: React.FC = () => {
               </div>
             )}
           </GlassCard>
+
+          <ShiftHandoverPanel />
         </div>
       )}
 
@@ -1027,33 +1030,37 @@ export const SchedulePage: React.FC = () => {
         </>
       )}
 
-      {/* TAB 4: MONTHLY SUBSTITUTION SUMMARY */}
+      {/* TAB 4: MONTHLY SUBSTITUTION SUMMARY & #11 AUTO-SUBSTITUTE SUGGESTER */}
       {tab === 'substitutions' && (
-        <GlassCard>
-          <h3 className="text-sm font-bold mb-3">Aylık Boş Ders İkame / Ek Ders Özeti</h3>
-          {substitutionSummary.length === 0 ? (
-            <p className="text-xs text-[var(--text-secondary)]">
-              Henüz kayıtlı boş ders ikame ataması bulunmuyor.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {substitutionSummary.map((row, idx) => (
-                <div
-                  key={idx}
-                  className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                >
-                  <div>
-                    <p className="text-sm font-bold">{row.teacherName}</p>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      {row.details.join(' • ')}
-                    </p>
+        <div className="space-y-4">
+          {canSchedule && <AutoSubstitutePanel />}
+
+          <GlassCard>
+            <h3 className="text-sm font-bold mb-3">Aylık Boş Ders İkame / Ek Ders Özeti</h3>
+            {substitutionSummary.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Henüz kayıtlı boş ders ikame ataması bulunmuyor.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {substitutionSummary.map((row, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div>
+                      <p className="text-sm font-bold">{row.teacherName}</p>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        {row.details.join(' • ')}
+                      </p>
+                    </div>
+                    <GlassBadge variant="lime">{row.count} Saat Ek Ders</GlassBadge>
                   </div>
-                  <GlassBadge variant="lime">{row.count} Saat Ek Ders</GlassBadge>
-                </div>
-              ))}
-            </div>
-          )}
-        </GlassCard>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+        </div>
       )}
 
       {/* ADD LESSON MODAL */}

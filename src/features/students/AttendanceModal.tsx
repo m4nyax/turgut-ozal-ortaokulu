@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, CheckCircle2, Clock, FileCheck2, UserX } from 'lucide-react';
+import { Check, CheckCircle2, Clock, FileCheck2, HeartPulse, UserX } from 'lucide-react';
 import { GlassBadge, GlassButton, GlassModal, inputClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { getTurkeyTodayIso } from '@/utils/format';
@@ -169,12 +169,28 @@ export const AttendanceModal: React.FC<{
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-[var(--text-primary)] truncate">
-                      <span className="font-mono text-[11px] text-[var(--text-secondary)] mr-1.5">
-                        #{stu.studentNo}
-                      </span>
-                      {stu.fullName}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                        <span className="font-mono text-[11px] text-[var(--text-secondary)] mr-1.5">
+                          #{stu.studentNo}
+                        </span>
+                        {stu.fullName}
+                      </p>
+                      {stu.healthAlert?.condition && (
+                        <span
+                          title={`Acil Müdahale: ${stu.healthAlert.actionPlan}${stu.healthAlert.emergencyPhone ? ` • Tel: ${stu.healthAlert.emergencyPhone}` : ''}`}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-[#FF3B30] text-white text-[10px] font-extrabold shrink-0"
+                        >
+                          <HeartPulse className="w-3 h-3" />
+                          {stu.healthAlert.condition}
+                        </span>
+                      )}
+                    </div>
+                    {stu.healthAlert?.actionPlan && (
+                      <p className="text-[10px] text-[#FF3B30] font-semibold mt-0.5 line-clamp-1">
+                        Acil: {stu.healthAlert.actionPlan}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">

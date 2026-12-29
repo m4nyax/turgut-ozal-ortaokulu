@@ -32,6 +32,7 @@ import { getTodayTurkishDay, getTurkeyTodayIso } from '@/utils/format';
 import { hasPermission } from '@/utils/rbac';
 import { AttendanceModal, AttendanceModalTarget } from '@/features/students/AttendanceModal';
 import { DutyStudentsAndBusesTab, LgsAnalysisTab } from '@/features/students/LgsAndDismissalTabs';
+import { AbsenceWarningLettersTab, HealthAndKvkkTab } from '@/features/students/StudentProTabs';
 import { StudentQuickSlipModal } from '@/features/students/StudentQuickSlipModal';
 
 const LOG_LABELS: Record<StudentOperationalLogType, { label: string; variant: 'warning' | 'danger' | 'info' | 'lime' }> = {
@@ -54,7 +55,9 @@ export const StudentsPage: React.FC = () => {
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'roster' | 'attendance' | 'slips' | 'lgs' | 'duty_bus'>('roster');
+  const [tab, setTab] = useState<
+    'roster' | 'attendance' | 'slips' | 'absence_letters' | 'health_kvkk' | 'lgs' | 'duty_bus'
+  >('roster');
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [query, setQuery] = useState('');
 
@@ -373,6 +376,16 @@ export const StudentsPage: React.FC = () => {
               { id: 'roster', label: 'Sınıf Listeleri', badge: state.students.length },
               { id: 'attendance', label: 'Yoklama Özeti', badge: todayAttendance.length || undefined },
               { id: 'slips', label: 'Geç Kağıdı & Revir', badge: todayLogs.length || undefined },
+              {
+                id: 'absence_letters',
+                label: '5/10/15 Gün Mektup',
+                badge: state.absenceLetters.length || undefined,
+              },
+              {
+                id: 'health_kvkk',
+                label: 'Sağlık & KVKK',
+                badge: state.students.filter((s) => Boolean(s.healthAlert)).length || undefined,
+              },
               { id: 'lgs', label: 'LGS & Deneme Analizi', badge: state.lgsTrials.length || undefined },
               { id: 'duty_bus', label: 'Nöbetçi Öğrenci & Servis', badge: state.schoolBuses.length || undefined },
             ]}
@@ -549,6 +562,12 @@ export const StudentsPage: React.FC = () => {
                           <GlassBadge variant="lime">{stu.className}</GlassBadge>
                           {stu.frontRowPreferred && (
                             <GlassBadge variant="info">Ön Sıra Önceliği</GlassBadge>
+                          )}
+                          {stu.healthAlert?.condition && (
+                            <GlassBadge variant="danger">Sağlık: {stu.healthAlert.condition}</GlassBadge>
+                          )}
+                          {stu.mediaConsent === 'denied' && (
+                            <GlassBadge variant="warning">Fotoğraf İzni Yok</GlassBadge>
                           )}
                         </div>
                         {stu.specialNeedsNote && (
@@ -745,6 +764,8 @@ export const StudentsPage: React.FC = () => {
         </div>
       )}
 
+      {tab === 'absence_letters' && <AbsenceWarningLettersTab />}
+      {tab === 'health_kvkk' && <HealthAndKvkkTab selectedClass={selectedClass} />}
       {tab === 'lgs' && <LgsAnalysisTab />}
       {tab === 'duty_bus' && <DutyStudentsAndBusesTab />}
 

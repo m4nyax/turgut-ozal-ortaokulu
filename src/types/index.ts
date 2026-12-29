@@ -83,6 +83,8 @@ export interface Announcement {
   createdAt: string;
   readBy: string[];
   targetUserIds: string[];
+  requiresSignature?: boolean;
+  acknowledgedBy?: { userId: string; userName: string; timestamp: string }[];
 }
 
 export type DayOfWeek = 'Pazartesi' | 'Salı' | 'Çarşamba' | 'Perşembe' | 'Cuma';
@@ -569,6 +571,14 @@ export interface StudentRecord {
   parentContactNote?: string;
   dismissalMode?: 'Servis' | 'Veli Alımı' | 'Yaya';
   busId?: string;
+  healthAlert?: {
+    condition: string;
+    actionPlan: string;
+    allowHealthPhone?: boolean;
+    emergencyPhone?: string;
+    updatedAt?: string;
+  };
+  mediaConsent?: 'approved' | 'denied' | 'pending';
   createdAt: string;
 }
 
@@ -1086,6 +1096,14 @@ export interface PublicTvBoardDTO {
   cleanestClassesMorning: { className: string; avgScore: number; count: number }[];
   cleanestClassesAfternoon: { className: string; avgScore: number; count: number }[];
   upcomingSpecialDays: { id: string; title: string; date: string; category: string }[];
+  activeTournaments?: {
+    id: string;
+    title: string;
+    category: string;
+    leaderName?: string;
+    matchesCount: number;
+    recentMatch?: string;
+  }[];
   lgsDate: string;
 }
 
@@ -1096,6 +1114,7 @@ export interface PublicParentPortalDTO {
     className: string;
     grade: string;
     dismissalMode?: string;
+    mediaConsent?: 'approved' | 'denied' | 'pending';
     busInfo?: { plate: string; routeName: string; driverName: string; driverPhone: string };
   };
   attendanceSummary: {
@@ -1126,6 +1145,324 @@ export interface PublicParentPortalDTO {
     content: string;
     createdAt: string;
   }[];
+  lostItems?: {
+    id: string;
+    title: string;
+    category: string;
+    foundLocation: string;
+    foundDate: string;
+    photoDataUrl?: string;
+  }[];
+  currentElectiveChoice?: {
+    choice1: string;
+    choice2: string;
+    choice3: string;
+    updatedAt: string;
+  };
+}
+
+// ============================================================================
+// 20-FEATURE PRO SCHOOL OPERATIONS TYPES
+// ============================================================================
+
+export interface AbsenceLetterRecord {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  thresholdDays: 5 | 10 | 15;
+  absentDaysAtIssue: number;
+  status: 'Hazırlandı' | 'Veliye Gönderildi' | 'İmzalı Teslim Alındı';
+  deliveryMethod?: 'Elden' | 'Posta / İadeli Taahhütlü' | 'WhatsApp / SMS + İmza';
+  note?: string;
+  issuedByName: string;
+  createdAt: string;
+  deliveredAt?: string;
+}
+
+export interface InspectionCheckItem {
+  id: string;
+  label: string;
+  passed: boolean;
+  note?: string;
+}
+
+export interface MonthlyInspectionRecord {
+  id: string;
+  kind: 'kantin_ek1' | 'servis_ek6';
+  month: string; // YYYY-MM
+  date: string;
+  targetName: string; // Kantin or Bus plate
+  commissionMembers: string;
+  items: InspectionCheckItem[];
+  overallResult: 'Uygun' | 'Eksik Var / Süre Verildi' | 'Uygun Değil';
+  summaryNote?: string;
+  photoDataUrl?: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface IsgAssetRecord {
+  id: string;
+  kind: 'Yangın Tüpü' | 'Ecza Dolabı' | 'Tahliye Tatbikatı' | 'Elektrik / Kazan Bakımı';
+  name: string;
+  location: string;
+  lastCheckedDate: string;
+  nextDueDate: string; // YYYY-MM-DD
+  responsibleName: string;
+  status: 'Uygun' | 'Bakım Gerekli' | 'Süresi Geçti';
+  note?: string;
+  createdAt: string;
+}
+
+export interface BehaviorCaseRecord {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  stage: 'Sözlü Uyarı (EK-1)' | 'Öğrenci Sözleşmesi' | 'Veli Görüşmesi' | 'ÖDDK Sevk / Savunma' | 'Kurul Kararı';
+  decision?: 'Devam Ediyor' | 'Uyarma' | 'Kınama' | 'Okul Değiştirme' | 'Kapatıldı (Olumlu)';
+  incidentDate: string;
+  summary: string;
+  parentNotified: boolean;
+  referredToPdr: boolean;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminCalendarTask {
+  id: string;
+  month: number; // 1-12
+  title: string;
+  category: 'Mevzuat' | 'Sınav & e-Okul' | 'İSG & Denetim' | 'Personel & KBS' | 'Sosyal & Kurul';
+  dueDayHint: string;
+  assigneeId?: string;
+  assigneeName?: string;
+  completed: boolean;
+  completedAt?: string;
+  note?: string;
+}
+
+export interface LostItemRecord {
+  id: string;
+  title: string;
+  category: 'Giyim / Hırka' | 'Suluk / Beslenme' | 'Gözlük / Saat' | 'Çanta / Kırtasiye' | 'Anahtar / Kart' | 'Diğer';
+  foundLocation: string;
+  foundDate: string;
+  description?: string;
+  photoDataUrl?: string;
+  status: 'Güvenlikte Bekliyor' | 'Teslim Edildi';
+  claimedByName?: string;
+  claimedAt?: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface PhoneCustodyRecord {
+  id: string;
+  date: string;
+  shift: ShiftKind;
+  studentId?: string;
+  studentName: string;
+  className: string;
+  deviceLabel: string;
+  kind: 'Günlük Emanet' | 'Kural İhlali (Veli Teslim)';
+  status: 'Teslim Alındı' | 'İade Edildi';
+  receivedByName: string;
+  returnedAt?: string;
+  returnedToName?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface InventoryAssetRecord {
+  id: string;
+  code: string; // TİF / QR code
+  name: string;
+  category: 'Etkileşimli Tahta' | 'Bilgisayar / Yazıcı' | 'Laboratuvar' | 'Mobilya / Demirbaş' | 'Spor / Müzik';
+  location: string;
+  serialNo?: string;
+  assignedToName: string;
+  condition: 'Sağlam' | 'Arızalı' | 'Serviste' | 'Hurda';
+  lastAuditDate?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface TextbookStockRecord {
+  id: string;
+  grade: '5. Sınıf' | '6. Sınıf' | '7. Sınıf' | '8. Sınıf';
+  subject: string;
+  receivedCount: number;
+  distributedCount: number;
+  neededCount: number;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface SchoolTripRecord {
+  id: string;
+  title: string;
+  destination: string;
+  date: string;
+  departureTime: string;
+  returnTime: string;
+  leadTeacherId: string;
+  leadTeacherName: string;
+  classNames: string[];
+  vehicleInfo?: string;
+  participantStudentIds: string[];
+  approvedConsentStudentIds: string[];
+  status: 'Planlanıyor' | 'Onaylandı' | 'Tamamlandı';
+  createdAt: string;
+}
+
+export interface SocialActivityRecord {
+  id: string;
+  title: string;
+  date: string;
+  area: 'Bilimsel' | 'Kültürel' | 'Sanatsal' | 'Sportif' | 'Toplum Hizmeti';
+  level: 'Katılım' | 'Ürün Ortaya Koyma' | 'Performans Gösterme' | 'Derece';
+  scope: 'Okul İçi' | 'İlçe' | 'İl' | 'Ulusal';
+  studentNames: string;
+  advisorName: string;
+  eOkulStatus: 'Taslak' | 'Kurul Onayladı' | 'e-Okul İşlendi';
+  createdAt: string;
+}
+
+export interface ExamOutcomeQuestion {
+  no: number;
+  outcomeText: string;
+  successPct: number; // 0-100
+}
+
+export interface ExamOutcomeAnalysis {
+  id: string;
+  title: string;
+  grade: string;
+  subject: string;
+  term: string;
+  teacherName: string;
+  maarifPlanNote?: string;
+  questions: ExamOutcomeQuestion[];
+  createdAt: string;
+}
+
+export interface TermClosureCheck {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  className: string;
+  subject: string;
+  exam1Done: boolean;
+  exam2Done: boolean;
+  participationDone: boolean;
+  projectDone: boolean;
+  reportCommentDone: boolean;
+  updatedAt: string;
+}
+
+export interface ShiftHandoverNote {
+  id: string;
+  date: string;
+  fromShift: ShiftKind;
+  location: string;
+  priority: 'Normal' | 'Önemli';
+  note: string;
+  authorId: string;
+  authorName: string;
+  acknowledgedByName?: string;
+  convertedWorkOrderId?: string;
+  createdAt: string;
+}
+
+export interface ElectiveChoiceRecord {
+  id: string;
+  studentId: string;
+  studentNo: string;
+  studentName: string;
+  className: string;
+  targetGrade: string;
+  choice1: string;
+  choice2: string;
+  choice3: string;
+  source: 'Veli Portalı' | 'Sınıf Öğretmeni';
+  updatedAt: string;
+}
+
+export interface PrintJobRecord {
+  id: string;
+  title: string;
+  className: string;
+  copies: number;
+  pagesPerCopy: number;
+  duplex: boolean;
+  fileName?: string;
+  fileDataUrl?: string;
+  requesterId: string;
+  requesterName: string;
+  status: 'Sırada' | 'Basılıyor' | 'Hazır' | 'Teslim Edildi';
+  createdAt: string;
+  readyAt?: string;
+}
+
+export interface SupplyStockRecord {
+  id: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  minThreshold: number;
+  updatedAt: string;
+}
+
+export interface ClassroomMarkRecord {
+  id: string;
+  className: string;
+  subject: string;
+  teacherId: string;
+  studentId: string;
+  plusCount: number;
+  minusCount: number;
+  homeworkDone: number;
+  homeworkMissing: number;
+  updatedAt: string;
+}
+
+export interface TournamentMatch {
+  id: string;
+  teamA: string;
+  teamB: string;
+  scoreA?: number;
+  scoreB?: number;
+  played: boolean;
+  roundLabel?: string;
+}
+
+export interface SchoolTournament {
+  id: string;
+  title: string;
+  category: 'Futbol' | 'Voleybol' | 'Basketbol' | 'Dart' | 'Satranç' | 'Bilgi Yarışması';
+  teams: string[];
+  matches: TournamentMatch[];
+  status: 'Aktif' | 'Tamamlandı';
+  champion?: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface StaffCertificateRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  category: 'İlk Yardım' | 'İSG Eğitimi' | 'ÖBA Seminer' | 'Robotik / Zeka Oyunları' | 'Diğer';
+  title: string;
+  issuedDate: string;
+  expiresDate?: string;
+  note?: string;
+  createdAt: string;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
@@ -1199,4 +1536,25 @@ export interface AppState {
   schoolBuses: SchoolBusRoute[];
   polls: SchoolPoll[];
   parentAccessCodes: ParentAccessCode[];
+  // 20-Feature Pro School Operations Collections
+  absenceLetters: AbsenceLetterRecord[];
+  inspections: MonthlyInspectionRecord[];
+  isgAssets: IsgAssetRecord[];
+  behaviorCases: BehaviorCaseRecord[];
+  adminCalendarTasks: AdminCalendarTask[];
+  lostItems: LostItemRecord[];
+  phoneCustodyLogs: PhoneCustodyRecord[];
+  inventoryItems: InventoryAssetRecord[];
+  textbookStocks: TextbookStockRecord[];
+  schoolTrips: SchoolTripRecord[];
+  socialActivities: SocialActivityRecord[];
+  examOutcomeAnalyses: ExamOutcomeAnalysis[];
+  termClosureChecks: TermClosureCheck[];
+  shiftHandovers: ShiftHandoverNote[];
+  electiveChoices: ElectiveChoiceRecord[];
+  printJobs: PrintJobRecord[];
+  supplyStocks: SupplyStockRecord[];
+  classroomMarks: ClassroomMarkRecord[];
+  tournaments: SchoolTournament[];
+  staffCertificates: StaffCertificateRecord[];
 }

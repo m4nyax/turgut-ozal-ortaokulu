@@ -71,6 +71,26 @@ import {
   User,
   UserRole,
   WorkOrder,
+  AbsenceLetterRecord,
+  MonthlyInspectionRecord,
+  IsgAssetRecord,
+  BehaviorCaseRecord,
+  AdminCalendarTask,
+  LostItemRecord,
+  PhoneCustodyRecord,
+  InventoryAssetRecord,
+  TextbookStockRecord,
+  SchoolTripRecord,
+  SocialActivityRecord,
+  ExamOutcomeAnalysis,
+  TermClosureCheck,
+  ShiftHandoverNote,
+  ElectiveChoiceRecord,
+  PrintJobRecord,
+  SupplyStockRecord,
+  ClassroomMarkRecord,
+  SchoolTournament,
+  StaffCertificateRecord,
 } from '@/types';
 
 const TOKEN_KEY = 'too_auth_token_v2';
@@ -1096,4 +1116,498 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  // ============================================================================
+  // 20 PRO MEB MODULES API CLIENT METHODS
+  // ============================================================================
+
+  // #1 Absence Warning Letters (5/10/15 Day)
+  createAbsenceLetter: (payload: {
+    studentId: string;
+    thresholdDays: 5 | 10 | 15;
+    absentDaysAtIssue: number;
+    deliveryMethod?: AbsenceLetterRecord['deliveryMethod'];
+    note?: string;
+  }) =>
+    request<{ letter: AbsenceLetterRecord }>('/api/absence-letters', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAbsenceLetter: (
+    id: string,
+    patch: {
+      status?: AbsenceLetterRecord['status'];
+      deliveryMethod?: AbsenceLetterRecord['deliveryMethod'];
+      note?: string;
+    }
+  ) =>
+    request<{ letter: AbsenceLetterRecord }>(`/api/absence-letters/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteAbsenceLetter: (id: string) =>
+    request<{ ok: boolean }>(`/api/absence-letters/${enc(id)}`, { method: 'DELETE' }),
+
+  // #6 & #12 Student Chronic Health Alert & KVKK Media Consent
+  updateStudentHealthConsent: (
+    studentId: string,
+    payload: {
+      healthAlert?: StudentRecord['healthAlert'] | null;
+      mediaConsent?: 'approved' | 'denied' | 'pending';
+    }
+  ) =>
+    request<{ student: StudentRecord }>(`/api/students/${enc(studentId)}/health-consent`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  // #2 Inspections (EK-1 Canteen / EK-6 Bus) & İSG Assets
+  createInspection: (payload: {
+    kind: MonthlyInspectionRecord['kind'];
+    month: string;
+    date: string;
+    targetName: string;
+    commissionMembers: string;
+    items: MonthlyInspectionRecord['items'];
+    overallResult: MonthlyInspectionRecord['overallResult'];
+    summaryNote?: string;
+    photoDataUrl?: string;
+  }) =>
+    request<{ inspection: MonthlyInspectionRecord }>('/api/inspections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteInspection: (id: string) =>
+    request<{ ok: boolean }>(`/api/inspections/${enc(id)}`, { method: 'DELETE' }),
+
+  createIsgAsset: (payload: {
+    kind: IsgAssetRecord['kind'];
+    name: string;
+    location: string;
+    lastCheckedDate: string;
+    nextDueDate: string;
+    responsibleName?: string;
+    status?: IsgAssetRecord['status'];
+    note?: string;
+  }) =>
+    request<{ asset: IsgAssetRecord }>('/api/isg-assets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateIsgAsset: (
+    id: string,
+    patch: Partial<Pick<IsgAssetRecord, 'lastCheckedDate' | 'nextDueDate' | 'status' | 'note'>>
+  ) =>
+    request<{ asset: IsgAssetRecord }>(`/api/isg-assets/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteIsgAsset: (id: string) =>
+    request<{ ok: boolean }>(`/api/isg-assets/${enc(id)}`, { method: 'DELETE' }),
+
+  // #3 ÖDDK Behavior Board (KVKK Isolated)
+  createBehaviorCase: (payload: {
+    studentId: string;
+    stage?: BehaviorCaseRecord['stage'];
+    incidentDate: string;
+    summary: string;
+    parentNotified?: boolean;
+    referToPdr?: boolean;
+  }) =>
+    request<{ behaviorCase: BehaviorCaseRecord }>('/api/behavior-cases', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateBehaviorCase: (
+    id: string,
+    patch: {
+      stage?: BehaviorCaseRecord['stage'];
+      decision?: BehaviorCaseRecord['decision'];
+      parentNotified?: boolean;
+      summary?: string;
+    }
+  ) =>
+    request<{ behaviorCase: BehaviorCaseRecord }>(`/api/behavior-cases/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteBehaviorCase: (id: string) =>
+    request<{ ok: boolean }>(`/api/behavior-cases/${enc(id)}`, { method: 'DELETE' }),
+
+  // #4 12-Month Admin Compliance Calendar
+  createAdminCalendarTask: (payload: {
+    month: number;
+    title: string;
+    category: AdminCalendarTask['category'];
+    dueDayHint?: string;
+    assigneeId?: string;
+    note?: string;
+  }) =>
+    request<{ task: AdminCalendarTask }>('/api/admin-calendar', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAdminCalendarTask: (
+    id: string,
+    patch: { completed?: boolean; assigneeId?: string; note?: string }
+  ) =>
+    request<{ task: AdminCalendarTask }>(`/api/admin-calendar/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteAdminCalendarTask: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin-calendar/${enc(id)}`, { method: 'DELETE' }),
+
+  // #5 Lost & Found + Phone Custody Box
+  createLostItem: (payload: {
+    title: string;
+    category: LostItemRecord['category'];
+    foundLocation: string;
+    foundDate?: string;
+    description?: string;
+    photoDataUrl?: string;
+  }) =>
+    request<{ item: LostItemRecord }>('/api/lost-items', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  claimLostItem: (id: string, claimedByName: string) =>
+    request<{ item: LostItemRecord }>(`/api/lost-items/${enc(id)}/claim`, {
+      method: 'PATCH',
+      body: JSON.stringify({ claimedByName }),
+    }),
+
+  deleteLostItem: (id: string) =>
+    request<{ ok: boolean }>(`/api/lost-items/${enc(id)}`, { method: 'DELETE' }),
+
+  createPhoneCustody: (payload: {
+    date?: string;
+    shift?: ShiftKind;
+    studentId?: string;
+    studentName?: string;
+    className?: string;
+    deviceLabel: string;
+    kind?: PhoneCustodyRecord['kind'];
+    note?: string;
+  }) =>
+    request<{ log: PhoneCustodyRecord }>('/api/phone-custody', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  returnPhoneCustody: (id: string, returnedToName?: string) =>
+    request<{ log: PhoneCustodyRecord }>(`/api/phone-custody/${enc(id)}/return`, {
+      method: 'PATCH',
+      body: JSON.stringify({ returnedToName }),
+    }),
+
+  deletePhoneCustody: (id: string) =>
+    request<{ ok: boolean }>(`/api/phone-custody/${enc(id)}`, { method: 'DELETE' }),
+
+  // #7 School Inventory & ETAP Smartboard Registry
+  createInventoryItem: (payload: {
+    code?: string;
+    name: string;
+    category: InventoryAssetRecord['category'];
+    location: string;
+    serialNo?: string;
+    assignedToName?: string;
+    condition?: InventoryAssetRecord['condition'];
+    note?: string;
+  }) =>
+    request<{ item: InventoryAssetRecord }>('/api/inventory', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateInventoryItem: (
+    id: string,
+    patch: Partial<Pick<InventoryAssetRecord, 'condition' | 'assignedToName' | 'location' | 'note'>>
+  ) =>
+    request<{ item: InventoryAssetRecord }>(`/api/inventory/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  reportInventoryFault: (id: string, description?: string) =>
+    request<{ item: InventoryAssetRecord; workOrder: WorkOrder }>(`/api/inventory/${enc(id)}/report-fault`, {
+      method: 'POST',
+      body: JSON.stringify({ description }),
+    }),
+
+  deleteInventoryItem: (id: string) =>
+    request<{ ok: boolean }>(`/api/inventory/${enc(id)}`, { method: 'DELETE' }),
+
+  // #8 MEB Free Textbook Stock
+  createTextbookStock: (payload: {
+    grade: TextbookStockRecord['grade'];
+    subject: string;
+    neededCount: number;
+    receivedCount: number;
+    distributedCount: number;
+    note?: string;
+  }) =>
+    request<{ stock: TextbookStockRecord }>('/api/textbooks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateTextbookStock: (
+    id: string,
+    patch: Partial<Pick<TextbookStockRecord, 'neededCount' | 'receivedCount' | 'distributedCount' | 'note'>>
+  ) =>
+    request<{ stock: TextbookStockRecord }>(`/api/textbooks/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteTextbookStock: (id: string) =>
+    request<{ ok: boolean }>(`/api/textbooks/${enc(id)}`, { method: 'DELETE' }),
+
+  // #9 School Trips & e-Okul Social Activities
+  createSchoolTrip: (payload: {
+    title: string;
+    destination: string;
+    date: string;
+    departureTime: string;
+    returnTime: string;
+    classNames: string[];
+    vehicleInfo?: string;
+    participantStudentIds: string[];
+  }) =>
+    request<{ trip: SchoolTripRecord }>('/api/trips', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateSchoolTrip: (
+    id: string,
+    patch: { status?: SchoolTripRecord['status']; approvedConsentStudentIds?: string[] }
+  ) =>
+    request<{ trip: SchoolTripRecord }>(`/api/trips/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteSchoolTrip: (id: string) =>
+    request<{ ok: boolean }>(`/api/trips/${enc(id)}`, { method: 'DELETE' }),
+
+  createSocialActivity: (payload: {
+    title: string;
+    date: string;
+    area: SocialActivityRecord['area'];
+    level: SocialActivityRecord['level'];
+    scope: SocialActivityRecord['scope'];
+    studentNames: string;
+  }) =>
+    request<{ activity: SocialActivityRecord }>('/api/social-activities', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateSocialActivity: (
+    id: string,
+    patch: { eOkulStatus: SocialActivityRecord['eOkulStatus'] }
+  ) =>
+    request<{ activity: SocialActivityRecord }>(`/api/social-activities/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteSocialActivity: (id: string) =>
+    request<{ ok: boolean }>(`/api/social-activities/${enc(id)}`, { method: 'DELETE' }),
+
+  // #10 Maarif Exam Outcome Analysis
+  createExamOutcome: (payload: {
+    title: string;
+    grade: string;
+    subject: string;
+    term: string;
+    maarifPlanNote?: string;
+    questions: { no: number; outcomeText: string; successPct: number }[];
+  }) =>
+    request<{ analysis: ExamOutcomeAnalysis }>('/api/exam-outcomes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteExamOutcome: (id: string) =>
+    request<{ ok: boolean }>(`/api/exam-outcomes/${enc(id)}`, { method: 'DELETE' }),
+
+  // #11 1-Click Auto Substitute Assignment
+  autoAssignSubstitute: (payload: { lessonId: string; substituteTeacherId: string; note?: string }) =>
+    request<{ lesson: LessonSlot }>('/api/schedule/auto-substitute', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // #13 Term Closure Checklist
+  upsertTermClosure: (payload: {
+    className: string;
+    subject: string;
+    exam1Done: boolean;
+    exam2Done: boolean;
+    participationDone: boolean;
+    projectDone: boolean;
+    reportCommentDone: boolean;
+    teacherId?: string;
+  }) =>
+    request<{ check: TermClosureCheck }>('/api/term-closure', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteTermClosure: (id: string) =>
+    request<{ ok: boolean }>(`/api/term-closure/${enc(id)}`, { method: 'DELETE' }),
+
+  // #14 Official Tebliğ-Tebellüğ
+  acknowledgeAnnouncement: (id: string) =>
+    request<{ announcement: Announcement }>(`/api/announcements/${enc(id)}/acknowledge`, {
+      method: 'POST',
+    }),
+
+  // #15 Morning -> Afternoon Shift Handover
+  createShiftHandover: (payload: {
+    date?: string;
+    fromShift?: ShiftKind;
+    location: string;
+    priority?: ShiftHandoverNote['priority'];
+    note: string;
+  }) =>
+    request<{ handover: ShiftHandoverNote }>('/api/shift-handovers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  acknowledgeShiftHandover: (id: string) =>
+    request<{ handover: ShiftHandoverNote }>(`/api/shift-handovers/${enc(id)}/ack`, {
+      method: 'PATCH',
+    }),
+
+  convertHandoverToWorkOrder: (id: string) =>
+    request<{ handover: ShiftHandoverNote; workOrder: WorkOrder }>(
+      `/api/shift-handovers/${enc(id)}/to-work-order`,
+      { method: 'POST' }
+    ),
+
+  deleteShiftHandover: (id: string) =>
+    request<{ ok: boolean }>(`/api/shift-handovers/${enc(id)}`, { method: 'DELETE' }),
+
+  // #16 Elective Course Choices (Staff & Public Parent Portal)
+  saveElectiveChoice: (payload: {
+    studentId: string;
+    targetGrade?: string;
+    choice1: string;
+    choice2?: string;
+    choice3?: string;
+  }) =>
+    request<{ choice: ElectiveChoiceRecord }>('/api/electives', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  submitPublicParentElectives: (payload: {
+    code: string;
+    choice1: string;
+    choice2?: string;
+    choice3?: string;
+  }) =>
+    request<{ ok: boolean; choice: ElectiveChoiceRecord }>('/api/public/parent-portal/electives', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // #17 Photocopy Print Queue & Supply Stocks
+  createPrintJob: (payload: {
+    title: string;
+    className?: string;
+    copies: number;
+    pagesPerCopy: number;
+    duplex?: boolean;
+    fileName?: string;
+    fileDataUrl?: string;
+  }) =>
+    request<{ job: PrintJobRecord }>('/api/print-jobs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePrintJob: (id: string, patch: { status: PrintJobRecord['status'] }) =>
+    request<{ job: PrintJobRecord }>(`/api/print-jobs/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deletePrintJob: (id: string) =>
+    request<{ ok: boolean }>(`/api/print-jobs/${enc(id)}`, { method: 'DELETE' }),
+
+  updateSupplyStock: (id: string, patch: { quantity?: number; minThreshold?: number }) =>
+    request<{ stock: SupplyStockRecord }>(`/api/supplies/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  // #18 Classroom Marks (+/-/HW)
+  bumpClassroomMark: (payload: {
+    className: string;
+    studentId: string;
+    subject: string;
+    field: 'plusCount' | 'minusCount' | 'homeworkDone' | 'homeworkMissing';
+    delta?: number;
+  }) =>
+    request<{ mark: ClassroomMarkRecord }>('/api/classroom-marks/bump', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // #19 School Tournaments
+  createTournament: (payload: {
+    title: string;
+    category: SchoolTournament['category'];
+    teams: string[];
+  }) =>
+    request<{ tournament: SchoolTournament }>('/api/tournaments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateTournamentMatch: (
+    tournamentId: string,
+    matchId: string,
+    payload: { scoreA: number; scoreB: number; champion?: string }
+  ) =>
+    request<{ tournament: SchoolTournament }>(
+      `/api/tournaments/${enc(tournamentId)}/match/${enc(matchId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
+
+  deleteTournament: (id: string) =>
+    request<{ ok: boolean }>(`/api/tournaments/${enc(id)}`, { method: 'DELETE' }),
+
+  // #20 Staff Certificates & ÖBA Seminars
+  createStaffCertificate: (payload: {
+    userId?: string;
+    title: string;
+    category: StaffCertificateRecord['category'];
+    issuedDate: string;
+    expiresDate?: string;
+    note?: string;
+  }) =>
+    request<{ certificate: StaffCertificateRecord }>('/api/staff-certificates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteStaffCertificate: (id: string) =>
+    request<{ ok: boolean }>(`/api/staff-certificates/${enc(id)}`, { method: 'DELETE' }),
 };

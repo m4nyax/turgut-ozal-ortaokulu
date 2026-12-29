@@ -28,6 +28,7 @@ import {
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { TurkishDateInput, TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
+import { AdminCalendarTab, StaffCertificatesTab } from '@/features/admin/AdminProTabs';
 import { apiClient } from '@/services/apiClient';
 import {
   AuditLogEntry,
@@ -91,7 +92,9 @@ export const AdminManagementPage: React.FC = () => {
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'users' | 'roles' | 'bells' | 'audit' | 'parent_codes'>('users');
+  const [tab, setTab] = useState<
+    'users' | 'roles' | 'bells' | 'calendar' | 'certificates' | 'audit' | 'parent_codes'
+  >('users');
   const [searchQuery, setSearchQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -429,6 +432,16 @@ export const AdminManagementPage: React.FC = () => {
               id: 'bells',
               label: 'Zil & İkili Öğretim',
               badge: state.bellConfig.shiftMode === 'dual' ? 'İkili' : 'Tekli',
+            },
+            {
+              id: 'calendar',
+              label: '12 Aylık İdare Takvimi',
+              badge: state.adminCalendarTasks.filter((t) => !t.completed).length || undefined,
+            },
+            {
+              id: 'certificates',
+              label: 'Sertifika & ÖBA',
+              badge: state.staffCertificates.length || undefined,
             },
             { id: 'audit', label: 'Sistem & İşlem Kayıtları' },
             { id: 'parent_codes', label: 'Veli Erişim Kodları', badge: state.parentAccessCodes.length },
@@ -1083,6 +1096,9 @@ export const AdminManagementPage: React.FC = () => {
           </div>
         </GlassCard>
       )}
+
+      {tab === 'calendar' && <AdminCalendarTab />}
+      {tab === 'certificates' && <StaffCertificatesTab />}
 
       {/* CREATE USER MODAL */}
       <GlassModal

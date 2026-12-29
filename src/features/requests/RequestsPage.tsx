@@ -26,6 +26,7 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { PrintQueueTab } from '@/features/requests/PrintQueueTab';
 import { apiClient } from '@/services/apiClient';
 import { RequestStatus, RequestType, SchoolRequest, SubstitutionSuggestionSlot } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
@@ -57,7 +58,7 @@ export const RequestsPage: React.FC = () => {
     confirmAction,
     notify,
   } = useApp();
-  const [pageView, setPageView] = useState<'requests' | 'templates'>('requests');
+  const [pageView, setPageView] = useState<'requests' | 'print_queue' | 'templates'>('requests');
   const [filter, setFilter] = useState<'all' | 'mine' | 'pending'>('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<SchoolRequest | null>(null);
@@ -293,6 +294,11 @@ export const RequestsPage: React.FC = () => {
             onChange={setPageView}
             items={[
               { id: 'requests', label: 'Talep & Evrak Akışı', badge: visibleRequests.length },
+              {
+                id: 'print_queue',
+                label: 'Fotokopi Kuyruğu & Stok',
+                badge: state.printJobs.filter((j) => j.status !== 'Teslim Edildi').length || undefined,
+              },
               { id: 'templates', label: 'Hazır Resmî Belge / PDF' },
             ]}
           />
@@ -317,6 +323,9 @@ export const RequestsPage: React.FC = () => {
           </GlassButton>
         )}
       </div>
+
+      {/* #17: FOTOKOPİ KUYRUĞU & KAĞIT/TONER STOK */}
+      {pageView === 'print_queue' && <PrintQueueTab />}
 
       {/* MODÜL 14: HAZIR RESMÎ BELGE & TUTANAK A4 PDF ÜRETİCİSİ */}
       {pageView === 'templates' && (

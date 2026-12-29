@@ -1113,6 +1113,45 @@ export function registerEcosystemRoutes({
       .slice(0, 4)
       .map((sd) => ({ id: sd.id, title: sd.title, date: sd.date, category: sd.category }));
 
+    const activeTournaments = (db.tournaments || [])
+      .filter((t) => t.status === 'Aktif' || t.status === 'Tamamlandı')
+      .slice(0, 3)
+      .map((t) => {
+        const played = (t.matches || []).filter((m) => m.played);
+        const ptsMap = new Map();
+        for (const team of t.teams || []) ptsMap.set(team, { team, pts: 0, gf: 0, ga: 0 });
+        for (const m of played) {
+          const a = ptsMap.get(m.teamA) || { team: m.teamA, pts: 0, gf: 0, ga: 0 };
+          const b = ptsMap.get(m.teamB) || { team: m.teamB, pts: 0, gf: 0, ga: 0 };
+          const hs = Number(m.scoreA || 0);
+          const as = Number(m.scoreB || 0);
+          a.gf += hs; a.ga += as;
+          b.gf += as; b.ga += hs;
+          if (hs > as) a.pts += 3;
+          else if (as > hs) b.pts += 3;
+          else { a.pts += 1; b.pts += 1; }
+          ptsMap.set(m.teamA, a);
+          ptsMap.set(m.teamB, b);
+        }
+        const leader = Array.from(ptsMap.values()).sort(
+          (x, y) => y.pts - x.pts || (y.gf - y.ga) - (x.gf - x.ga)
+        )[0];
+        const lastPlayed = played[played.length - 1];
+        const nextMatch = (t.matches || []).find((m) => !m.played);
+        return {
+          id: t.id,
+          title: t.title,
+          category: t.category,
+          leaderName: t.champion || leader?.team,
+          matchesCount: (t.matches || []).length,
+          recentMatch: lastPlayed
+            ? `${lastPlayed.teamA} ${lastPlayed.scoreA}-${lastPlayed.scoreB} ${lastPlayed.teamB}`
+            : nextMatch
+            ? `Sıradaki: ${nextMatch.teamA} vs ${nextMatch.teamB}`
+            : undefined,
+        };
+      });
+
     res.json({
       schoolTitle: 'Pursaklar Turgut Özal Ortaokulu',
       schoolCode: '725531',
@@ -1128,6 +1167,7 @@ export function registerEcosystemRoutes({
       cleanestClassesMorning: computeLeaderboard('morning'),
       cleanestClassesAfternoon: computeLeaderboard('afternoon'),
       upcomingSpecialDays,
+      activeTournaments,
       lgsDate: db.bellConfig.lgsDate || '2027-06-06',
     });
   });
@@ -2128,6 +2168,20 @@ export function registerEcosystemRoutes({
         createdAt: a.createdAt,
       }));
 
+    const lostItems = (db.lostItems || [])
+      .filter((item) => item.status === 'Güvenlikte Bekliyor')
+      .slice(0, 12)
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        category: item.category,
+        foundLocation: item.foundLocation,
+        foundDate: item.foundDate,
+        photoDataUrl: item.photoDataUrl,
+      }));
+
+    const currentElective = (db.electiveChoices || []).find((e) => e.studentId === stu.id);
+
     res.json({
       student: {
         studentNo: stu.studentNo,
@@ -2135,6 +2189,7 @@ export function registerEcosystemRoutes({
         className: stu.className,
         grade: stu.grade,
         dismissalMode: stu.dismissalMode || 'Belirtilmedi',
+        mediaConsent: stu.mediaConsent || 'pending',
         busInfo: bus
           ? {
               plate: bus.plate,
@@ -2149,6 +2204,15 @@ export function registerEcosystemRoutes({
       preschoolMenu: db.preschoolMenus,
       teacherOfficeHours,
       schoolAnnouncements,
+      lostItems,
+      currentElectiveChoice: currentElective
+        ? {
+            choice1: currentElective.choice1,
+            choice2: currentElective.choice2,
+            choice3: currentElective.choice3,
+            updatedAt: currentElective.updatedAt,
+          }
+        : undefined,
     });
   });
 

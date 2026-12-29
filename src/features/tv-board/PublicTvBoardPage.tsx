@@ -8,6 +8,7 @@ import {
   Megaphone,
   ShieldCheck,
   Sparkles,
+  Trophy,
   Tv,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
@@ -360,6 +361,42 @@ export const PublicTvBoardPage: React.FC = () => {
               )}
             </div>
           </section>
+
+          {data?.activeTournaments && data.activeTournaments.length > 0 && (
+            <section className="rounded-3xl bg-[#0D0E10] border border-[#C8FF00]/25 p-5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#C8FF00] flex items-center gap-1.5 mb-2.5">
+                <Trophy className="w-4 h-4" />
+                Okul İçi Turnuva & Yarışmalar
+              </h3>
+              <div className="space-y-2">
+                {data.activeTournaments.map((trn) => (
+                  <div
+                    key={trn.id}
+                    className="p-2.5 rounded-2xl bg-[#141619] border border-white/10 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-extrabold truncate">
+                        {trn.title}{' '}
+                        <span className="text-[11px] font-semibold text-zinc-400">
+                          ({trn.category})
+                        </span>
+                      </p>
+                      {trn.recentMatch && (
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                          {trn.recentMatch}
+                        </p>
+                      )}
+                    </div>
+                    {trn.leaderName && (
+                      <span className="px-2 py-1 rounded-xl bg-[#C8FF00]/15 text-[#C8FF00] font-black text-[11px] shrink-0">
+                        Lider: {trn.leaderName}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>

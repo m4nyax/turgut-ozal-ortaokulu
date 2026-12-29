@@ -21,6 +21,7 @@ import {
 import { TurkishDateInput } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
+import { TournamentsTab, TripsAndSocialActivitiesTab } from '@/features/committees/CommitteesProTabs';
 import { CommitteeKind, SpecialDayEvent } from '@/types';
 
 const COMMITTEE_KINDS: CommitteeKind[] = [
@@ -41,7 +42,7 @@ function daysUntil(dateIso: string): number {
 
 export const CommitteesPage: React.FC = () => {
   const { state, currentUser, runEcosystemAction, confirmAction } = useApp();
-  const [tab, setTab] = useState<'committees' | 'special_days'>('committees');
+  const [tab, setTab] = useState<'committees' | 'special_days' | 'trips_social' | 'tournaments'>('committees');
   const [onlyMine, setOnlyMine] = useState(false);
 
   // Create committee modal
@@ -98,7 +99,7 @@ export const CommitteesPage: React.FC = () => {
       <PageHeader
         icon={<FolderKanban className="w-5 h-5" />}
         title="Kurul, Kulüp & Projeler"
-        subtitle="TÜBİTAK 4006, eTwinning, okul kulüpleri, komisyon teslimatları ve Belirli Gün & Haftalar tören takvimi."
+        subtitle="TÜBİTAK 4006, eTwinning, okul kulüpleri, okul gezileri, e-Okul sosyal etkinlikler ve sınıflar arası turnuvalar."
         actions={
           <>
             {tab === 'committees' && (
@@ -133,8 +134,22 @@ export const CommitteesPage: React.FC = () => {
         value={tab}
         onChange={setTab}
         items={[
-          { id: 'committees', label: 'Kurul, Kulüp & TÜBİTAK/eTwinning', badge: state.committees.length },
+          { id: 'committees', label: 'Kurul, Kulüp & Proje', badge: state.committees.length },
           { id: 'special_days', label: 'Belirli Gün & Haftalar', badge: state.specialDays.length },
+          ...(isAcademic
+            ? [
+                {
+                  id: 'trips_social' as const,
+                  label: 'Okul Gezileri & Sosyal Etkinlik',
+                  badge: state.schoolTrips.length + state.socialActivities.length || undefined,
+                },
+                {
+                  id: 'tournaments' as const,
+                  label: 'Turnuva & Yarışmalar',
+                  badge: state.tournaments.length || undefined,
+                },
+              ]
+            : []),
         ]}
       />
 
@@ -330,6 +345,9 @@ export const CommitteesPage: React.FC = () => {
           })}
         </div>
       )}
+
+      {tab === 'trips_social' && isAcademic && <TripsAndSocialActivitiesTab />}
+      {tab === 'tournaments' && isAcademic && <TournamentsTab />}
 
       {/* CREATE COMMITTEE MODAL */}
       <GlassModal open={comOpen} onClose={() => setComOpen(false)} title="Yeni Kurul, Kulüp veya Proje">

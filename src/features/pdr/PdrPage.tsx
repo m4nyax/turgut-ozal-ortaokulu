@@ -14,6 +14,7 @@ import {
 import { TurkishDateInput } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
+import { BehaviorBoardTab } from '@/features/pdr/BehaviorBoardTab';
 import { PdrCategory, PdrConfidentialSession, PdrReferralStatus } from '@/types';
 import { isPdrAuthorized } from '@/utils/rbac';
 
@@ -37,7 +38,7 @@ function todayIso(): string {
 
 export const PdrPage: React.FC = () => {
   const { state, currentUser, runEcosystemAction, confirmAction } = useApp();
-  const [tab, setTab] = useState<'referrals' | 'sessions'>('referrals');
+  const [tab, setTab] = useState<'referrals' | 'sessions' | 'oddk'>('referrals');
 
   // New Referral modal
   const [refOpen, setRefOpen] = useState(false);
@@ -58,6 +59,8 @@ export const PdrPage: React.FC = () => {
   if (!currentUser) return null;
 
   const canAccessPdrVault = isPdrAuthorized(currentUser, state.rolePermissions);
+  const canAccessOddk =
+    canAccessPdrVault || currentUser.role === 'principal' || currentUser.role === 'admin';
 
   return (
     <div className="space-y-4">
@@ -66,7 +69,7 @@ export const PdrPage: React.FC = () => {
         title="PDR & Rehberlik Servisi"
         subtitle={
           canAccessPdrVault
-            ? 'Yüksek KVKK izolasyonlu yetkili görünümü — tüm yönlendirmeler ve gizli görüşme kasası açık.'
+            ? 'Yüksek KVKK izolasyonlu yetkili görünümü — tüm yönlendirmeler, gizli görüşme kasası ve ÖDDK dosyaları açık.'
             : 'Yalnızca kendi açtığınız yönlendirmelerin durumunu görürsünüz; görüşme kayıtları tamamen gizlidir.'
         }
         badge={<GlassBadge variant="lime">KVKK Korumalı</GlassBadge>}
@@ -107,6 +110,9 @@ export const PdrPage: React.FC = () => {
           { id: 'referrals', label: 'Yönlendirmeler', badge: state.pdrReferrals.length },
           ...(canAccessPdrVault
             ? [{ id: 'sessions' as const, label: 'Gizli Görüşme Kasası (KVKK)', badge: state.pdrSessions.length }]
+            : []),
+          ...(canAccessOddk
+            ? [{ id: 'oddk' as const, label: 'ÖDDK Davranış Kurulu', badge: state.behaviorCases.length || undefined }]
             : []),
         ]}
       />
@@ -273,6 +279,8 @@ export const PdrPage: React.FC = () => {
           )}
         </div>
       )}
+
+      {tab === 'oddk' && canAccessOddk && <BehaviorBoardTab />}
 
       {/* NEW REFERRAL MODAL */}
       <GlassModal open={refOpen} onClose={() => setRefOpen(false)} title="Rehberlik Servisine Yönlendir">

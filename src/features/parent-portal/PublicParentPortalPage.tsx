@@ -2,18 +2,22 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  BookMarked,
   Bus,
   CalendarClock,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   GraduationCap,
   KeyRound,
   Megaphone,
+  PackageSearch,
   UtensilsCrossed,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { GlassBadge, GlassButton, GlassCard, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { TurkishDateInput, TurkishTime24Input } from '@/components/ui/TurkishDateTimeInputs';
+import { MEB_ELECTIVE_COURSES } from '@/features/classroom-tools/ClassroomToolsPage';
 import { apiClient } from '@/services/apiClient';
 import { PublicParentPortalDTO } from '@/types';
 
@@ -39,6 +43,12 @@ export const PublicParentPortalPage: React.FC = () => {
   const [aptTopic, setAptTopic] = useState('Öğrenci Gelişim Görüşmesi');
   const [aptSent, setAptSent] = useState(false);
 
+  // #16 Elective preference state
+  const [el1, setEl1] = useState(MEB_ELECTIVE_COURSES[4]);
+  const [el2, setEl2] = useState(MEB_ELECTIVE_COURSES[6]);
+  const [el3, setEl3] = useState(MEB_ELECTIVE_COURSES[9]);
+  const [elSaved, setElSaved] = useState(false);
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim()) return;
@@ -48,11 +58,44 @@ export const PublicParentPortalPage: React.FC = () => {
       const res = await apiClient.lookupParentPortal(code.trim().toUpperCase());
       setPortal(res);
       setTeacherId(res.teacherOfficeHours[0]?.teacherId || '');
+      if (res.currentElectiveChoice) {
+        setEl1(res.currentElectiveChoice.choice1 || MEB_ELECTIVE_COURSES[4]);
+        setEl2(res.currentElectiveChoice.choice2 || MEB_ELECTIVE_COURSES[6]);
+        setEl3(res.currentElectiveChoice.choice3 || MEB_ELECTIVE_COURSES[9]);
+      }
+      setElSaved(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erişim kodu doğrulanamadı.');
       setPortal(null);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveElectives = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!code.trim() || !el1) return;
+    try {
+      const res = await apiClient.submitPublicParentElectives({
+        code: code.trim().toUpperCase(),
+        choice1: el1,
+        choice2: el2,
+        choice3: el3,
+      });
+      setElSaved(true);
+      if (portal) {
+        setPortal({
+          ...portal,
+          currentElectiveChoice: {
+            choice1: res.choice.choice1,
+            choice2: res.choice.choice2,
+            choice3: res.choice.choice3,
+            updatedAt: res.choice.updatedAt,
+          },
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Seçmeli ders tercihi kaydedilemedi.');
     }
   };
 
@@ -344,6 +387,99 @@ export const PublicParentPortalPage: React.FC = () => {
                 )}
               </GlassCard>
             </div>
+
+            {/* #12 KVKK MEDIA CONSENT STATUS + #16 ELECTIVE COURSE PREFERENCES */}
+            <GlassCard className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold flex items-center gap-2">
+                  <BookMarked className="w-4 h-4 text-[var(--accent-ink)]" />
+                  Seçmeli Ders Tercih Bildirimi & KVKK Görsel İzin Durumu
+                </h3>
+                <GlassBadge
+                  variant={
+                    portal.student.mediaConsent === 'approved'
+                      ? 'success'
+                      : portal.student.mediaConsent === 'denied'
+                      ? 'warning'
+                      : 'default'
+                  }
+                >
+                  <Camera className="w-3 h-3" />
+                  KVKK Fotoğraf İzni:{' '}
+                  {portal.student.mediaConsent === 'approved'
+                    ? 'Onaylı'
+                    : portal.student.mediaConsent === 'denied'
+                    ? 'Paylaşılmasın'
+                    : 'Belirtilmedi'}
+                </GlassBadge>
+              </div>
+
+              {elSaved ? (
+                <div className="p-3 rounded-2xl bg-[var(--semantic-success-bg)] border border-[var(--semantic-success-border)] text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[var(--semantic-success)]" />
+                  Seçmeli ders tercihleriniz okul idaresine kaydedildi ({el1}, {el2}, {el3}).
+                </div>
+              ) : (
+                <form onSubmit={handleSaveElectives} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                  <div>
+                    <label className={labelClass}>1. Seçmeli Ders Tercihi</label>
+                    <select value={el1} onChange={(e) => setEl1(e.target.value)} className={inputClass}>
+                      {MEB_ELECTIVE_COURSES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>2. Seçmeli Ders Tercihi</label>
+                    <select value={el2} onChange={(e) => setEl2(e.target.value)} className={inputClass}>
+                      {MEB_ELECTIVE_COURSES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex gap-2 items-end">
+                    <div className="flex-1">
+                      <label className={labelClass}>3. Tercih</label>
+                      <select value={el3} onChange={(e) => setEl3(e.target.value)} className={inputClass}>
+                        {MEB_ELECTIVE_COURSES.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <GlassButton type="submit" variant="primary" size="sm">
+                      Kaydet
+                    </GlassButton>
+                  </div>
+                </form>
+              )}
+            </GlassCard>
+
+            {/* #5 PUBLIC LOST & FOUND VITRINE */}
+            {portal.lostItems && portal.lostItems.length > 0 && (
+              <GlassCard className="space-y-3">
+                <h3 className="text-sm font-extrabold flex items-center gap-2">
+                  <PackageSearch className="w-4 h-4 text-[var(--accent-ink)]" />
+                  Okul Güvenliği Kayıp Eşya Vitrini ({portal.lostItems.length})
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {portal.lostItems.map((item) => (
+                    <div key={item.id} className="p-2.5 rounded-2xl glass-pill space-y-1.5">
+                      {item.photoDataUrl && (
+                        <img
+                          src={item.photoDataUrl}
+                          alt={item.title}
+                          className="w-full h-28 object-cover rounded-xl"
+                        />
+                      )}
+                      <p className="text-xs font-extrabold">{item.title}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        {item.category} • {item.foundLocation} ({item.foundDate})
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </GlassCard>
+            )}
           </div>
         )}
       </div>

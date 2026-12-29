@@ -50,6 +50,7 @@ import { TurkishDateInput } from '@/components/ui/TurkishDateTimeInputs';
 import { useApp } from '@/context/AppContext';
 import { ExamPrintStudio } from '@/features/exams/ExamPrintStudio';
 import { ExcelExamImportModal, ExamImportEntity } from '@/features/exams/ExcelExamImportModal';
+import { MaarifOutcomeAnalysisTab, TermClosureTab } from '@/features/exams/ExamProTabs';
 import { TeacherExamDutiesView } from '@/features/exams/TeacherExamDutiesView';
 import {
   ExamCourse,
@@ -82,9 +83,11 @@ type ManagerTab =
   | 'invigilators'
   | 'print'
   | 'tracking'
+  | 'maarif_outcomes'
+  | 'term_closure'
   | 'my_duties';
 
-type TeacherTab = 'my_duties' | 'school_calendar';
+type TeacherTab = 'my_duties' | 'school_calendar' | 'maarif_outcomes' | 'term_closure';
 
 function DraggableCourseChip({
   course,
@@ -472,10 +475,24 @@ export const ExamsPage: React.FC = () => {
           items={[
             { id: 'my_duties', label: 'Sınav Görevlerim & Müsaitlik' },
             { id: 'school_calendar', label: 'Okul Sınav Takvimi', badge: termSlots.length },
+            {
+              id: 'maarif_outcomes',
+              label: 'Kazanım Analizi',
+              badge: state.examOutcomeAnalyses.length || undefined,
+            },
+            {
+              id: 'term_closure',
+              label: 'Karne / e-Okul Kapanış',
+              badge: state.termClosureChecks.filter((c) => c.teacherId === currentUser.id).length || undefined,
+            },
           ]}
         />
 
-        {teacherTab === 'my_duties' ? (
+        {teacherTab === 'maarif_outcomes' ? (
+          <MaarifOutcomeAnalysisTab />
+        ) : teacherTab === 'term_closure' ? (
+          <TermClosureTab />
+        ) : teacherTab === 'my_duties' ? (
           <TeacherExamDutiesView />
         ) : (
           <div className="space-y-3">
@@ -1071,6 +1088,16 @@ export const ExamsPage: React.FC = () => {
             { id: 'invigilators', label: 'Gözetmen & Yükler' },
             { id: 'print', label: 'A4 Baskı & Kelebek' },
             { id: 'tracking', label: 'Evrak & e-Okul', badge: `%${trackPct}` },
+            {
+              id: 'maarif_outcomes',
+              label: 'Kazanım Analizi',
+              badge: state.examOutcomeAnalyses.length || undefined,
+            },
+            {
+              id: 'term_closure',
+              label: 'Karne Kapanış',
+              badge: state.termClosureChecks.length || undefined,
+            },
             { id: 'my_duties', label: 'Benim Görevlerim' },
           ]}
         />
@@ -2052,6 +2079,8 @@ export const ExamsPage: React.FC = () => {
       {/* ====================================================================
           TAB 6: MANAGER'S OWN DUTIES
           ==================================================================== */}
+      {managerTab === 'maarif_outcomes' && <MaarifOutcomeAnalysisTab />}
+      {managerTab === 'term_closure' && <TermClosureTab />}
       {managerTab === 'my_duties' && <TeacherExamDutiesView />}
 
       {/* ====================================================================

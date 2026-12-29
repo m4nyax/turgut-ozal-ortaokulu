@@ -92,6 +92,14 @@ const PublicParentPortalPage = lazy(() =>
     default: m.PublicParentPortalPage,
   }))
 );
+const CompliancePage = lazy(() =>
+  import('@/features/compliance/CompliancePage').then((m) => ({ default: m.CompliancePage }))
+);
+const ClassroomToolsPage = lazy(() =>
+  import('@/features/classroom-tools/ClassroomToolsPage').then((m) => ({
+    default: m.ClassroomToolsPage,
+  }))
+);
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -221,6 +229,11 @@ const AppRoutes: React.FC = () => {
                     element={isAcademic ? <StudentsPage /> : <Navigate to="/" replace />}
                   />
                   <Route path="/campus" element={<CampusPage />} />
+                  <Route path="/compliance" element={<CompliancePage />} />
+                  <Route
+                    path="/classroom-tools"
+                    element={isAcademic ? <ClassroomToolsPage /> : <Navigate to="/" replace />}
+                  />
                   <Route path="/library" element={<LibraryPage />} />
                   <Route path="/special-ed" element={<SpecialEdPage />} />
                   <Route

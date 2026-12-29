@@ -4,14 +4,17 @@ export interface OfficialDocPayload {
     | 'gec_gelme_tutanagi'
     | 'veli_gezi_izni'
     | 'gorevlendirme_yazisi'
-    | 'basari_sertifikasi';
+    | 'basari_sertifikasi'
+    | 'denetim_tutanagi';
   title: string;
   dateTr: string;
   subjectText: string;
   bodyText: string;
   personName?: string;
   personClassOrTitle?: string;
-  staffRows?: { name: string; title: string }[];
+  staffRows?: { name: string; title: string; signedAt?: string }[];
+  tableHeaders?: string[];
+  tableRows?: string[][];
   principalName?: string;
 }
 
@@ -42,8 +45,8 @@ export function printOfficialSchoolDocument(doc: OfficialDocPayload): void {
           <td style="text-align:center;">${i + 1}</td>
           <td>${escHtml(r.name)}</td>
           <td>${escHtml(r.title)}</td>
-          <td style="text-align:center;">${dateTr}</td>
-          <td></td>
+          <td style="text-align:center;">${escHtml(r.signedAt || dateTr)}</td>
+          <td style="text-align:center; font-size:11px;">${r.signedAt ? 'Dijital Onaylı' : ''}</td>
         </tr>`
       )
       .join('');
@@ -56,12 +59,34 @@ export function printOfficialSchoolDocument(doc: OfficialDocPayload): void {
             <th style="width:42px;">Sıra</th>
             <th>Adı Soyadı</th>
             <th>Görevi / Branşı</th>
-            <th style="width:95px;">Tarih</th>
-            <th style="width:120px;">İmza</th>
+            <th style="width:115px;">Tarih / Saat</th>
+            <th style="width:120px;">İmza / Onay</th>
           </tr>
         </thead>
         <tbody>${rows || '<tr><td colspan="5" style="text-align:center;">Personel satırı bulunamadı</td></tr>'}</tbody>
       </table>`;
+  } else if (doc.kind === 'denetim_tutanagi') {
+    const headers = (doc.tableHeaders || []).map((h) => `<th>${escHtml(h)}</th>`).join('');
+    const rows = (doc.tableRows || [])
+      .map((row) => `<tr>${row.map((cell) => `<td>${escHtml(cell)}</td>`).join('')}</tr>`)
+      .join('');
+    innerSection = `
+      <div style="display:flex; justify-content:space-between; margin:12px 0 14px; font-size:13px;">
+        <div><strong>Belge:</strong> ${title}</div>
+        <div><strong>Tarih:</strong> ${dateTr}</div>
+      </div>
+      <p style="margin:8px 0;"><strong>Konu:</strong> ${subjectText}</p>
+      <p style="line-height:1.6; margin:10px 0;">${bodyHtml}</p>
+      ${
+        headers
+          ? `<table class="doc-table"><thead><tr>${headers}</tr></thead><tbody>${rows || '<tr><td colspan="6" style="text-align:center;">Kayıt bulunamadı</td></tr>'}</tbody></table>`
+          : ''
+      }
+      <div style="display:flex; justify-content:space-between; margin-top:44px; padding:0 16px;">
+        <div style="text-align:center;"><p style="font-weight:700; margin:0;">Komisyon / Düzenleyen</p><p style="margin:24px 0 0;">İmza</p></div>
+        <div style="text-align:center;"><p style="font-weight:700; margin:0;">Komisyon Üyesi</p><p style="margin:24px 0 0;">İmza</p></div>
+        <div style="text-align:center;"><p style="font-weight:700; margin:0;">${principal}</p><p style="margin:4px 0 0; font-size:12px;">Okul Müdürü (Onay)</p></div>
+      </div>`;
   } else if (doc.kind === 'basari_sertifikasi') {
     innerSection = `
       <div style="border:6px double #111827; padding:42px 34px; text-align:center; margin-top:24px; border-radius:16px;">
