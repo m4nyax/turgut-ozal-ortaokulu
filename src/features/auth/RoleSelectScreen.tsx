@@ -86,6 +86,18 @@ const ROLE_CARDS: {
 
 export const RoleSelectScreen: React.FC = () => {
   const { selectAdminRole, cancelAdminRoleSelect } = useApp();
+  const [selectingKey, setSelectingKey] = React.useState<string | null>(null);
+
+  const handleSelect = async (role: UserRole, staffType?: StaffType) => {
+    if (selectingKey) return;
+    const key = `${role}-${staffType || 'base'}`;
+    setSelectingKey(key);
+    try {
+      await selectAdminRole(role, staffType);
+    } finally {
+      setSelectingKey(null);
+    }
+  };
 
   return (
     <div className="min-h-[100dvh] app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
@@ -124,12 +136,15 @@ export const RoleSelectScreen: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {ROLE_CARDS.map((card) => {
             const Icon = card.icon;
+            const key = `${card.role}-${card.staffType || 'base'}`;
+            const isBusy = selectingKey === key;
             return (
               <button
-                key={`${card.role}-${card.staffType || 'base'}`}
+                key={key}
                 type="button"
-                onClick={() => selectAdminRole(card.role, card.staffType)}
-                className="group glass-panel rounded-3xl p-5 text-left hover:border-[var(--accent-color)] active:scale-[0.98] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 hover:shadow-[0_0_28px_var(--accent-glow)]"
+                disabled={Boolean(selectingKey)}
+                onClick={() => handleSelect(card.role, card.staffType)}
+                className="group glass-panel rounded-3xl p-5 text-left hover:border-[var(--accent-color)] active:scale-[0.98] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 hover:shadow-[0_0_28px_var(--accent-glow)] disabled:opacity-60 disabled:cursor-wait"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3.5">
@@ -151,7 +166,7 @@ export const RoleSelectScreen: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-[var(--border-glass)] flex items-center justify-between text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-ink)] transition-colors">
-                  <span>Bu Rol ile Gir</span>
+                  <span>{isBusy ? 'Yükleniyor...' : 'Bu Rol ile Gir'}</span>
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </div>
               </button>

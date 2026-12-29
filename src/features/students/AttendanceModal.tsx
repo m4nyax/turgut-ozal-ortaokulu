@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, Clock, FileCheck2, UserX } from 'lucide-react';
 import { GlassBadge, GlassButton, GlassModal, inputClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
+import { getTurkeyTodayIso } from '@/utils/format';
 
 export interface AttendanceModalTarget {
   className: string;
@@ -24,7 +25,7 @@ export const AttendanceModal: React.FC<{
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayIso = getTurkeyTodayIso();
 
   const classStudents = useMemo(() => {
     if (!target) return [];
@@ -37,13 +38,12 @@ export const AttendanceModal: React.FC<{
   const existingRecord = useMemo(() => {
     if (!target) return undefined;
     const norm = target.className.trim().toLocaleLowerCase('tr-TR');
-    return (state.attendanceRecords || []).find(
-      (r) =>
-        r.date === todayIso &&
-        r.period === target.period &&
-        r.kind === target.kind &&
-        r.className.trim().toLocaleLowerCase('tr-TR') === norm
-    );
+    return (state.attendanceRecords || []).find((r) => {
+      if (r.date !== todayIso || r.period !== target.period || r.kind !== target.kind) return false;
+      if (r.className.trim().toLocaleLowerCase('tr-TR') !== norm) return false;
+      if (target.sourceId || r.sourceId) return r.sourceId === target.sourceId;
+      return true;
+    });
   }, [state.attendanceRecords, target, todayIso]);
 
   useEffect(() => {

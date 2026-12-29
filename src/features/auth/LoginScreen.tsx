@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Lock, Mail, Shield, Smartphone } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail, Shield, Smartphone } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { GlassBadge, GlassButton, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { SolarEclipseToggle } from '@/components/ui/SolarEclipseToggle';
@@ -10,6 +10,7 @@ export const LoginScreen: React.FC = () => {
   const { loginWithCredentials, setPwaModalOpen } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -33,7 +34,7 @@ export const LoginScreen: React.FC = () => {
       {/* Top bar */}
       <div className="w-full max-w-4xl mx-auto flex items-center justify-between">
         <GlassBadge variant="outline">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#CCFF00] border border-black/15" />
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-color)] border border-black/15" />
           Kurum İçi Yönetim Sistemi
         </GlassBadge>
         <div className="flex items-center gap-2.5">
@@ -67,6 +68,7 @@ export const LoginScreen: React.FC = () => {
                 <input
                   id="login-email"
                   type="email"
+                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="ad.soyad@turgutozal.k12.tr"
@@ -84,13 +86,22 @@ export const LoginScreen: React.FC = () => {
                 <Lock className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   id="login-password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className={`${inputClass} pl-10`}
+                  className={`${inputClass} pl-10 pr-11`}
                   autoComplete="current-password"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Şifreyi Gizle' : 'Şifreyi Göster'}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 

@@ -81,7 +81,7 @@ function RailTooltip({
       >
         <span>{label}</span>
         {badge ? (
-          <span className="px-1.5 py-0.2 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[10px] font-bold tabular-nums">
+          <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[10px] font-bold tabular-nums">
             {badge}
           </span>
         ) : null}
@@ -98,6 +98,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     toasts,
     swUpdateReady,
     confirmState,
+    confirmAction,
     closeConfirm,
     applySwUpdate,
     dismissToast,
@@ -119,6 +120,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const sheetDragControls = useDragControls();
 
+  const isStandalonePwa = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone)
+    );
+  }, []);
+
   useEffect(() => {
     setCollapsed(preferences.sidebarDefaultCollapsed);
   }, [preferences.sidebarDefaultCollapsed]);
@@ -128,11 +137,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setQuickSearchOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        if (notifOpen) setNotifOpen(false);
+        else if (moreDrawerOpen) setMoreDrawerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [notifOpen, moreDrawerOpen]);
 
   useEffect(() => {
     setMoreDrawerOpen(false);
@@ -157,6 +169,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     if (!currentUser) return 0;
     let total = 0;
     for (const ch of state.channels) {
+      if (ch.type === 'direct') {
+        if (!ch.participantIds?.includes(currentUser.id)) continue;
+      } else if (
+        ch.readRoles &&
+        ch.readRoles.length > 0 &&
+        currentUser.role !== 'principal' &&
+        !ch.readRoles.includes(currentUser.role)
+      ) {
+        continue;
+      }
       if (ch.messages.length === 0) continue;
       const lastRead = ch.lastReadBy?.[currentUser.id];
       const lastReadTs = lastRead ? new Date(lastRead).getTime() : 0;
@@ -353,7 +375,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const needsSymmetryPairTile = nonSettingsMobileItems.length % 2 === 1;
 
   const pageTitle =
-    location.pathname === '/exams' && !canExamsManage
+    location.pathname.startsWith('/qr/')
+      ? 'QR Doğrulama'
+      : location.pathname === '/exams' && !canExamsManage
       ? 'Sınav Görevlerim'
       : ROUTE_TITLES[location.pathname] || 'Turgut Özal Ortaokulu';
   const hasTopAlertBanner = activeSafetyAlerts.length > 0;
@@ -411,6 +435,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   type="button"
                   onClick={() => setQuickSearchOpen(true)}
                   aria-label="Hızlı Arama"
+                  title="Hızlı Arama (Ctrl+K)"
                   className="w-11 h-11 rounded-2xl glass-pill flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] cursor-pointer transition-transform"
                 >
                   <Search className="w-4 h-4" />
@@ -444,6 +469,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <RailTooltip key={item.path} label={item.label} badge={item.badge}>
                       <NavLink
                         to={item.path}
+                        title={item.badge ? `${item.label} (${item.badge})` : item.label}
+                        aria-label={item.label}
                         className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all active:scale-[0.97] ${
                           isActive
                             ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] shadow-[0_6px_18px_-4px_var(--accent-glow)]'
@@ -512,8 +539,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           {/* Sidebar Footer */}
           <div className="p-2.5 border-t border-[var(--border-glass)]">
-            <div className={`flex items-center gap-2.5 p-1.5 rounded-2xl ${collapsed ? 'justify-center' : ''}`}>
-              <div className="w-9 h-9 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-bold text-xs flex items-center justify-center shrink-0">
+            <div
+              className={`flex items-center gap-2 p-1.5 rounded-2xl ${
+                collapsed ? 'flex-col justify-center' : ''
+              }`}
+            >
+              <div
+                title={`${currentUser.name} — ${getRoleLabel(currentUser.role, currentUser.staffType)}`}
+                className="w-9 h-9 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-bold text-xs flex items-center justify-center shrink-0"
+              >
                 {currentUser.avatarInitials}
               </div>
               {!collapsed && (
@@ -526,17 +560,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </p>
                 </div>
               )}
-              {!collapsed && (
-                <button
-                  type="button"
-                  onClick={logout}
-                  aria-label="Oturumu Kapat"
-                  title="Oturumu Kapat"
-                  className="w-9 h-9 rounded-2xl glass-pill flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--semantic-danger)] active:scale-[0.95] cursor-pointer shrink-0 transition-transform"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={logout}
+                aria-label="Oturumu Kapat"
+                title="Oturumu Kapat"
+                className="w-9 h-9 rounded-2xl glass-pill flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--semantic-danger)] active:scale-[0.95] cursor-pointer shrink-0 transition-transform"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>
@@ -555,19 +587,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 className="bg-[#FF3B30] text-white border-b border-white/20 safe-top"
               >
                 <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/safety')}
+                    className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer hover:opacity-95"
+                  >
                     <span className="w-8 h-8 rounded-2xl bg-white text-[#FF3B30] flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wide truncate">
-                        ACİL GÜVENLİK ÇAĞRISI • {activeSafetyAlerts[0].location}
+                      <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wide truncate flex items-center gap-1.5">
+                        <span>ACİL GÜVENLİK ÇAĞRISI • {activeSafetyAlerts[0].location}</span>
+                        {activeSafetyAlerts.length > 1 && (
+                          <span className="px-2 py-0.5 rounded-full bg-black/30 text-[10px] font-black shrink-0">
+                            +{activeSafetyAlerts.length - 1} ACİL
+                          </span>
+                        )}
                       </p>
                       <p className="text-[11px] font-medium opacity-95 truncate">
                         {activeSafetyAlerts[0].triggeredByName} ({activeSafetyAlerts[0].status})
                       </p>
                     </div>
-                  </div>
+                  </button>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {canSafetyManage && activeSafetyAlerts[0].status === 'Aktif' && (
                       <button
@@ -583,13 +624,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     {canSafetyManage && (
                       <button
                         type="button"
-                        onClick={() =>
-                          updateSafetyAlert(
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'Acil Durum Çağrısını Kapat',
+                            message: `"${activeSafetyAlerts[0].location}" konumundaki acil güvenlik çağrısı çözüldü olarak işaretlensin mi?`,
+                            confirmLabel: 'Evet, Çözüldü İşaretle',
+                            danger: true,
+                          });
+                          if (!ok) return;
+                          await updateSafetyAlert(
                             activeSafetyAlerts[0].id,
                             'Çözüldü',
                             'Durum kontrol altına alındı.'
-                          )
-                        }
+                          );
+                        }}
                         className="min-h-[38px] px-3.5 py-1 rounded-2xl bg-white text-[#FF3B30] text-xs font-bold active:scale-[0.97] cursor-pointer"
                       >
                         Çözüldü
@@ -699,8 +747,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           )}
         </div>
 
-        {/* First-Visit Home Screen App Guide Banner (Plain Turkish) */}
-        {!preferences.pwaGuideDismissed && (
+        {/* First-Visit Home Screen App Guide Banner (Plain Turkish, hidden if already running as installed PWA) */}
+        {!preferences.pwaGuideDismissed && !isStandalonePwa && (
           <div className="no-print px-3 sm:px-6 pt-2.5">
             <div className="glass-panel rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -824,6 +872,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               className="fixed inset-0 bg-black/65 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menü"
               drag="y"
               dragControls={sheetDragControls}
               dragListener={false}
@@ -994,6 +1045,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               className="fixed inset-0 bg-black/55 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Okunmamış Duyurular"
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}

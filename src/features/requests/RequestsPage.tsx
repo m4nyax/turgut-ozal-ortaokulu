@@ -1,5 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Download, FileText, Paperclip, Plus, QrCode, Upload, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  Paperclip,
+  Pencil,
+  Plus,
+  QrCode,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
@@ -14,7 +26,12 @@ import {
 import { useApp } from '@/context/AppContext';
 import { RequestStatus, RequestType, SchoolRequest } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
-import { AttachmentPayload, readAttachmentFile } from '@/utils/imageCompressor';
+import {
+  AttachmentPayload,
+  downloadAttachmentSafely,
+  openAttachmentSafely,
+  readAttachmentFile,
+} from '@/utils/imageCompressor';
 import { hasPermission } from '@/utils/rbac';
 
 const REQUEST_TYPES: RequestType[] = [
@@ -25,11 +42,23 @@ const REQUEST_TYPES: RequestType[] = [
 ];
 
 export const RequestsPage: React.FC = () => {
-  const { state, currentUser, createRequest, updateRequestStatus, notify } = useApp();
+  const {
+    state,
+    currentUser,
+    createRequest,
+    resubmitRequest,
+    deleteRequest,
+    updateRequestStatus,
+    confirmAction,
+    notify,
+  } = useApp();
   const [filter, setFilter] = useState<'all' | 'mine' | 'pending'>('all');
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingRequest, setEditingRequest] = useState<SchoolRequest | null>(null);
   const [reviewTarget, setReviewTarget] = useState<SchoolRequest | null>(null);
   const [reviewNote, setReviewNote] = useState('');
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [qrDelivery, setQrDelivery] = useState<{
     open: boolean;
     id?: string;
@@ -64,6 +93,40 @@ export const RequestsPage: React.FC = () => {
 
   if (!currentUser) return null;
 
+  const resetForm = () => {
+    setEditingRequest(null);
+    setType('İzin / Rapor Ön Bildirimi');
+    setTitle('');
+    setDescription('');
+    setDateRange('');
+    setQuantity('');
+    setAttachment(null);
+  };
+
+  const openCreateModal = () => {
+    resetForm();
+    setCreateOpen(true);
+  };
+
+  const openEditModal = (req: SchoolRequest) => {
+    setEditingRequest(req);
+    setType(req.type);
+    setTitle(req.title);
+    setDescription(req.description);
+    setDateRange(req.dateRange || '');
+    setQuantity(req.quantity || '');
+    setAttachment(
+      req.attachmentDataUrl && req.attachmentName
+        ? {
+            name: req.attachmentName,
+            dataUrl: req.attachmentDataUrl,
+            mime: req.attachmentMime || 'application/octet-stream',
+          }
+        : null
+    );
+    setCreateOpen(true);
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -84,32 +147,63 @@ export const RequestsPage: React.FC = () => {
     }
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreateOrResubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim()) return;
-    await createRequest({
-      type,
-      title: title.trim(),
-      description: description.trim(),
-      dateRange: dateRange.trim() || undefined,
-      quantity: quantity.trim() || undefined,
-      attachmentName: attachment?.name || undefined,
-      attachmentDataUrl: attachment?.dataUrl || undefined,
-      attachmentMime: attachment?.mime || undefined,
-    });
-    setTitle('');
-    setDescription('');
-    setDateRange('');
-    setQuantity('');
-    setAttachment(null);
-    setCreateOpen(false);
+    if (!title.trim() || !description.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      if (editingRequest) {
+        await resubmitRequest(editingRequest.id, {
+          title: title.trim(),
+          description: description.trim(),
+          dateRange: dateRange.trim() || undefined,
+          quantity: quantity.trim() || undefined,
+          attachmentName: attachment?.name || undefined,
+          attachmentDataUrl: attachment?.dataUrl || undefined,
+          attachmentMime: attachment?.mime || undefined,
+        });
+      } else {
+        await createRequest({
+          type,
+          title: title.trim(),
+          description: description.trim(),
+          dateRange: dateRange.trim() || undefined,
+          quantity: quantity.trim() || undefined,
+          attachmentName: attachment?.name || undefined,
+          attachmentDataUrl: attachment?.dataUrl || undefined,
+          attachmentMime: attachment?.mime || undefined,
+        });
+      }
+      resetForm();
+      setCreateOpen(false);
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleDecision = (status: RequestStatus) => {
-    if (!reviewTarget) return;
-    updateRequestStatus(reviewTarget.id, status, reviewNote.trim() || undefined);
-    setReviewTarget(null);
-    setReviewNote('');
+  const handleDecision = async (status: RequestStatus) => {
+    if (!reviewTarget || decisionBusy) return;
+    if (status === 'Reddedildi') {
+      const ok = await confirmAction({
+        title: 'Talebi Reddet',
+        message: `"${reviewTarget.title}" talebini reddetmek istediğinize emin misiniz?`,
+        confirmLabel: 'Reddet',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setDecisionBusy(true);
+    try {
+      await updateRequestStatus(reviewTarget.id, status, reviewNote.trim() || undefined);
+      setReviewTarget(null);
+      setReviewNote('');
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setDecisionBusy(false);
+    }
   };
 
   const statusBadgeVariant = (st: RequestStatus) => {
@@ -143,7 +237,7 @@ export const RequestsPage: React.FC = () => {
           </div>
         )}
 
-        <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
+        <GlassButton size="sm" variant="primary" onClick={openCreateModal} className="shrink-0">
           <Plus className="w-4 h-4" />
           Yeni Talep Oluştur
         </GlassButton>
@@ -157,171 +251,230 @@ export const RequestsPage: React.FC = () => {
         />
       ) : (
         <div className="space-y-3.5">
-          {visibleRequests.map((req) => (
-            <GlassCard key={req.id} highlighted={req.status === 'Bekliyor' && canReview}>
-              <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <GlassBadge variant={statusBadgeVariant(req.status)}>{req.status}</GlassBadge>
-                  <GlassBadge variant="default">{req.type}</GlassBadge>
-                  {req.qrVerified && (
-                    <GlassBadge variant="lime">
-                      QR Teslim{req.qrDeliveredBy ? ` (${req.qrDeliveredBy})` : ''}
-                    </GlassBadge>
-                  )}
+          {visibleRequests.map((req) => {
+            const isOwner = req.requesterId === currentUser.id;
+            const canResubmit = isOwner && (req.status === 'Revize' || req.status === 'Bekliyor');
+            const canDelete =
+              (isOwner && (req.status === 'Bekliyor' || req.status === 'Revize')) ||
+              currentUser.role === 'principal';
+
+            return (
+              <GlassCard key={req.id} highlighted={req.status === 'Bekliyor' && canReview}>
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <GlassBadge variant={statusBadgeVariant(req.status)}>{req.status}</GlassBadge>
+                    <GlassBadge variant="default">{req.type}</GlassBadge>
+                    {req.qrVerified && (
+                      <GlassBadge variant="lime">
+                        QR Teslim{req.qrDeliveredBy ? ` (${req.qrDeliveredBy})` : ''}
+                      </GlassBadge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {formatRelativeTime(req.createdAt)}
+                    </span>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        aria-label="Talebi İptal Et / Sil"
+                        title="Talebi İptal Et / Sil"
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'Talebi Sil',
+                            message: `"${req.title}" talebini kalıcı olarak silmek istediğinize emin misiniz?`,
+                            confirmLabel: 'Sil',
+                            danger: true,
+                          });
+                          if (ok) await deleteRequest(req.id);
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {formatRelativeTime(req.createdAt)}
-                </span>
-              </div>
 
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                {req.title}
-              </h3>
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
-                {req.description}
-              </p>
-
-              <div className="mt-2.5 flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
-                <span>
-                  Talep Eden: <strong className="text-[var(--text-primary)]">{req.requesterName}</strong>
-                </span>
-                {req.dateRange && <span>• Tarih/Saat: {req.dateRange}</span>}
-                {req.quantity && <span>• Miktar: {req.quantity}</span>}
-              </div>
-
-              {(req.attachmentName || req.attachmentDataUrl) && (
-                <div className="mt-3 space-y-2">
-                  {req.attachmentDataUrl && req.attachmentMime?.startsWith('image/') && (
-                    <a
-                      href={req.attachmentDataUrl}
-                      download={req.attachmentName || 'talep-belgesi.jpg'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block w-fit"
-                    >
-                      <img
-                        src={req.attachmentDataUrl}
-                        alt={req.attachmentName || 'Talep eki'}
-                        className="max-h-40 rounded-2xl border border-[var(--border-glass)] object-contain"
-                      />
-                    </a>
-                  )}
-                  {req.attachmentDataUrl ? (
-                    <a
-                      href={req.attachmentDataUrl}
-                      download={req.attachmentName || 'talep-belgesi'}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
-                    >
-                      <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)] shrink-0" />
-                      <span className="truncate max-w-[240px]">{req.attachmentName || 'Ek Belge'}</span>
-                      <Download className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
-                    </a>
-                  ) : (
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
-                      <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
-                      <span>{req.attachmentName}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="mt-4 pt-3.5 border-t border-[var(--border-glass)]">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
-                  Durum Zaman Çizelgesi
+                <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                  {req.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
+                  {req.description}
                 </p>
-                <div className="space-y-2">
-                  {req.timeline.map((step, idx) => (
-                    <div key={idx} className="flex items-start gap-2.5 text-xs">
-                      {idx === req.timeline.length - 1 ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0 mt-0.5" />
-                      ) : (
-                        <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
-                      )}
-                      <div className="min-w-0">
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          {step.status}
-                        </span>
-                        <span className="text-[var(--text-secondary)]">
-                          {' '}
-                          — {step.actorName}
-                          {step.note ? `: ${step.note}` : ''}
-                        </span>
-                        <span className="text-[10px] text-[var(--text-muted)] ml-1.5">
-                          ({formatRelativeTime(step.timestamp)})
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
 
-              {req.status !== 'Tamamlandı' && req.status !== 'Reddedildi' && (
-                <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-end gap-2">
-                  {(req.status === 'Onaylandı' ||
-                    canReview ||
-                    (currentUser.role === 'staff' && currentUser.staffType === 'memur')) && (
-                    <GlassButton
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        setQrDelivery({
-                          open: true,
-                          id: req.id,
-                          mode:
-                            canReview || (currentUser.role === 'staff' && currentUser.staffType === 'memur')
-                              ? 'generate'
-                              : 'verify',
-                          label: `Evrak / Malzeme Teslimi: ${req.title}`,
-                        })
-                      }
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                      {canReview || (currentUser.role === 'staff' && currentUser.staffType === 'memur')
-                        ? 'QR Teslim Kodu'
-                        : 'QR ile Teslim Al'}
-                    </GlassButton>
-                  )}
-                  {canReview && (
-                    <GlassButton
-                      size="sm"
-                      variant="primary"
-                      onClick={() => {
-                        setReviewTarget(req);
-                        setReviewNote(req.reviewerNote || '');
-                      }}
-                    >
-                      İncele / Sonuçlandır
-                    </GlassButton>
-                  )}
+                <div className="mt-2.5 flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
+                  <span>
+                    Talep Eden: <strong className="text-[var(--text-primary)]">{req.requesterName}</strong>
+                  </span>
+                  {req.dateRange && <span>• Tarih/Saat: {req.dateRange}</span>}
+                  {req.quantity && <span>• Miktar: {req.quantity}</span>}
                 </div>
-              )}
-            </GlassCard>
-          ))}
+
+                {(req.attachmentName || req.attachmentDataUrl) && (
+                  <div className="mt-3 space-y-2">
+                    {req.attachmentDataUrl && req.attachmentMime?.startsWith('image/') && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openAttachmentSafely(
+                            req.attachmentDataUrl!,
+                            req.attachmentName || 'talep-belgesi.jpg',
+                            req.attachmentMime
+                          )
+                        }
+                        className="block w-fit cursor-pointer text-left"
+                        title="Görseli yeni sekmede aç"
+                      >
+                        <img
+                          src={req.attachmentDataUrl}
+                          alt={req.attachmentName || 'Talep eki'}
+                          className="max-h-40 rounded-2xl border border-[var(--border-glass)] object-contain"
+                        />
+                      </button>
+                    )}
+                    {req.attachmentDataUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadAttachmentSafely(
+                            req.attachmentDataUrl!,
+                            req.attachmentName || 'talep-belgesi',
+                            req.attachmentMime
+                          )
+                        }
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)] shrink-0" />
+                        <span className="truncate max-w-[240px]">{req.attachmentName || 'Ek Belge'}</span>
+                        <Download className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
+                        <span>{req.attachmentName}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-4 pt-3.5 border-t border-[var(--border-glass)]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                    Durum Zaman Çizelgesi
+                  </p>
+                  <div className="space-y-2">
+                    {req.timeline.map((step, idx) => (
+                      <div key={idx} className="flex items-start gap-2.5 text-xs">
+                        {idx === req.timeline.length - 1 ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[var(--semantic-success)] shrink-0 mt-0.5" />
+                        ) : (
+                          <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {step.status}
+                          </span>
+                          <span className="text-[var(--text-secondary)]">
+                            {' '}
+                            — {step.actorName}
+                            {step.note ? `: ${step.note}` : ''}
+                          </span>
+                          <span className="text-[10px] text-[var(--text-muted)] ml-1.5">
+                            ({formatRelativeTime(step.timestamp)})
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {req.status !== 'Tamamlandı' && req.status !== 'Reddedildi' && (
+                  <div className="mt-4 pt-3 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-end gap-2">
+                    {canResubmit && (
+                      <GlassButton
+                        size="sm"
+                        variant={req.status === 'Revize' ? 'primary' : 'outline'}
+                        onClick={() => openEditModal(req)}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        {req.status === 'Revize' ? 'Düzelt ve Yeniden Gönder' : 'Düzenle'}
+                      </GlassButton>
+                    )}
+                    {(req.status === 'Onaylandı' ||
+                      canReview ||
+                      (currentUser.role === 'staff' && currentUser.staffType === 'memur')) && (
+                      <GlassButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setQrDelivery({
+                            open: true,
+                            id: req.id,
+                            mode:
+                              canReview || (currentUser.role === 'staff' && currentUser.staffType === 'memur')
+                                ? 'generate'
+                                : 'verify',
+                            label: `Evrak / Malzeme Teslimi: ${req.title}`,
+                          })
+                        }
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        {canReview || (currentUser.role === 'staff' && currentUser.staffType === 'memur')
+                          ? 'QR Teslim Kodu'
+                          : 'QR ile Teslim Al'}
+                      </GlassButton>
+                    )}
+                    {canReview && (
+                      <GlassButton
+                        size="sm"
+                        variant="primary"
+                        onClick={() => {
+                          setReviewTarget(req);
+                          setReviewNote(req.reviewerNote || '');
+                        }}
+                      >
+                        İncele / Sonuçlandır
+                      </GlassButton>
+                    )}
+                  </div>
+                )}
+              </GlassCard>
+            );
+          })}
         </div>
       )}
 
-      {/* Create Request Modal */}
+      {/* Create / Resubmit Request Modal */}
       <GlassModal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Yeni Talep / Evrak Akışı"
-        subtitle="İdareye resmi olarak iletilir ve durum takibi yapılır"
+        onClose={() => {
+          setCreateOpen(false);
+          resetForm();
+        }}
+        title={editingRequest ? 'Talebi Düzelt ve Yeniden Gönder' : 'Yeni Talep / Evrak Akışı'}
+        subtitle={
+          editingRequest
+            ? 'Güncellenen talep tekrar idare onay sırasına alınır'
+            : 'İdareye resmi olarak iletilir ve durum takibi yapılır'
+        }
       >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div>
-            <label className={labelClass}>Talep Türü</label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as RequestType)}
-              className={inputClass}
-            >
-              {REQUEST_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
+        <form onSubmit={handleCreateOrResubmit} className="space-y-4">
+          {!editingRequest && (
+            <div>
+              <label className={labelClass}>Talep Türü</label>
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value as RequestType)}
+                className={inputClass}
+              >
+                {REQUEST_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className={labelClass}>Başlık</label>
             <input
@@ -411,11 +564,22 @@ export const RequestsPage: React.FC = () => {
             )}
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
+            <GlassButton
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setCreateOpen(false);
+                resetForm();
+              }}
+            >
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary" disabled={uploadingFile}>
-              Talebi Gönder
+            <GlassButton type="submit" variant="primary" disabled={uploadingFile || submitting}>
+              {submitting
+                ? 'Gönderiliyor...'
+                : editingRequest
+                ? 'Güncelle ve Gönder'
+                : 'Talebi Gönder'}
             </GlassButton>
           </div>
         </form>
@@ -440,22 +604,39 @@ export const RequestsPage: React.FC = () => {
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <GlassButton variant="secondary" onClick={() => handleDecision('İnceleniyor')}>
+            <GlassButton
+              variant="secondary"
+              disabled={decisionBusy}
+              onClick={() => handleDecision('İnceleniyor')}
+            >
               İnceleniyor
             </GlassButton>
-            <GlassButton variant="outline" onClick={() => handleDecision('Revize')}>
+            <GlassButton
+              variant="outline"
+              disabled={decisionBusy}
+              onClick={() => handleDecision('Revize')}
+            >
               Revize İste
             </GlassButton>
-            <GlassButton variant="danger" onClick={() => handleDecision('Reddedildi')}>
+            <GlassButton
+              variant="danger"
+              disabled={decisionBusy}
+              onClick={() => handleDecision('Reddedildi')}
+            >
               Reddet
             </GlassButton>
-            <GlassButton variant="primary" onClick={() => handleDecision('Onaylandı')}>
+            <GlassButton
+              variant="primary"
+              disabled={decisionBusy}
+              onClick={() => handleDecision('Onaylandı')}
+            >
               Onayla
             </GlassButton>
           </div>
           <GlassButton
             variant="secondary"
             className="w-full"
+            disabled={decisionBusy}
             onClick={() => handleDecision('Tamamlandı')}
           >
             Tamamlandı Olarak Kapat

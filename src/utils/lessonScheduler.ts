@@ -707,8 +707,19 @@ export async function exportScheduleStudioExcel(params: {
   const a = document.createElement('a');
   a.href = url;
   a.download = 'Turgut_Ozal_Haftalik_Ders_Programi.xlsx';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function escHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -721,36 +732,51 @@ export function printWeeklyHandoutA4(params: {
   lessons: LessonSlot[];
   users: User[];
   mode: 'class' | 'teacher';
-}): void {
+}): boolean {
   const { title, subtitle, bells, lessons, users, mode } = params;
+  const fallbackStarts = ['08:30', '09:20', '10:10', '11:00', '11:50', '13:20', '14:10'];
+  const fallbackEnds = ['09:10', '10:00', '10:50', '11:40', '12:30', '14:00', '14:50'];
   const periods =
     bells.length > 0
       ? bells
       : Array.from({ length: 7 }, (_, i) => ({
           period: i + 1,
           label: `${i + 1}. Ders`,
-          start: '08:30',
-          end: '09:10',
+          start: fallbackStarts[i] || '08:30',
+          end: fallbackEnds[i] || '09:10',
         }));
   const getUserName = (id: string) => users.find((u) => u.id === id)?.name || '';
 
   const rowsHtml = periods
     .map((bp) => {
       const cols = STUDIO_DAYS.map((day) => {
-        const hit = lessons.find((l) => l.day === day && l.period === bp.period);
-        if (!hit) return `<td class="cell empty">—</td>`;
-        const line2 = mode === 'class' ? getUserName(hit.teacherId) : `${hit.className} (${hit.room || hit.className})`;
-        return `<td class="cell"><div class="subj">${hit.subject}</div><div class="sub">${line2}</div></td>`;
+        const hits = lessons.filter((l) => l.day === day && l.period === bp.period);
+        if (hits.length === 0) return `<td class="cell empty">—</td>`;
+        const inner = hits
+          .map((hit) => {
+            const line2 =
+              mode === 'class'
+                ? getUserName(hit.teacherId)
+                : `${hit.className} (${hit.room || hit.className})`;
+            return `<div class="subj">${escHtml(hit.subject)}</div><div class="sub">${escHtml(line2)}</div>`;
+          })
+          .join('<hr style="border:0;border-top:1px dashed #cbd5e1;margin:3px 0;"/>');
+        return `<td class="cell">${inner}</td>`;
       }).join('');
-      return `<tr><td class="period"><strong>${bp.label}</strong><br/><span>${bp.start} - ${bp.end}</span></td>${cols}</tr>`;
+      return `<tr><td class="period"><strong>${escHtml(bp.label)}</strong><br/><span>${escHtml(
+        bp.start
+      )} - ${escHtml(bp.end)}</span></td>${cols}</tr>`;
     })
     .join('');
+
+  const safeTitle = escHtml(title);
+  const safeSubtitle = escHtml(subtitle);
 
   const html = `<!doctype html>
 <html lang="tr">
 <head>
   <meta charset="utf-8"/>
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <style>
     @page { size: A4 landscape; margin: 10mm; }
     body { font-family: 'Plus Jakarta Sans', Arial, sans-serif; color: #0D0D0F; margin: 0; padding: 8px; }
@@ -772,8 +798,8 @@ export function printWeeklyHandoutA4(params: {
   <div class="hdr">
     <div>
       <p style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">T.C. PURSAKLAR KAYMAKAMLIĞI • TURGUT ÖZAL ORTAOKULU MÜDÜRLÜĞÜ</p>
-      <h1>${title}</h1>
-      <p>${subtitle}</p>
+      <h1>${safeTitle}</h1>
+      <p>${safeSubtitle}</p>
     </div>
     <div style="text-align:right;font-size:11px;">Tarih: ${new Date().toLocaleDateString('tr-TR')}</div>
   </div>
@@ -781,7 +807,7 @@ export function printWeeklyHandoutA4(params: {
     <thead>
       <tr>
         <th style="width:110px;">Ders / Saat</th>
-        ${STUDIO_DAYS.map((d) => `<th>${d}</th>`).join('')}
+        ${STUDIO_DAYS.map((d) => `<th>${escHtml(d)}</th>`).join('')}
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
@@ -795,9 +821,9 @@ export function printWeeklyHandoutA4(params: {
 </html>`;
 
   const w = window.open('', '_blank');
-  if (w) {
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
-  }
+  if (!w) return false;
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  return true;
 }

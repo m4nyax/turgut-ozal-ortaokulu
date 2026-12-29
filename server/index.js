@@ -54,13 +54,126 @@ function hashPassword(password) {
   return `${salt}:${hash}`;
 }
 
-function verifyPassword(password, stored) {
-  if (!stored || !stored.includes(':')) return false;
-  const [salt, key] = stored.split(':');
-  const derived = crypto.scryptSync(password, salt, 64);
-  const keyBuf = Buffer.from(key, 'hex');
-  if (derived.length !== keyBuf.length) return false;
-  return crypto.timingSafeEqual(derived, keyBuf);
+function verifyPasswordAsync(password, stored) {
+  return new Promise((resolve) => {
+    if (typeof password !== 'string' || !stored || !stored.includes(':')) return resolve(false);
+    const [salt, key] = stored.split(':');
+    crypto.scrypt(password, salt, 64, (err, derived) => {
+      if (err) return resolve(false);
+      const keyBuf = Buffer.from(key, 'hex');
+      if (derived.length !== keyBuf.length) return resolve(false);
+      try {
+        resolve(crypto.timingSafeEqual(derived, keyBuf));
+      } catch {
+        resolve(false);
+      }
+    });
+  });
+}
+
+function validateStrongPassword(raw) {
+  const nextPw = String(raw || '').trim();
+  const hasUpper = /[A-ZÇĞİÖŞÜ]/.test(nextPw);
+  const hasLower = /[a-zçğıöşü]/.test(nextPw);
+  const hasDigit = /\d/.test(nextPw);
+  if (nextPw.length < 8 || !hasUpper || !hasLower || !hasDigit) {
+    return {
+      ok: false,
+      error:
+        'Şifre en az 8 karakter olmalı; en az 1 büyük harf, 1 küçük harf ve 1 rakam içermelidir.',
+    };
+  }
+  return { ok: true, value: nextPw };
+}
+
+// Strict safe MIME allowlist for attachments (blocks HTML, SVG, XHTML, JS)
+const ALLOWED_ATTACHMENT_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'application/pdf',
+  'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+function sanitizeAttachmentDataUrl(rawUrl, maxLen = 5_200_000) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > maxLen) {
+    return { dataUrl: undefined, mime: undefined };
+  }
+  const match = rawUrl.match(/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return { dataUrl: undefined, mime: undefined };
+  const mime = match[1].toLowerCase();
+  if (!ALLOWED_ATTACHMENT_MIMES.has(mime)) {
+    return { dataUrl: undefined, mime: undefined, rejected: true };
+  }
+  return { dataUrl: rawUrl, mime };
+}
+
+function sanitizePhotoDataUrl(rawUrl, maxLen = 3_200_000) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > maxLen) {
+    return undefined;
+  }
+  const match = rawUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  return match ? rawUrl : undefined;
+}
+
+// Turkey (Europe/Istanbul, UTC+3) safe date & 24h time helpers
+function getTurkeyDateIso(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function getTurkeyTimeHHMM(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const hh = parts.find((p) => p.type === 'hour')?.value || '00';
+  const mm = parts.find((p) => p.type === 'minute')?.value || '00';
+  return `${hh.padStart(2, '0')}:${mm.padStart(2, '0')}`;
+}
+
+// Lightweight in-memory sliding-window rate limiter
+function createRateLimiter({ windowMs, max, message }) {
+  const hits = new Map();
+  setInterval(() => {
+    const cutoff = Date.now() - windowMs;
+    for (const [k, arr] of hits.entries()) {
+      const kept = arr.filter((t) => t > cutoff);
+      if (kept.length === 0) hits.delete(k);
+      else hits.set(k, kept);
+    }
+  }, Math.max(30000, windowMs)).unref?.();
+
+  return (req, res, next) => {
+    const ip =
+      String(req.headers['x-forwarded-for'] || '')
+        .split(',')[0]
+        .trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const arr = (hits.get(ip) || []).filter((t) => t > cutoff);
+    if (arr.length >= max) {
+      return res.status(429).json({
+        error: message || 'Çok fazla deneme yaptınız. Lütfen biraz bekleyip tekrar deneyin.',
+      });
+    }
+    arr.push(now);
+    hits.set(ip, arr);
+    next();
+  };
 }
 
 // Lightweight HMAC-SHA256 Token (zero external deps)
@@ -73,8 +186,11 @@ function signToken(payload) {
 }
 
 function verifyToken(token) {
-  if (!token || !token.includes('.')) return null;
-  const [data, sig] = token.split('.');
+  if (typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [data, sig] = parts;
+  if (!data || !sig) return null;
   const expected = crypto.createHmac('sha256', JWT_SECRET).update(data).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
@@ -182,6 +298,10 @@ function deriveTrackingFromStatus(status, existingFlags) {
       qrVerifiedBy: existingFlags.qrVerifiedBy,
       qrReturnedAt: existingFlags.qrReturnedAt,
       qrReturnedBy: existingFlags.qrReturnedBy,
+      roomStatuses:
+        existingFlags.roomStatuses && typeof existingFlags.roomStatuses === 'object'
+          ? { ...existingFlags.roomStatuses }
+          : undefined,
       updatedAt: existingFlags.updatedAt,
     };
   }
@@ -391,6 +511,17 @@ function normalizeExamPanel(rawPanel, bells = DEFAULT_BELL_SCHEDULE) {
 }
 
 // Production-clean initial database: ZERO mock/demo data, ONLY real master admin account
+function resolveInitialAdminPassword() {
+  if (process.env.INITIAL_ADMIN_PASSWORD && process.env.INITIAL_ADMIN_PASSWORD.trim().length >= 8) {
+    return process.env.INITIAL_ADMIN_PASSWORD.trim();
+  }
+  const generated = `TOO-${crypto.randomBytes(6).toString('base64url')}9aA`;
+  console.warn(
+    `[BOOTSTRAP] İlk kurulum SuperAdmin geçici şifresi üretildi (sayinenes66123@gmail.com): ${generated}`
+  );
+  return generated;
+}
+
 function createFreshProductionDb() {
   return {
     revision: 1,
@@ -399,7 +530,8 @@ function createFreshProductionDb() {
         id: 'u-master-admin',
         name: 'Muhammed Enes Sayın',
         email: 'sayinenes66123@gmail.com',
-        passwordHash: hashPassword('me09042007'),
+        passwordHash: hashPassword(resolveInitialAdminPassword()),
+        tokenVersion: 1,
         role: 'principal',
         isSuperAdmin: true,
         title: 'Sistem Yöneticisi / Okul İdaresi',
@@ -479,81 +611,90 @@ let db = loadDb();
 
 function loadDb() {
   if (fs.existsSync(DB_PATH)) {
+    let parsed;
     try {
-      const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-      const hasAdmin = parsed.users?.some(
-        (u) => u.email.toLowerCase() === 'sayinenes66123@gmail.com'
-      );
-      if (!hasAdmin) {
-        const fresh = createFreshProductionDb();
-        parsed.users = [fresh.users[0], ...(parsed.users || [])];
+      parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    } catch (err) {
+      // NEVER overwrite a corrupt db.json with an empty DB! Preserve forensic copy and abort safely.
+      const backupPath = `${DB_PATH}.corrupt.${Date.now()}`;
+      try {
+        fs.copyFileSync(DB_PATH, backupPath);
+      } catch {
+        // best effort
       }
-      // Ensure master admin keeps principal base role in DB (perspective lives in session token)
-      parsed.users = (parsed.users || []).map((u) => {
-        const normBr = normalizeBranchesInput(u.branches, u.branch);
-        if (u.email?.toLowerCase() === 'sayinenes66123@gmail.com') {
-          return {
-            ...u,
-            ...normBr,
-            role: 'principal',
-            isSuperAdmin: true,
-            canInvigilate: u.canInvigilate ?? false,
-            maxDailyExams: u.maxDailyExams ?? 2,
-          };
-        }
+      console.error(
+        `[FATAL] db.json okunamadı/bozuk! Yedek kaydedildi: ${backupPath}. Boş DB üzerine yazılmadı.`,
+        err
+      );
+      process.exit(1);
+    }
+
+    // Ensure master admin keeps principal base role & tokenVersion in DB (never overwrite passwordHash!)
+    parsed.users = (parsed.users || []).map((u) => {
+      const normBr = normalizeBranchesInput(u.branches, u.branch);
+      const tokenVersion = Number(u.tokenVersion) || 1;
+      if (u.email?.toLowerCase() === 'sayinenes66123@gmail.com') {
         return {
           ...u,
           ...normBr,
-          canInvigilate: u.canInvigilate ?? (u.role === 'teacher'),
-          maxDailyExams: Number(u.maxDailyExams) || 2,
+          tokenVersion,
+          role: 'principal',
+          isSuperAdmin: true,
+          canInvigilate: u.canInvigilate ?? false,
+          maxDailyExams: u.maxDailyExams ?? 2,
         };
-      });
-      if (!parsed.rolePermissions) parsed.rolePermissions = DEFAULT_ROLE_PERMISSIONS;
-      if (!parsed.bellSchedule) parsed.bellSchedule = DEFAULT_BELL_SCHEDULE;
-      if (!parsed.dutyLogs) parsed.dutyLogs = [];
-      if (!parsed.dykCourses) parsed.dykCourses = [];
-      if (!parsed.visitors) parsed.visitors = [];
-      if (!parsed.qrTokens) parsed.qrTokens = [];
-      if (!Array.isArray(parsed.students)) parsed.students = [];
-      if (!Array.isArray(parsed.attendanceRecords)) parsed.attendanceRecords = [];
-      if (!Array.isArray(parsed.studentLogs)) parsed.studentLogs = [];
-      if (!parsed.scheduleStudio || typeof parsed.scheduleStudio !== 'object') {
-        parsed.scheduleStudio = {
-          classes: [],
-          rooms: [],
-          curriculum: [],
-          teacherConstraints: {},
-        };
-      } else {
-        if (!Array.isArray(parsed.scheduleStudio.classes)) parsed.scheduleStudio.classes = [];
-        if (!Array.isArray(parsed.scheduleStudio.rooms)) parsed.scheduleStudio.rooms = [];
-        if (!Array.isArray(parsed.scheduleStudio.curriculum)) parsed.scheduleStudio.curriculum = [];
-        if (!parsed.scheduleStudio.teacherConstraints) parsed.scheduleStudio.teacherConstraints = {};
       }
-      parsed.channels = (parsed.channels || []).map((c) => {
-        if (c.type === 'group') {
-          return {
-            ...c,
-            readRoles: Array.isArray(c.readRoles) && c.readRoles.length > 0
-              ? c.readRoles
-              : ['principal', 'admin', 'teacher', 'staff'],
-            writeRoles: Array.isArray(c.writeRoles) && c.writeRoles.length > 0
-              ? c.writeRoles
-              : ['principal', 'admin', 'teacher', 'staff'],
-            lastReadBy: c.lastReadBy && typeof c.lastReadBy === 'object' ? c.lastReadBy : {},
-          };
-        }
+      return {
+        ...u,
+        ...normBr,
+        tokenVersion,
+        canInvigilate: u.canInvigilate ?? (u.role === 'teacher'),
+        maxDailyExams: Number(u.maxDailyExams) || 2,
+      };
+    });
+    if (!parsed.rolePermissions) parsed.rolePermissions = DEFAULT_ROLE_PERMISSIONS;
+    if (!parsed.bellSchedule) parsed.bellSchedule = DEFAULT_BELL_SCHEDULE;
+    if (!parsed.dutyLogs) parsed.dutyLogs = [];
+    if (!parsed.dykCourses) parsed.dykCourses = [];
+    if (!parsed.visitors) parsed.visitors = [];
+    if (!parsed.qrTokens) parsed.qrTokens = [];
+    if (!Array.isArray(parsed.students)) parsed.students = [];
+    if (!Array.isArray(parsed.attendanceRecords)) parsed.attendanceRecords = [];
+    if (!Array.isArray(parsed.studentLogs)) parsed.studentLogs = [];
+    if (!parsed.scheduleStudio || typeof parsed.scheduleStudio !== 'object') {
+      parsed.scheduleStudio = {
+        classes: [],
+        rooms: [],
+        curriculum: [],
+        teacherConstraints: {},
+      };
+    } else {
+      if (!Array.isArray(parsed.scheduleStudio.classes)) parsed.scheduleStudio.classes = [];
+      if (!Array.isArray(parsed.scheduleStudio.rooms)) parsed.scheduleStudio.rooms = [];
+      if (!Array.isArray(parsed.scheduleStudio.curriculum)) parsed.scheduleStudio.curriculum = [];
+      if (!parsed.scheduleStudio.teacherConstraints) parsed.scheduleStudio.teacherConstraints = {};
+    }
+    parsed.channels = (parsed.channels || []).map((c) => {
+      if (c.type === 'group') {
         return {
           ...c,
+          readRoles: Array.isArray(c.readRoles) && c.readRoles.length > 0
+            ? c.readRoles
+            : ['principal', 'admin', 'teacher', 'staff'],
+          writeRoles: Array.isArray(c.writeRoles) && c.writeRoles.length > 0
+            ? c.writeRoles
+            : ['principal', 'admin', 'teacher', 'staff'],
           lastReadBy: c.lastReadBy && typeof c.lastReadBy === 'object' ? c.lastReadBy : {},
         };
-      });
-      parsed.examPanel = normalizeExamPanel(parsed.examPanel, parsed.bellSchedule);
-      if (!parsed.pushSubscriptions) parsed.pushSubscriptions = [];
-      return parsed;
-    } catch {
-      // fall through
-    }
+      }
+      return {
+        ...c,
+        lastReadBy: c.lastReadBy && typeof c.lastReadBy === 'object' ? c.lastReadBy : {},
+      };
+    });
+    parsed.examPanel = normalizeExamPanel(parsed.examPanel, parsed.bellSchedule);
+    if (!parsed.pushSubscriptions) parsed.pushSubscriptions = [];
+    return parsed;
   }
   const fresh = createFreshProductionDb();
   persistDb(fresh);
@@ -562,8 +703,20 @@ function loadDb() {
 
 function persistDb(data = db) {
   const tmp = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  const serialized = JSON.stringify(data, null, 2);
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try {
+    fs.writeFileSync(fd, serialized, 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(tmp, DB_PATH);
+  try {
+    fs.chmodSync(DB_PATH, 0o600);
+  } catch {
+    // ignore on platforms without chmod
+  }
 }
 
 function uid(prefix) {
@@ -615,31 +768,105 @@ function isAcademicStaffRole(role) {
   return role === 'principal' || role === 'admin' || role === 'teacher';
 }
 
+function isAnnouncementVisibleForSession(ann, sessionUser) {
+  if (!sessionUser) return false;
+  if (sessionUser.role === 'principal' || sessionUser.role === 'admin') return true;
+  if (ann.authorId === sessionUser.id) return true;
+  if (Array.isArray(ann.targetUserIds) && ann.targetUserIds.length > 0) {
+    if (ann.targetUserIds.includes(sessionUser.id)) return true;
+  }
+  if (ann.audience === 'all') return true;
+  if (ann.audience === 'admin') return false;
+  if (ann.audience === 'teachers') return sessionUser.role === 'teacher';
+  if (ann.audience === 'staff') return sessionUser.role === 'staff';
+  if (ann.audience === 'department') {
+    if (sessionUser.role !== 'teacher') return false;
+    const normDept = ann.departmentName ? String(ann.departmentName).trim().toLocaleLowerCase('tr-TR') : '';
+    if (!normDept || normDept === 'genel zümre') return true;
+    const brList =
+      Array.isArray(sessionUser.branches) && sessionUser.branches.length > 0
+        ? sessionUser.branches
+        : sessionUser.branch
+        ? [sessionUser.branch]
+        : [];
+    return brList.some((b) => {
+      const nb = String(b).toLocaleLowerCase('tr-TR');
+      return normDept.includes(nb) || nb.includes(normDept);
+    });
+  }
+  return false;
+}
+
 function getPublicState(sessionUser = null) {
-  const role = sessionUser?.role || 'principal';
+  const role = sessionUser?.role || 'staff';
+  const userId = sessionUser?.id || '';
   const canSeeStudents = isAcademicStaffRole(role);
+  const canReviewRequests = sessionUser ? hasPerm(sessionUser, 'requests_review') : false;
+  const canManageQr =
+    sessionUser && (hasPerm(sessionUser, 'qr_manage') || role === 'principal' || role === 'admin');
+  const isMemur = role === 'staff' && sessionUser?.staffType === 'memur';
+
   const meetingsProjected = canSeeStudents
     ? db.meetings
     : db.meetings.map((m) => ({ ...m, studentNotes: [] }));
+
+  const announcementsProjected = sessionUser
+    ? db.announcements.filter((a) => isAnnouncementVisibleForSession(a, sessionUser))
+    : [];
+
+  const requestsProjected = sessionUser
+    ? db.requests.filter((r) => {
+        if (canReviewRequests) return true;
+        if (r.requesterId === userId) return true;
+        // Memur can see approved photocopy requests for QR delivery fulfillment
+        if (isMemur && r.type === 'fotokopi' && (r.status === 'Onaylandı' || r.status === 'Tamamlandı')) {
+          return true;
+        }
+        return false;
+      })
+    : [];
+
+  const channelsProjected = sessionUser
+    ? db.channels.filter((ch) => canUserReadChannel(ch, sessionUser))
+    : [];
+
+  const qrTokensProjected = canManageQr
+    ? db.qrTokens
+    : db.qrTokens.filter(
+        (q) =>
+          q.createdById === userId ||
+          q.kind === 'task_report_location' ||
+          (q.kind === 'visitor_pass' && role === 'staff' && sessionUser?.staffType === 'guvenlik')
+      );
+
+  const examPanelProjected = canSeeStudents
+    ? db.examPanel
+    : {
+        ...db.examPanel,
+        terms: [],
+        courses: [],
+        slots: [],
+        availability: {},
+      };
 
   return {
     revision: db.revision,
     users: db.users.map(sanitizeUser),
     rolePermissions: db.rolePermissions,
     bellSchedule: db.bellSchedule,
-    announcements: db.announcements,
+    announcements: announcementsProjected,
     lessons: db.lessons,
     duties: db.duties,
     dutyLogs: db.dutyLogs,
     dykCourses: db.dykCourses,
     workOrders: db.workOrders,
-    requests: db.requests,
+    requests: requestsProjected,
     meetings: meetingsProjected,
     safetyAlerts: db.safetyAlerts,
     visitors: db.visitors,
-    channels: db.channels,
-    qrTokens: db.qrTokens,
-    examPanel: db.examPanel,
+    channels: channelsProjected,
+    qrTokens: qrTokensProjected,
+    examPanel: examPanelProjected,
     students: canSeeStudents ? db.students : [],
     attendanceRecords: canSeeStudents ? db.attendanceRecords : [],
     studentLogs: canSeeStudents ? db.studentLogs : [],
@@ -649,51 +876,110 @@ function getPublicState(sessionUser = null) {
 
 // SSE Connected Clients
 const sseClients = new Set();
+const MAX_SSE_CLIENTS_PER_USER = 6;
 
-function broadcastSync(eventPayload = null, actorId = null) {
-  db.revision = (db.revision || 0) + 1;
-  persistDb();
-  const academicMsg = JSON.stringify({
-    type: 'sync',
-    revision: db.revision,
-    actorId,
-    event: eventPayload,
-    state: getPublicState({ role: 'teacher' }),
-  });
-  const supportMsg = JSON.stringify({
-    type: 'sync',
-    revision: db.revision,
-    actorId,
-    event: eventPayload,
-    state: getPublicState({ role: 'staff' }),
-  });
-  for (const client of sseClients) {
-    try {
-      const payload = isAcademicStaffRole(client.role || 'principal') ? academicMsg : supportMsg;
-      client.res.write(`data: ${payload}\n\n`);
-    } catch {
-      sseClients.delete(client);
+function cleanupSseClient(client) {
+  if (client.keepAlive) {
+    clearInterval(client.keepAlive);
+    client.keepAlive = null;
+  }
+  sseClients.delete(client);
+  try {
+    if (!client.res.writableEnded && !client.res.destroyed) {
+      client.res.end();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function disconnectUserSse(userId) {
+  for (const client of Array.from(sseClients)) {
+    if (client.userId === userId) {
+      cleanupSseClient(client);
     }
   }
 }
 
-function broadcastEphemeral(payload, excludeUserId = null) {
-  const msg = JSON.stringify(payload);
-  for (const client of sseClients) {
-    if (excludeUserId && client.userId === excludeUserId) continue;
-    try {
-      client.res.write(`data: ${msg}\n\n`);
-    } catch {
-      sseClients.delete(client);
+function safeSseWrite(client, dataLine) {
+  if (client.res.writableEnded || client.res.destroyed) {
+    cleanupSseClient(client);
+    return;
+  }
+  try {
+    const ok = client.res.write(dataLine);
+    if (!ok) {
+      client.backpressureCount = (client.backpressureCount || 0) + 1;
+      if (client.backpressureCount > 12) {
+        cleanupSseClient(client);
+      }
+    } else {
+      client.backpressureCount = 0;
     }
+  } catch {
+    cleanupSseClient(client);
+  }
+}
+
+function broadcastSync(eventPayload = null, actorId = null, options = {}) {
+  db.revision = (db.revision || 0) + 1;
+  persistDb();
+
+  const { targetUserIds = null, academicOnly = false, eventFilter = null } = options || {};
+
+  for (const client of Array.from(sseClients)) {
+    const dbUser = db.users.find((u) => u.id === client.userId && u.active);
+    if (!dbUser || (Number(dbUser.tokenVersion) || 1) !== (Number(client.tokenVersion) || 1)) {
+      cleanupSseClient(client);
+      continue;
+    }
+    const freshSessionUser = projectSessionUser(dbUser, client.tokenPayload);
+    client.sessionUser = freshSessionUser;
+    client.role = freshSessionUser.role;
+
+    let visibleEvent = eventPayload;
+    if (visibleEvent) {
+      if (academicOnly && !isAcademicStaffRole(freshSessionUser.role)) {
+        visibleEvent = null;
+      } else if (Array.isArray(targetUserIds) && !targetUserIds.includes(client.userId)) {
+        visibleEvent = null;
+      } else if (typeof eventFilter === 'function' && !eventFilter(freshSessionUser)) {
+        visibleEvent = null;
+      }
+    }
+
+    const payload = JSON.stringify({
+      type: 'sync',
+      revision: db.revision,
+      actorId,
+      event: visibleEvent,
+      state: getPublicState(freshSessionUser),
+    });
+    safeSseWrite(client, `data: ${payload}\n\n`);
+  }
+}
+
+function broadcastEphemeral(payload, excludeUserId = null, filterFn = null) {
+  const msg = JSON.stringify(payload);
+  for (const client of Array.from(sseClients)) {
+    if (excludeUserId && client.userId === excludeUserId) continue;
+    if (typeof filterFn === 'function' && (!client.sessionUser || !filterFn(client.sessionUser))) {
+      continue;
+    }
+    safeSseWrite(client, `data: ${msg}\n\n`);
   }
 }
 
 async function sendWebPush(targetUserIds, payload) {
-  if (!db.pushSubscriptions.length) return;
-  const targets = targetUserIds
-    ? db.pushSubscriptions.filter((s) => targetUserIds.includes(s.userId))
-    : db.pushSubscriptions;
+  if (!db.pushSubscriptions.length) return { sent: 0, failed: 0 };
+  const activeUserIds = new Set(db.users.filter((u) => u.active).map((u) => u.id));
+  const targets = db.pushSubscriptions.filter((s) => {
+    if (!activeUserIds.has(s.userId)) return false;
+    if (Array.isArray(targetUserIds)) return targetUserIds.includes(s.userId);
+    return true;
+  });
+
+  if (!targets.length) return { sent: 0, failed: 0 };
 
   const body = JSON.stringify({
     title: payload.title,
@@ -703,13 +989,20 @@ async function sendWebPush(targetUserIds, payload) {
   });
 
   const staleEndpoints = new Set();
+  let sent = 0;
+  let failed = 0;
   await Promise.all(
     targets.map(async (sub) => {
       try {
-        await webpush.sendNotification(sub.subscription, body);
+        await webpush.sendNotification(sub.subscription, body, { timeout: 10000 });
+        sent++;
       } catch (err) {
-        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+        failed++;
+        const code = err?.statusCode;
+        if (code === 401 || code === 403 || code === 404 || code === 410) {
           staleEndpoints.add(sub.subscription.endpoint);
+        } else {
+          console.warn('[WebPush] Send failed:', code || err?.message);
         }
       }
     })
@@ -721,22 +1014,81 @@ async function sendWebPush(targetUserIds, payload) {
     );
     persistDb();
   }
+  return { sent, failed };
+}
+
+// Non-blocking Web Push dispatcher so HTTP API responses never stall on slow FCM/APNs endpoints
+function queueWebPush(targetUserIds, payload) {
+  sendWebPush(targetUserIds, payload).catch((err) => {
+    console.warn('[WebPush] Background dispatch error:', err?.message);
+  });
 }
 
 // Express App
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+const allowedOrigins = new Set([
+  'https://turgutozal.duckdns.org',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  ...(process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    : []),
+]);
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (!origin || allowedOrigins.has(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    credentials: false,
+  })
+);
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  next();
+});
 app.use(express.json({ limit: '10mb' }));
+
+const loginLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 25,
+  message: 'Çok fazla giriş denemesi. Lütfen birkaç dakika bekleyip tekrar deneyin.',
+});
+const passwordLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 15,
+  message: 'Çok fazla şifre değişikliği denemesi. Lütfen birkaç dakika sonra tekrar deneyin.',
+});
+const qrVerifyLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 45,
+  message: 'Çok sık QR doğrulama isteği gönderildi. Lütfen kısa bir süre bekleyin.',
+});
 
 // Auth Middleware
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const token = bearer || req.query.token;
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  // Query-string token is ONLY allowed for EventSource (/api/events)
+  const queryToken = req.path === '/api/events' && typeof req.query.token === 'string' ? req.query.token : null;
+  const token = bearer || queryToken;
   const payload = verifyToken(token);
   if (!payload) return res.status(401).json({ error: 'Oturum geçersiz veya süresi dolmuş.' });
   const dbUser = db.users.find((u) => u.id === payload.userId && u.active);
   if (!dbUser) return res.status(401).json({ error: 'Kullanıcı aktif değil.' });
+  const currentVersion = Number(dbUser.tokenVersion) || 1;
+  if (payload.tokenVersion && Number(payload.tokenVersion) !== currentVersion) {
+    return res.status(401).json({ error: 'Oturumunuz güvenlik nedeniyle sonlandırıldı. Lütfen tekrar giriş yapın.' });
+  }
   req.dbUser = dbUser;
   req.tokenPayload = payload;
   req.user = projectSessionUser(dbUser, payload);
@@ -754,12 +1106,15 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/public/exam-schedule/:publicCode', (req, res) => {
   const code = String(req.params.publicCode || '').trim().toUpperCase();
   const panel = db.examPanel;
+  const publishedTerms = (panel.terms || []).filter((t) => t.status === 'published');
   const term =
-    (panel.terms || []).find((t) => String(t.publicCode || '').toUpperCase() === code) ||
-    (code === 'AKTIF' ? (panel.terms || []).find((t) => t.id === panel.activeTermId) : null);
+    publishedTerms.find((t) => String(t.publicCode || '').toUpperCase() === code) ||
+    (code === 'AKTIF'
+      ? publishedTerms.find((t) => t.id === panel.activeTermId) || publishedTerms[0]
+      : null);
 
   if (!term) {
-    return res.status(404).json({ error: 'Bu bağlantıya ait aktif bir sınav takvimi bulunamadı.' });
+    return res.status(404).json({ error: 'Yayınlanmış aktif bir sınav takvimi bulunamadı.' });
   }
 
   const termSlots = (panel.slots || [])
@@ -823,20 +1178,22 @@ app.get('/api/public/exam-schedule/:publicCode', (req, res) => {
   });
 });
 
-// Login
-app.post('/api/auth/login', (req, res) => {
+// Login (rate-limited, async scrypt, constant generic error against user enumeration)
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body || {};
   const normalized = String(email || '').trim().toLowerCase();
   const user = db.users.find(
     (u) => u.email.toLowerCase() === normalized && u.active && u.role !== 'parent'
   );
   if (!user) {
-    return res.status(401).json({ error: 'Bu e-posta ile kayıtlı aktif bir personel bulunamadı.' });
+    return res.status(401).json({ error: 'E-posta veya şifre hatalı. Lütfen kontrol edip tekrar deneyin.' });
   }
-  if (!verifyPassword(String(password || ''), user.passwordHash)) {
-    return res.status(401).json({ error: 'Şifre hatalı. Lütfen tekrar deneyin.' });
+  const ok = await verifyPasswordAsync(String(password || ''), user.passwordHash);
+  if (!ok) {
+    return res.status(401).json({ error: 'E-posta veya şifre hatalı. Lütfen kontrol edip tekrar deneyin.' });
   }
-  const token = signToken({ userId: user.id, activeRole: user.role });
+  const tokenVersion = Number(user.tokenVersion) || 1;
+  const token = signToken({ userId: user.id, activeRole: user.role, tokenVersion });
   const projectedUser = projectSessionUser(user, { activeRole: user.role });
   res.json({
     token,
@@ -857,7 +1214,8 @@ app.post('/api/auth/select-role', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Geçersiz rol.' });
   }
   const activeStaffType = role === 'staff' ? staffType || 'memur' : undefined;
-  const payload = { userId: req.dbUser.id, activeRole: role, activeStaffType };
+  const tokenVersion = Number(req.dbUser.tokenVersion) || 1;
+  const payload = { userId: req.dbUser.id, activeRole: role, activeStaffType, tokenVersion };
   const token = signToken(payload);
   const projectedUser = projectSessionUser(req.dbUser, payload);
   res.json({
@@ -867,27 +1225,43 @@ app.post('/api/auth/select-role', requireAuth, (req, res) => {
   });
 });
 
-// Self-service Password Change
-app.post('/api/auth/change-password', requireAuth, (req, res) => {
+// Self-service Password Change (revokes all other sessions via tokenVersion bump)
+app.post('/api/auth/change-password', requireAuth, passwordLimiter, async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ error: 'Mevcut şifre ve yeni şifre gereklidir.' });
   }
-  if (!verifyPassword(String(currentPassword), req.dbUser.passwordHash)) {
+  const ok = await verifyPasswordAsync(String(currentPassword), req.dbUser.passwordHash);
+  if (!ok) {
     return res.status(400).json({ error: 'Mevcut şifreniz hatalı.' });
   }
-  const nextPw = String(newPassword).trim();
-  const hasUpper = /[A-ZÇĞİÖŞÜ]/.test(nextPw);
-  const hasLower = /[a-zçğıöşü]/.test(nextPw);
-  const hasDigit = /\d/.test(nextPw);
-  if (nextPw.length < 8 || !hasUpper || !hasLower || !hasDigit) {
-    return res.status(400).json({
-      error:
-        'Yeni şifre en az 8 karakter olmalı; en az 1 büyük harf, 1 küçük harf ve 1 rakam içermelidir.',
-    });
+  const pwCheck = validateStrongPassword(newPassword);
+  if (!pwCheck.ok) {
+    return res.status(400).json({ error: pwCheck.error });
   }
-  req.dbUser.passwordHash = hashPassword(nextPw);
+  req.dbUser.passwordHash = hashPassword(pwCheck.value);
+  req.dbUser.tokenVersion = (Number(req.dbUser.tokenVersion) || 1) + 1;
   persistDb();
+  disconnectUserSse(req.dbUser.id);
+  const nextPayload = {
+    userId: req.dbUser.id,
+    activeRole: req.tokenPayload.activeRole || req.dbUser.role,
+    activeStaffType: req.tokenPayload.activeStaffType,
+    tokenVersion: req.dbUser.tokenVersion,
+  };
+  const freshToken = signToken(nextPayload);
+  res.json({ ok: true, token: freshToken });
+});
+
+// Explicit Logout (removes optional push endpoint and disconnects SSE)
+app.post('/api/auth/logout', requireAuth, (req, res) => {
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : null;
+  if (endpoint) {
+    db.pushSubscriptions = db.pushSubscriptions.filter(
+      (s) => !(s.userId === req.dbUser.id && s.subscription?.endpoint === endpoint)
+    );
+    persistDb();
+  }
   res.json({ ok: true });
 });
 
@@ -898,6 +1272,12 @@ app.get('/api/state', requireAuth, (req, res) => {
 
 // Real-Time SSE stream
 app.get('/api/events', requireAuth, (req, res) => {
+  // Limit concurrent SSE streams per user to prevent memory exhaustion
+  const userStreams = Array.from(sseClients).filter((c) => c.userId === req.dbUser.id);
+  if (userStreams.length >= MAX_SSE_CLIENTS_PER_USER) {
+    cleanupSseClient(userStreams[0]);
+  }
+
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -905,28 +1285,28 @@ app.get('/api/events', requireAuth, (req, res) => {
   req.socket?.setNoDelay?.(true);
   res.flushHeaders?.();
 
-  const client = { res, userId: req.dbUser.id, role: req.user.role };
+  const client = {
+    res,
+    userId: req.dbUser.id,
+    role: req.user.role,
+    sessionUser: req.user,
+    tokenPayload: req.tokenPayload,
+    tokenVersion: Number(req.dbUser.tokenVersion) || 1,
+    keepAlive: null,
+    backpressureCount: 0,
+  };
   sseClients.add(client);
 
   // 2KB comment preamble forces HTTP/reverse/carrier proxies to flush SSE immediately
-  res.write(`: ${' '.repeat(2048)}\n\n`);
-  res.write(
-    `data: ${JSON.stringify({ type: 'connected', revision: db.revision })}\n\n`
-  );
+  safeSseWrite(client, `: ${' '.repeat(2048)}\n\n`);
+  safeSseWrite(client, `data: ${JSON.stringify({ type: 'connected', revision: db.revision })}\n\n`);
 
-  const keepAlive = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      clearInterval(keepAlive);
-      sseClients.delete(client);
-    }
+  client.keepAlive = setInterval(() => {
+    safeSseWrite(client, ': ping\n\n');
   }, 25000);
 
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    sseClients.delete(client);
-  });
+  req.on('close', () => cleanupSseClient(client));
+  res.on('error', () => cleanupSseClient(client));
 });
 
 // === WEB PUSH ENDPOINTS ===
@@ -936,31 +1316,69 @@ app.get('/api/push/public-key', requireAuth, (_req, res) => {
 
 app.post('/api/push/subscribe', requireAuth, (req, res) => {
   const { subscription } = req.body || {};
-  if (!subscription || !subscription.endpoint) {
+  const endpoint = typeof subscription?.endpoint === 'string' ? subscription.endpoint : '';
+  const hasKeys =
+    subscription?.keys &&
+    typeof subscription.keys.p256dh === 'string' &&
+    subscription.keys.p256dh.length > 10 &&
+    typeof subscription.keys.auth === 'string' &&
+    subscription.keys.auth.length > 5;
+  if (!endpoint.startsWith('https://') || !hasKeys) {
     return res.status(400).json({ error: 'Geçersiz bildirim aboneliği.' });
   }
   db.pushSubscriptions = db.pushSubscriptions.filter(
-    (s) => s.subscription.endpoint !== subscription.endpoint
+    (s) => s.subscription?.endpoint !== endpoint
   );
   db.pushSubscriptions.push({
     userId: req.dbUser.id,
-    subscription,
+    subscription: {
+      endpoint,
+      keys: {
+        p256dh: subscription.keys.p256dh,
+        auth: subscription.keys.auth,
+      },
+    },
     createdAt: new Date().toISOString(),
   });
   persistDb();
   res.json({ ok: true });
 });
 
+app.post('/api/push/unsubscribe', requireAuth, (req, res) => {
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : null;
+  if (endpoint) {
+    db.pushSubscriptions = db.pushSubscriptions.filter(
+      (s) => !(s.userId === req.dbUser.id && s.subscription?.endpoint === endpoint)
+    );
+  } else {
+    db.pushSubscriptions = db.pushSubscriptions.filter((s) => s.userId !== req.dbUser.id);
+  }
+  persistDb();
+  res.json({ ok: true });
+});
+
 app.post('/api/push/test', requireAuth, async (req, res) => {
-  await sendWebPush([req.dbUser.id], {
+  const result = await sendWebPush([req.dbUser.id], {
     title: 'Turgut Özal Ortaokulu',
     body: 'Anlık bildirim bağlantınız başarıyla doğrulandı.',
     url: '/settings',
   });
-  res.json({ ok: true });
+  if (result.sent === 0) {
+    return res.status(400).json({
+      error: 'Bu hesapta aktif bildirim aboneliği bulunamadı veya gönderim başarısız oldu. Lütfen bildirimleri yeniden etkinleştirin.',
+    });
+  }
+  res.json({ ok: true, sent: result.sent });
 });
 
 // === STAFF & DYNAMIC RBAC / RESPONSIBILITY MANAGEMENT ===
+const VALID_STAFF_ROLES = new Set(['principal', 'admin', 'teacher', 'staff']);
+const VALID_PERMISSIONS = new Set(DEFAULT_ROLE_PERMISSIONS.principal);
+
+function isPrincipalActor(req) {
+  return req.user.role === 'principal' || (req.dbUser.isSuperAdmin && !req.user.inPerspectivePreview);
+}
+
 app.post('/api/users', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'staff_manage')) {
     return res.status(403).json({ error: 'Personel ekleme yetkiniz yok.' });
@@ -985,8 +1403,15 @@ app.post('/api/users', requireAuth, (req, res) => {
   if (!name || !email || !password || !role) {
     return res.status(400).json({ error: 'Ad, e-posta, şifre ve rol zorunludur.' });
   }
-  if (role === 'parent') {
-    return res.status(400).json({ error: 'Veli rolü Faz 1 kapsamında kapalıdır.' });
+  if (!VALID_STAFF_ROLES.has(role)) {
+    return res.status(400).json({ error: 'Geçersiz personel rolü.' });
+  }
+  if (role === 'principal' && !isPrincipalActor(req)) {
+    return res.status(403).json({ error: 'Okul Müdürü rolü yalnızca Okul Müdürü tarafından atanabilir.' });
+  }
+  const pwCheck = validateStrongPassword(password);
+  if (!pwCheck.ok) {
+    return res.status(400).json({ error: pwCheck.error });
   }
   const normEmail = String(email).trim().toLowerCase();
   if (db.users.some((u) => u.email.toLowerCase() === normEmail)) {
@@ -995,11 +1420,15 @@ app.post('/api/users', requireAuth, (req, res) => {
   const parts = String(name).trim().split(/\s+/);
   const initials = (parts[0]?.[0] || '') + (parts[parts.length - 1]?.[0] || '');
   const normBr = normalizeBranchesInput(branches, branch);
+  const safeExtraPerms = Array.isArray(extraPermissions)
+    ? extraPermissions.filter((p) => VALID_PERMISSIONS.has(p) && (isPrincipalActor(req) || p !== 'staff_manage'))
+    : [];
   const newUser = {
     id: uid('u'),
     name: String(name).trim(),
     email: normEmail,
-    passwordHash: hashPassword(String(password)),
+    passwordHash: hashPassword(pwCheck.value),
+    tokenVersion: 1,
     role,
     staffType: role === 'staff' ? staffType || 'memur' : undefined,
     title: String(title || '').trim() || 'Personel',
@@ -1007,12 +1436,12 @@ app.post('/api/users', requireAuth, (req, res) => {
     branches: normBr.branches,
     shift: shift ? String(shift).trim() : undefined,
     room: room ? String(room).trim() : undefined,
-    avatarInitials: initials.toUpperCase() || 'TÖ',
-    extraPermissions: Array.isArray(extraPermissions) ? extraPermissions : [],
+    avatarInitials: initials.toLocaleUpperCase('tr-TR') || 'TÖ',
+    extraPermissions: safeExtraPerms,
     customResponsibilities: Array.isArray(customResponsibilities) ? customResponsibilities : [],
     canInvigilate: typeof canInvigilate === 'boolean' ? canInvigilate : role === 'teacher',
     exemptReason: exemptReason ? String(exemptReason).trim() : undefined,
-    maxDailyExams: Number(maxDailyExams) || 2,
+    maxDailyExams: Math.max(1, Number(maxDailyExams) || 2),
     active: true,
   };
   db.users.push(newUser);
@@ -1030,6 +1459,10 @@ app.patch('/api/users/:id', requireAuth, (req, res) => {
   }
   const target = db.users.find((u) => u.id === req.params.id);
   if (!target) return res.status(404).json({ error: 'Personel bulunamadı.' });
+  if (target.isSuperAdmin && !req.dbUser.isSuperAdmin) {
+    return res.status(403).json({ error: 'Sistem yöneticisi hesabı yalnızca sistem yöneticisi tarafından düzenlenebilir.' });
+  }
+
   const {
     name,
     role,
@@ -1047,13 +1480,38 @@ app.patch('/api/users/:id', requireAuth, (req, res) => {
     active,
     password,
   } = req.body || {};
-  if (name !== undefined) {
+
+  if (password !== undefined && String(password).trim() !== '') {
+    if (target.isSuperAdmin && target.id !== req.dbUser.id) {
+      return res.status(403).json({ error: 'Sistem yöneticisinin şifresi değiştirilemez.' });
+    }
+    const pwCheck = validateStrongPassword(password);
+    if (!pwCheck.ok) {
+      return res.status(400).json({ error: pwCheck.error });
+    }
+    target.passwordHash = hashPassword(pwCheck.value);
+    target.tokenVersion = (Number(target.tokenVersion) || 1) + 1;
+    disconnectUserSse(target.id);
+  }
+
+  if (role !== undefined && !target.isSuperAdmin) {
+    if (!VALID_STAFF_ROLES.has(role)) {
+      return res.status(400).json({ error: 'Geçersiz personel rolü.' });
+    }
+    if (role === 'principal' && !isPrincipalActor(req)) {
+      return res.status(403).json({ error: 'Okul Müdürü rolü yalnızca Okul Müdürü tarafından atanabilir.' });
+    }
+    target.role = role;
+  }
+
+  if (name !== undefined && String(name).trim()) {
     target.name = String(name).trim();
     const parts = target.name.split(/\s+/);
-    target.avatarInitials = ((parts[0]?.[0] || '') + (parts[parts.length - 1]?.[0] || '')).toUpperCase() || 'TÖ';
+    target.avatarInitials = ((parts[0]?.[0] || '') + (parts[parts.length - 1]?.[0] || '')).toLocaleUpperCase('tr-TR') || 'TÖ';
   }
-  if (role !== undefined && !target.isSuperAdmin && role !== 'parent') target.role = role;
-  if (staffType !== undefined) target.staffType = target.role === 'staff' ? staffType : undefined;
+  if (staffType !== undefined || role !== undefined) {
+    target.staffType = target.role === 'staff' ? (staffType || target.staffType || 'memur') : undefined;
+  }
   if (title !== undefined) target.title = String(title).trim();
   if (branches !== undefined || branch !== undefined) {
     const normBr = normalizeBranchesInput(branches, branch);
@@ -1062,31 +1520,42 @@ app.patch('/api/users/:id', requireAuth, (req, res) => {
   }
   if (shift !== undefined) target.shift = shift ? String(shift).trim() : undefined;
   if (room !== undefined) target.room = room ? String(room).trim() : undefined;
-  if (Array.isArray(extraPermissions)) target.extraPermissions = extraPermissions;
+  if (Array.isArray(extraPermissions)) {
+    target.extraPermissions = extraPermissions.filter(
+      (p) => VALID_PERMISSIONS.has(p) && (isPrincipalActor(req) || p !== 'staff_manage')
+    );
+  }
   if (Array.isArray(customResponsibilities)) target.customResponsibilities = customResponsibilities;
   if (typeof canInvigilate === 'boolean') target.canInvigilate = canInvigilate;
   if (exemptReason !== undefined) target.exemptReason = exemptReason ? String(exemptReason).trim() : undefined;
   if (maxDailyExams !== undefined) target.maxDailyExams = Math.max(1, Number(maxDailyExams) || 2);
-  if (typeof active === 'boolean' && !target.isSuperAdmin) target.active = active;
-  if (password && String(password).trim().length >= 4) {
-    target.passwordHash = hashPassword(String(password).trim());
+  if (typeof active === 'boolean' && !target.isSuperAdmin) {
+    target.active = active;
+    if (!active) {
+      target.tokenVersion = (Number(target.tokenVersion) || 1) + 1;
+      disconnectUserSse(target.id);
+      db.pushSubscriptions = db.pushSubscriptions.filter((s) => s.userId !== target.id);
+    }
   }
   broadcastSync({ kind: 'info', title: 'Personel kaydı güncellendi', body: target.name }, req.dbUser.id);
   res.json({ user: sanitizeUser(target) });
 });
 
 app.put('/api/role-permissions', requireAuth, (req, res) => {
-  if (!hasPerm(req.user, 'staff_manage')) {
+  if (!isPrincipalActor(req)) {
     return res.status(403).json({ error: 'Rol yetkilerini yalnızca okul müdürü düzenleyebilir.' });
   }
   const { rolePermissions } = req.body || {};
   if (!rolePermissions || typeof rolePermissions !== 'object') {
     return res.status(400).json({ error: 'Geçersiz yetki matrisi.' });
   }
+  const cleanPerms = (list) =>
+    Array.isArray(list) ? Array.from(new Set(list.filter((p) => VALID_PERMISSIONS.has(p)))) : [];
   db.rolePermissions = {
-    ...db.rolePermissions,
-    ...rolePermissions,
     principal: [...DEFAULT_ROLE_PERMISSIONS.principal],
+    admin: cleanPerms(rolePermissions.admin ?? db.rolePermissions.admin),
+    teacher: cleanPerms(rolePermissions.teacher ?? db.rolePermissions.teacher),
+    staff: cleanPerms(rolePermissions.staff ?? db.rolePermissions.staff),
     parent: [],
   };
   broadcastSync({ kind: 'info', title: 'Rol yetkileri güncellendi' }, req.dbUser.id);
@@ -1106,7 +1575,7 @@ app.put('/api/bell-schedule', requireAuth, (req, res) => {
 });
 
 // === ANNOUNCEMENTS ===
-app.post('/api/announcements', requireAuth, async (req, res) => {
+app.post('/api/announcements', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'announcements_create')) {
     return res.status(403).json({ error: 'Duyuru yayınlama yetkiniz yok.' });
   }
@@ -1118,16 +1587,17 @@ app.post('/api/announcements', requireAuth, async (req, res) => {
     departmentName,
     attachmentName,
     attachmentDataUrl,
-    attachmentMime,
   } = req.body || {};
-  if (!title || !content) return res.status(400).json({ error: 'Başlık ve içerik zorunludur.' });
+  if (!String(title || '').trim() || !String(content || '').trim()) {
+    return res.status(400).json({ error: 'Başlık ve içerik zorunludur.' });
+  }
 
-  const safeAttachmentDataUrl =
-    typeof attachmentDataUrl === 'string' &&
-    attachmentDataUrl.startsWith('data:') &&
-    attachmentDataUrl.length <= 5_200_000
-      ? attachmentDataUrl
-      : undefined;
+  const sanitizedAtt = sanitizeAttachmentDataUrl(attachmentDataUrl);
+  if (sanitizedAtt.rejected) {
+    return res.status(400).json({
+      error: 'Desteklenmeyen veya güvenli olmayan dosya türü. Yalnızca PDF, görsel (PNG/JPG/WEBP), Word, Excel ve TXT kabul edilir.',
+    });
+  }
 
   const normDept = departmentName ? String(departmentName).trim().toLocaleLowerCase('tr-TR') : '';
 
@@ -1160,11 +1630,11 @@ app.post('/api/announcements', requireAuth, async (req, res) => {
     title: String(title).trim(),
     content: String(content).trim(),
     priority: priority === 'urgent' ? 'urgent' : 'normal',
-    audience: audience || 'all',
-    departmentName: departmentName || undefined,
-    attachmentName: attachmentName ? String(attachmentName).trim() : undefined,
-    attachmentDataUrl: safeAttachmentDataUrl,
-    attachmentMime: safeAttachmentDataUrl && attachmentMime ? String(attachmentMime) : undefined,
+    audience: ['all', 'admin', 'teachers', 'staff', 'department'].includes(audience) ? audience : 'all',
+    departmentName: departmentName ? String(departmentName).trim() : undefined,
+    attachmentName: sanitizedAtt.dataUrl && attachmentName ? String(attachmentName).trim() : undefined,
+    attachmentDataUrl: sanitizedAtt.dataUrl,
+    attachmentMime: sanitizedAtt.mime,
     authorId: req.dbUser.id,
     authorName: req.dbUser.name,
     authorTitle: req.user.title,
@@ -1179,9 +1649,10 @@ app.post('/api/announcements', requireAuth, async (req, res) => {
       title: ann.priority === 'urgent' ? `ACİL DUYURU: ${ann.title}` : `Yeni Duyuru: ${ann.title}`,
       body: ann.authorName,
     },
-    req.dbUser.id
+    req.dbUser.id,
+    { targetUserIds }
   );
-  await sendWebPush(
+  queueWebPush(
     targetUserIds.filter((id) => id !== req.dbUser.id),
     {
       title: ann.priority === 'urgent' ? `ACİL DUYURU — ${ann.title}` : ann.title,
@@ -1193,9 +1664,30 @@ app.post('/api/announcements', requireAuth, async (req, res) => {
   res.json({ announcement: ann });
 });
 
-app.post('/api/announcements/:id/read', requireAuth, (req, res) => {
+app.patch('/api/announcements/:id', requireAuth, (req, res) => {
+  if (!hasPerm(req.user, 'announcements_create')) {
+    return res.status(403).json({ error: 'Duyuru düzenleme yetkiniz yok.' });
+  }
   const ann = db.announcements.find((a) => a.id === req.params.id);
   if (!ann) return res.status(404).json({ error: 'Duyuru bulunamadı.' });
+  const { title, content, priority } = req.body || {};
+  if (title !== undefined && String(title).trim()) ann.title = String(title).trim();
+  if (content !== undefined && String(content).trim()) ann.content = String(content).trim();
+  if (priority === 'urgent' || priority === 'normal') ann.priority = priority;
+  ann.updatedAt = new Date().toISOString();
+  broadcastSync(
+    { kind: 'info', title: 'Duyuru güncellendi', body: ann.title },
+    req.dbUser.id,
+    { targetUserIds: ann.targetUserIds }
+  );
+  res.json({ announcement: ann });
+});
+
+app.post('/api/announcements/:id/read', requireAuth, (req, res) => {
+  const ann = db.announcements.find((a) => a.id === req.params.id);
+  if (!ann || !isAnnouncementVisibleForSession(ann, req.user)) {
+    return res.status(404).json({ error: 'Duyuru bulunamadı.' });
+  }
   if (!ann.readBy.includes(req.dbUser.id)) {
     ann.readBy.push(req.dbUser.id);
     broadcastSync(null, req.dbUser.id);
@@ -1316,14 +1808,17 @@ app.delete('/api/duties/:id', requireAuth, (req, res) => {
 });
 
 app.post('/api/duty-logs', requireAuth, (req, res) => {
-  const { dutyId, location, status, note, qrVerified } = req.body || {};
+  const { dutyId, location, status, note } = req.body || {};
+  const cleanLoc = String(location || '').trim();
+  if (!cleanLoc) return res.status(400).json({ error: 'Nöbet konumu zorunludur.' });
   const log = {
     id: uid('dlog'),
     dutyId: dutyId || undefined,
-    location: String(location || '').trim(),
+    location: cleanLoc,
     status: status === 'issue' ? 'Olay / Eksik Bildirimi' : 'Sorunsuz Tamamlandı',
     note: note ? String(note).trim() : undefined,
-    qrVerified: Boolean(qrVerified),
+    // Manual submission cannot spoof qrVerified; only /api/qr/verify sets qrVerified: true
+    qrVerified: false,
     userId: req.dbUser.id,
     userName: req.dbUser.name,
     createdAt: new Date().toISOString(),
@@ -1339,6 +1834,7 @@ app.post('/api/duty-logs', requireAuth, (req, res) => {
 app.post('/api/dyk', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'schedule_manage')) return res.status(403).json({ error: 'DYK ekleme yetkiniz yok.' });
   const { title, grade, day, timeRange, room, teacherId, note } = req.body || {};
+  if (!String(title || '').trim()) return res.status(400).json({ error: 'Kurs adı zorunludur.' });
   const course = {
     id: uid('dyk'),
     title: String(title || '').trim(),
@@ -1362,20 +1858,31 @@ app.delete('/api/dyk/:id', requireAuth, (req, res) => {
 });
 
 // === WORK ORDERS ===
+const VALID_WO_STATUSES = new Set(['Açık', 'İşlemde', 'Çözüldü']);
+
 app.post('/api/work-orders', requireAuth, (req, res) => {
   const { title, category, location, description, priority, photoDataUrl } = req.body || {};
+  const cleanTitle = String(title || '').trim();
+  const cleanLocation = String(location || '').trim();
+  if (!cleanTitle || !cleanLocation) {
+    return res.status(400).json({ error: 'Arıza başlığı ve konum zorunludur.' });
+  }
+  const safePhoto = sanitizePhotoDataUrl(photoDataUrl);
+  if (photoDataUrl && !safePhoto) {
+    return res.status(400).json({ error: 'Yalnızca PNG, JPG veya WEBP görselleri yüklenebilir.' });
+  }
   const now = new Date().toISOString();
   const wo = {
     id: uid('wo'),
-    title: String(title || '').trim(),
+    title: cleanTitle,
     category: category || 'Diğer',
-    location: String(location || '').trim(),
+    location: cleanLocation,
     description: String(description || '').trim(),
-    priority: priority || 'Normal',
+    priority: ['Düşük', 'Normal', 'Acil'].includes(priority) ? priority : 'Normal',
     status: 'Açık',
     createdById: req.dbUser.id,
     createdByName: req.dbUser.name,
-    photoDataUrl: photoDataUrl || undefined,
+    photoDataUrl: safePhoto,
     createdAt: now,
     updatedAt: now,
   };
@@ -1387,21 +1894,49 @@ app.post('/api/work-orders', requireAuth, (req, res) => {
   res.json({ workOrder: wo });
 });
 
-app.patch('/api/work-orders/:id', requireAuth, async (req, res) => {
+app.patch('/api/work-orders/:id', requireAuth, (req, res) => {
   const wo = db.workOrders.find((w) => w.id === req.params.id);
   if (!wo) return res.status(404).json({ error: 'İş emri bulunamadı.' });
-  const { status, assignedToId, assignedToName, closingNote, qrVerified } = req.body || {};
-  if (assignedToId !== undefined && hasPerm(req.user, 'tasks_assign')) {
-    wo.assignedToId = assignedToId;
-    wo.assignedToName = assignedToName;
+  const canAssign = hasPerm(req.user, 'tasks_assign');
+  const isAssignedStaff = wo.assignedToId === req.dbUser.id;
+  const isSupportStaff =
+    req.user.role === 'staff' && (req.user.staffType === 'hizmetli' || req.user.staffType === 'memur');
+  const isCreator = wo.createdById === req.dbUser.id;
+
+  if (!canAssign && !isAssignedStaff && !isSupportStaff && !isCreator) {
+    return res.status(403).json({ error: 'Bu iş emrini güncelleme yetkiniz yok.' });
   }
-  if (status !== undefined) wo.status = status;
-  if (closingNote !== undefined) wo.closingNote = closingNote;
-  if (qrVerified) wo.qrVerified = true;
+
+  const { status, assignedToId, assignedToName, closingNote } = req.body || {};
+  let newlyAssignedId = null;
+
+  if (assignedToId !== undefined && canAssign) {
+    if (assignedToId === '' || assignedToId === null) {
+      wo.assignedToId = undefined;
+      wo.assignedToName = undefined;
+    } else {
+      const targetUser = db.users.find((u) => u.id === assignedToId && u.active);
+      if (targetUser) {
+        if (wo.assignedToId !== targetUser.id) newlyAssignedId = targetUser.id;
+        wo.assignedToId = targetUser.id;
+        wo.assignedToName = assignedToName || targetUser.name;
+      }
+    }
+  }
+  if (status !== undefined) {
+    if (!VALID_WO_STATUSES.has(status)) {
+      return res.status(400).json({ error: 'Geçersiz iş emri durumu.' });
+    }
+    if (!canAssign && !isAssignedStaff && !isSupportStaff) {
+      return res.status(403).json({ error: 'İş emri durumunu yalnızca yetkili/görevli personel değiştirebilir.' });
+    }
+    wo.status = status;
+  }
+  if (closingNote !== undefined) wo.closingNote = String(closingNote || '').trim() || undefined;
   wo.updatedAt = new Date().toISOString();
   broadcastSync({ kind: 'info', title: 'İş emri güncellendi', body: `${wo.title} (${wo.status})` }, req.dbUser.id);
-  if (assignedToId && assignedToId !== req.dbUser.id) {
-    await sendWebPush([assignedToId], {
+  if (newlyAssignedId && newlyAssignedId !== req.dbUser.id) {
+    queueWebPush([newlyAssignedId], {
       title: 'Size Yeni İş Emri Atandı',
       body: `${wo.title} — ${wo.location}`,
       url: '/tasks',
@@ -1422,6 +1957,8 @@ app.delete('/api/work-orders/:id', requireAuth, (req, res) => {
 });
 
 // === REQUESTS ===
+const VALID_REQUEST_STATUSES = new Set(['Bekliyor', 'Onaylandı', 'Revize', 'Reddedildi', 'Tamamlandı']);
+
 app.post('/api/requests', requireAuth, (req, res) => {
   const {
     type,
@@ -1431,25 +1968,28 @@ app.post('/api/requests', requireAuth, (req, res) => {
     quantity,
     attachmentName,
     attachmentDataUrl,
-    attachmentMime,
   } = req.body || {};
-  const safeAttachmentDataUrl =
-    typeof attachmentDataUrl === 'string' &&
-    attachmentDataUrl.startsWith('data:') &&
-    attachmentDataUrl.length <= 5_200_000
-      ? attachmentDataUrl
-      : undefined;
+  const cleanTitle = String(title || '').trim();
+  if (!type || !cleanTitle) {
+    return res.status(400).json({ error: 'Talep türü ve başlığı zorunludur.' });
+  }
+  const sanitizedAtt = sanitizeAttachmentDataUrl(attachmentDataUrl);
+  if (sanitizedAtt.rejected) {
+    return res.status(400).json({
+      error: 'Desteklenmeyen veya güvenli olmayan dosya türü. Yalnızca PDF, görsel (PNG/JPG/WEBP), Word, Excel ve TXT kabul edilir.',
+    });
+  }
   const now = new Date().toISOString();
   const item = {
     id: uid('req'),
-    type,
-    title: String(title || '').trim(),
+    type: String(type).trim(),
+    title: cleanTitle,
     description: String(description || '').trim(),
-    dateRange: dateRange || undefined,
-    quantity: quantity || undefined,
-    attachmentName: attachmentName ? String(attachmentName).trim() : undefined,
-    attachmentDataUrl: safeAttachmentDataUrl,
-    attachmentMime: safeAttachmentDataUrl && attachmentMime ? String(attachmentMime) : undefined,
+    dateRange: dateRange ? String(dateRange).trim() : undefined,
+    quantity: quantity ? String(quantity).trim() : undefined,
+    attachmentName: sanitizedAtt.dataUrl && attachmentName ? String(attachmentName).trim() : undefined,
+    attachmentDataUrl: sanitizedAtt.dataUrl,
+    attachmentMime: sanitizedAtt.mime,
     requesterId: req.dbUser.id,
     requesterName: req.dbUser.name,
     requesterTitle: req.user.title,
@@ -1458,28 +1998,99 @@ app.post('/api/requests', requireAuth, (req, res) => {
     timeline: [{ status: 'Bekliyor', note: 'Talep oluşturuldu', actorName: req.dbUser.name, timestamp: now }],
   };
   db.requests.unshift(item);
-  broadcastSync({ kind: 'info', title: 'Yeni Talep', body: `${item.requesterName}: ${item.title}` }, req.dbUser.id);
+  broadcastSync(
+    { kind: 'info', title: 'Yeni Talep', body: `${item.requesterName}: ${item.title}` },
+    req.dbUser.id,
+    { eventFilter: (u) => hasPerm(u, 'requests_review') || u.id === item.requesterId }
+  );
   res.json({ request: item });
 });
 
-app.patch('/api/requests/:id', requireAuth, async (req, res) => {
+app.patch('/api/requests/:id/resubmit', requireAuth, (req, res) => {
+  const item = db.requests.find((r) => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Talep bulunamadı.' });
+  if (item.requesterId !== req.dbUser.id) {
+    return res.status(403).json({ error: 'Yalnızca kendi talebinizi düzenleyebilirsiniz.' });
+  }
+  if (item.status !== 'Revize' && item.status !== 'Bekliyor') {
+    return res.status(400).json({ error: 'Sonuçlandırılmış talepler yeniden düzenlenemez.' });
+  }
+  const { title, description, dateRange, quantity, attachmentName, attachmentDataUrl } = req.body || {};
+  if (title !== undefined && String(title).trim()) item.title = String(title).trim();
+  if (description !== undefined) item.description = String(description).trim();
+  if (dateRange !== undefined) item.dateRange = String(dateRange).trim() || undefined;
+  if (quantity !== undefined) item.quantity = String(quantity).trim() || undefined;
+  if (attachmentDataUrl !== undefined) {
+    if (!attachmentDataUrl) {
+      item.attachmentDataUrl = undefined;
+      item.attachmentName = undefined;
+      item.attachmentMime = undefined;
+    } else {
+      const sanitizedAtt = sanitizeAttachmentDataUrl(attachmentDataUrl);
+      if (sanitizedAtt.rejected) {
+        return res.status(400).json({ error: 'Güvenli olmayan dosya türü.' });
+      }
+      if (sanitizedAtt.dataUrl) {
+        item.attachmentDataUrl = sanitizedAtt.dataUrl;
+        item.attachmentMime = sanitizedAtt.mime;
+        item.attachmentName = attachmentName ? String(attachmentName).trim() : item.attachmentName;
+      }
+    }
+  }
+  const now = new Date().toISOString();
+  item.status = 'Bekliyor';
+  item.timeline.push({
+    status: 'Bekliyor',
+    note: 'Talep sahibi tarafından güncellenip tekrar onaya gönderildi',
+    actorName: req.dbUser.name,
+    timestamp: now,
+  });
+  broadcastSync(
+    { kind: 'info', title: 'Talep Güncellendi', body: `${item.requesterName}: ${item.title}` },
+    req.dbUser.id,
+    { eventFilter: (u) => hasPerm(u, 'requests_review') || u.id === item.requesterId }
+  );
+  res.json({ request: item });
+});
+
+app.delete('/api/requests/:id', requireAuth, (req, res) => {
+  const item = db.requests.find((r) => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Talep bulunamadı.' });
+  const canReview = hasPerm(req.user, 'requests_review');
+  const isOwnPending = item.requesterId === req.dbUser.id && (item.status === 'Bekliyor' || item.status === 'Revize');
+  if (!canReview && !isOwnPending) {
+    return res.status(403).json({ error: 'Bu talebi iptal etme/silme yetkiniz yok.' });
+  }
+  db.requests = db.requests.filter((r) => r.id !== req.params.id);
+  broadcastSync(null, req.dbUser.id);
+  res.json({ ok: true });
+});
+
+app.patch('/api/requests/:id', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'requests_review')) {
     return res.status(403).json({ error: 'Talep onaylama yetkiniz yok.' });
   }
   const item = db.requests.find((r) => r.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'Talep bulunamadı.' });
   const { status, note } = req.body || {};
+  if (!VALID_REQUEST_STATUSES.has(status)) {
+    return res.status(400).json({ error: 'Geçersiz talep durumu.' });
+  }
   item.status = status;
-  if (note) item.reviewerNote = note;
+  if (note) item.reviewerNote = String(note).trim();
   item.timeline.push({
     status,
-    note: note || `Durum "${status}" olarak güncellendi`,
+    note: note ? String(note).trim() : `Durum "${status}" olarak güncellendi`,
     actorName: req.dbUser.name,
     timestamp: new Date().toISOString(),
   });
-  broadcastSync({ kind: 'info', title: 'Talep sonuçlandırıldı', body: `${item.title} → ${status}` }, req.dbUser.id);
+  broadcastSync(
+    { kind: 'info', title: 'Talep sonuçlandırıldı', body: `${item.title} → ${status}` },
+    req.dbUser.id,
+    { eventFilter: (u) => hasPerm(u, 'requests_review') || u.id === item.requesterId }
+  );
   if (item.requesterId !== req.dbUser.id) {
-    await sendWebPush([item.requesterId], {
+    queueWebPush([item.requesterId], {
       title: `Talebiniz: ${status}`,
       body: item.title,
       url: '/requests',
@@ -1494,6 +2105,9 @@ app.post('/api/meetings', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Toplantı oluşturma yetkiniz yok.' });
   }
   const { title, group, targetClassName, date, time, location, agenda } = req.body || {};
+  if (!String(title || '').trim() || !String(date || '').trim()) {
+    return res.status(400).json({ error: 'Toplantı başlığı ve tarihi zorunludur.' });
+  }
   const meeting = {
     id: uid('meet'),
     title: String(title || '').trim(),
@@ -1519,9 +2133,14 @@ app.patch('/api/meetings/:id', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'meetings_manage')) return res.status(403).json({ error: 'Yetkiniz yok.' });
   const m = db.meetings.find((x) => x.id === req.params.id);
   if (!m) return res.status(404).json({ error: 'Toplantı bulunamadı.' });
-  const { status, targetClassName } = req.body || {};
+  const { status, targetClassName, title, group, date, time, location } = req.body || {};
   if (status === 'Yaklaşan' || status === 'Tamamlandı') m.status = status;
   if (targetClassName !== undefined) m.targetClassName = targetClassName ? String(targetClassName).trim() : undefined;
+  if (title !== undefined && String(title).trim()) m.title = String(title).trim();
+  if (group !== undefined) m.group = String(group).trim();
+  if (date !== undefined && String(date).trim()) m.date = String(date).trim();
+  if (time !== undefined && String(time).trim()) m.time = String(time).trim();
+  if (location !== undefined) m.location = String(location).trim();
   broadcastSync(null, req.dbUser.id);
   res.json({ meeting: m });
 });
@@ -1544,7 +2163,8 @@ app.post('/api/meetings/:id/student-notes', requireAuth, (req, res) => {
     studentNo: stu.studentNo,
     studentName: stu.fullName,
     className: stu.className,
-    note: String(note).trim(),
+    note: stripTcNumbers(note),
+    authorId: req.dbUser.id,
     authorName: req.dbUser.name,
     createdAt: new Date().toISOString(),
   });
@@ -1553,9 +2173,13 @@ app.post('/api/meetings/:id/student-notes', requireAuth, (req, res) => {
 });
 
 app.delete('/api/meetings/:id/student-notes/:noteId', requireAuth, (req, res) => {
-  if (!hasPerm(req.user, 'meetings_manage')) return res.status(403).json({ error: 'Yetkiniz yok.' });
   const m = db.meetings.find((x) => x.id === req.params.id);
   if (!m) return res.status(404).json({ error: 'Toplantı bulunamadı.' });
+  const targetNote = (m.studentNotes || []).find((n) => n.id === req.params.noteId);
+  const canDelete =
+    hasPerm(req.user, 'meetings_manage') ||
+    (targetNote && targetNote.authorId && targetNote.authorId === req.dbUser.id);
+  if (!canDelete) return res.status(403).json({ error: 'Yetkiniz yok.' });
   m.studentNotes = (m.studentNotes || []).filter((n) => n.id !== req.params.noteId);
   broadcastSync(null, req.dbUser.id);
   res.json({ meeting: m });
@@ -1583,13 +2207,19 @@ app.post('/api/meetings/:id/action', requireAuth, (req, res) => {
   if (!m) return res.status(404).json({ error: 'Toplantı bulunamadı.' });
   const { actionId, text, ownerName } = req.body || {};
   if (actionId) {
+    if (!hasPerm(req.user, 'meetings_manage') && !isAcademicStaffRole(req.user.role)) {
+      return res.status(403).json({ error: 'Görev maddesini güncelleme yetkiniz yok.' });
+    }
     const ai = m.actionItems.find((a) => a.id === actionId);
     if (ai) ai.completed = !ai.completed;
   } else if (text) {
+    if (!hasPerm(req.user, 'meetings_manage')) {
+      return res.status(403).json({ error: 'Toplantı görev maddesi ekleme yetkiniz yok.' });
+    }
     m.actionItems.push({
       id: uid('ai'),
       text: String(text).trim(),
-      ownerName: ownerName || req.dbUser.name,
+      ownerName: ownerName ? String(ownerName).trim() : req.dbUser.name,
       completed: false,
     });
   }
@@ -1598,12 +2228,22 @@ app.post('/api/meetings/:id/action', requireAuth, (req, res) => {
 });
 
 // === SAFETY & VISITORS ===
-app.post('/api/safety', requireAuth, async (req, res) => {
+const VALID_SAFETY_STATUSES = new Set(['Aktif', 'Müdahalede', 'Çözüldü']);
+
+function canManageVisitors(user) {
+  return hasPerm(user, 'safety_manage') || (user.role === 'staff' && user.staffType === 'guvenlik');
+}
+
+app.post('/api/safety', requireAuth, (req, res) => {
   const { location, note } = req.body || {};
+  const cleanLocation = String(location || '').trim();
+  if (!cleanLocation) {
+    return res.status(400).json({ error: 'Acil güvenlik çağrısı için konum zorunludur.' });
+  }
   const now = new Date().toISOString();
   const alert = {
     id: uid('safe'),
-    location,
+    location: cleanLocation,
     note: note ? String(note).trim() : undefined,
     triggeredById: req.dbUser.id,
     triggeredByName: req.dbUser.name,
@@ -1616,13 +2256,13 @@ app.post('/api/safety', requireAuth, async (req, res) => {
   broadcastSync(
     {
       kind: 'urgent',
-      title: `ACİL GÜVENLİK ÇAĞRISI: ${location}`,
+      title: `ACİL GÜVENLİK ÇAĞRISI: ${cleanLocation}`,
       body: `${req.dbUser.name}${alert.note ? ' — ' + alert.note : ''}`,
     },
     req.dbUser.id
   );
-  await sendWebPush(null, {
-    title: `ACİL GÜVENLİK ÇAĞRISI • ${location}`,
+  queueWebPush(null, {
+    title: `ACİL GÜVENLİK ÇAĞRISI • ${cleanLocation}`,
     body: `${req.dbUser.name} acil destek istedi!`,
     url: '/safety',
     urgent: true,
@@ -1631,23 +2271,29 @@ app.post('/api/safety', requireAuth, async (req, res) => {
 });
 
 app.patch('/api/safety/:id', requireAuth, (req, res) => {
-  if (!hasPerm(req.user, 'safety_manage') && !(req.user.role === 'staff' && req.user.staffType === 'guvenlik')) {
+  if (!canManageVisitors(req.user)) {
     return res.status(403).json({ error: 'Güvenlik çağrısını kapatma yetkiniz yok.' });
   }
   const alert = db.safetyAlerts.find((a) => a.id === req.params.id);
   if (!alert) return res.status(404).json({ error: 'Çağrı bulunamadı.' });
   const { status, resolutionNote } = req.body || {};
+  if (!VALID_SAFETY_STATUSES.has(status)) {
+    return res.status(400).json({ error: 'Geçersiz çağrı durumu.' });
+  }
   alert.status = status;
   alert.responderName = req.dbUser.name;
-  if (resolutionNote) alert.resolutionNote = resolutionNote;
+  if (resolutionNote) alert.resolutionNote = String(resolutionNote).trim();
   alert.updatedAt = new Date().toISOString();
   broadcastSync({ kind: 'info', title: `Güvenlik Çağrısı: ${status}`, body: alert.location }, req.dbUser.id);
   res.json({ alert });
 });
 
 app.post('/api/visitors', requireAuth, (req, res) => {
+  if (!canManageVisitors(req.user)) {
+    return res.status(403).json({ error: 'Ziyaretçi girişi yalnızca güvenlik görevlisi ve idare tarafından kaydedilebilir.' });
+  }
   const { fullName, visitingPerson, reason } = req.body || {};
-  if (!fullName || !visitingPerson) {
+  if (!String(fullName || '').trim() || !String(visitingPerson || '').trim()) {
     return res.status(400).json({ error: 'Ziyaretçi adı ve kime geldiği zorunludur.' });
   }
   const visitor = {
@@ -1669,9 +2315,13 @@ app.post('/api/visitors', requireAuth, (req, res) => {
 });
 
 app.patch('/api/visitors/:id/checkout', requireAuth, (req, res) => {
+  if (!canManageVisitors(req.user)) {
+    return res.status(403).json({ error: 'Ziyaretçi çıkışı yalnızca güvenlik görevlisi ve idare tarafından kapatılabilir.' });
+  }
   const v = db.visitors.find((x) => x.id === req.params.id);
   if (!v) return res.status(404).json({ error: 'Ziyaretçi bulunamadı.' });
   v.checkOutAt = new Date().toISOString();
+  v.checkedOutByName = req.dbUser.name;
   broadcastSync(null, req.dbUser.id);
   res.json({ visitor: v });
 });
@@ -1755,12 +2405,16 @@ app.patch('/api/channels/:id', requireAuth, (req, res) => {
 });
 
 app.delete('/api/channels/:id', requireAuth, (req, res) => {
-  const isPrincipal = req.user.role === 'principal' || (req.dbUser.isSuperAdmin && !req.user.inPerspectivePreview);
+  const isPrincipal = isPrincipalActor(req);
   if (!isPrincipal) {
     return res.status(403).json({ error: 'Kanal silme yetkisi yalnızca Okul Müdürüne aittir.' });
   }
   if (req.params.id === 'ch-school-general') {
     return res.status(400).json({ error: 'Ana okul koordinasyon kanalı silinemez.' });
+  }
+  const ch = db.channels.find((c) => c.id === req.params.id);
+  if (!ch || ch.type !== 'group') {
+    return res.status(404).json({ error: 'Silinecek grup kanalı bulunamadı.' });
   }
   db.channels = db.channels.filter((c) => c.id !== req.params.id);
   broadcastSync(null, req.dbUser.id);
@@ -1769,7 +2423,9 @@ app.delete('/api/channels/:id', requireAuth, (req, res) => {
 
 app.post('/api/channels/:id/read', requireAuth, (req, res) => {
   const ch = db.channels.find((c) => c.id === req.params.id);
-  if (!ch) return res.status(404).json({ error: 'Kanal bulunamadı.' });
+  if (!ch || !canUserReadChannel(ch, req.user)) {
+    return res.status(404).json({ error: 'Kanal bulunamadı.' });
+  }
   if (!ch.lastReadBy) ch.lastReadBy = {};
   ch.lastReadBy[req.dbUser.id] = new Date().toISOString();
   persistDb();
@@ -1778,7 +2434,7 @@ app.post('/api/channels/:id/read', requireAuth, (req, res) => {
 
 app.post('/api/channels/:id/typing', requireAuth, (req, res) => {
   const ch = db.channels.find((c) => c.id === req.params.id);
-  if (ch && canUserWriteChannel(ch, req.user)) {
+  if (ch && canUserReadChannel(ch, req.user) && canUserWriteChannel(ch, req.user)) {
     broadcastEphemeral(
       {
         type: 'typing',
@@ -1787,7 +2443,8 @@ app.post('/api/channels/:id/typing', requireAuth, (req, res) => {
         userName: req.dbUser.name,
         timestamp: Date.now(),
       },
-      req.dbUser.id
+      req.dbUser.id,
+      (sessionUser) => canUserReadChannel(ch, sessionUser)
     );
   }
   res.json({ ok: true });
@@ -1795,11 +2452,15 @@ app.post('/api/channels/:id/typing', requireAuth, (req, res) => {
 
 app.post('/api/channels/direct', requireAuth, (req, res) => {
   const { targetUserId } = req.body || {};
-  const target = db.users.find((u) => u.id === targetUserId);
-  if (!target) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
+  if (!targetUserId || targetUserId === req.dbUser.id) {
+    return res.status(400).json({ error: 'Kendinizle doğrudan mesaj kanalı açamazsınız.' });
+  }
+  const target = db.users.find((u) => u.id === targetUserId && u.active);
+  if (!target) return res.status(404).json({ error: 'Aktif kullanıcı bulunamadı.' });
   let ch = db.channels.find(
     (c) =>
       c.type === 'direct' &&
+      c.participantIds.length === 2 &&
       c.participantIds.includes(req.dbUser.id) &&
       c.participantIds.includes(target.id)
   );
@@ -1819,7 +2480,7 @@ app.post('/api/channels/direct', requireAuth, (req, res) => {
   res.json({ channel: ch });
 });
 
-app.post('/api/channels/:id/messages', requireAuth, async (req, res) => {
+app.post('/api/channels/:id/messages', requireAuth, (req, res) => {
   const ch = db.channels.find((c) => c.id === req.params.id);
   if (!ch) return res.status(404).json({ error: 'Kanal bulunamadı.' });
   if (!canUserReadChannel(ch, req.user) || !canUserWriteChannel(ch, req.user)) {
@@ -1851,7 +2512,15 @@ app.post('/api/channels/:id/messages', requireAuth, async (req, res) => {
   if (!ch.lastReadBy) ch.lastReadBy = {};
   ch.lastReadBy[req.dbUser.id] = now;
 
-  broadcastSync({ kind: 'message', title: `${req.dbUser.name}`, body: text.slice(0, 80) }, req.dbUser.id);
+  broadcastSync(
+    {
+      kind: 'message',
+      title: ch.type === 'group' ? `#${ch.name} • ${req.dbUser.name}` : req.dbUser.name,
+      body: text.slice(0, 80),
+    },
+    req.dbUser.id,
+    { eventFilter: (u) => canUserReadChannel(ch, u) }
+  );
 
   const pushTargets =
     ch.type === 'direct'
@@ -1860,7 +2529,7 @@ app.post('/api/channels/:id/messages', requireAuth, async (req, res) => {
           .filter((u) => u.active && u.id !== req.dbUser.id && canUserReadChannel(ch, u))
           .map((u) => u.id);
 
-  await sendWebPush(pushTargets, {
+  queueWebPush(pushTargets, {
     title: ch.type === 'group' ? `#${ch.name} — ${req.dbUser.name}` : `Yeni Mesaj — ${req.dbUser.name}`,
     body: text.slice(0, 120),
     url: `/messages?channel=${ch.id}`,
@@ -1870,7 +2539,7 @@ app.post('/api/channels/:id/messages', requireAuth, async (req, res) => {
 
 app.patch('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
   const ch = db.channels.find((c) => c.id === req.params.id);
-  if (!ch) return res.status(404).json({ error: 'Kanal bulunamadı.' });
+  if (!ch || !canUserReadChannel(ch, req.user)) return res.status(404).json({ error: 'Kanal bulunamadı.' });
   const msg = ch.messages.find((m) => m.id === req.params.msgId);
   if (!msg) return res.status(404).json({ error: 'Mesaj bulunamadı.' });
   if (msg.senderId !== req.dbUser.id) {
@@ -1890,11 +2559,13 @@ app.patch('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
 
 app.delete('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
   const ch = db.channels.find((c) => c.id === req.params.id);
-  if (!ch) return res.status(404).json({ error: 'Kanal bulunamadı.' });
+  if (!ch || !canUserReadChannel(ch, req.user)) return res.status(404).json({ error: 'Kanal bulunamadı.' });
   const msg = ch.messages.find((m) => m.id === req.params.msgId);
   if (!msg) return res.status(404).json({ error: 'Mesaj bulunamadı.' });
-  const isPrincipal = req.user.role === 'principal' || (req.dbUser.isSuperAdmin && !req.user.inPerspectivePreview);
-  if (msg.senderId !== req.dbUser.id && !isPrincipal) {
+  const isPrincipal = isPrincipalActor(req);
+  // In private 1-1 DMs only the sender can delete their own message; in group channels Principal may moderate
+  const canDelete = msg.senderId === req.dbUser.id || (ch.type === 'group' && isPrincipal);
+  if (!canDelete) {
     return res.status(403).json({ error: 'Bu mesajı silme yetkiniz yok.' });
   }
   ch.messages = ch.messages.filter((m) => m.id !== req.params.msgId);
@@ -1906,7 +2577,67 @@ app.delete('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
 // SINIF ÖĞRENCİ LİSTESİ, 10-SN YOKLAMA VE NÖBET/İDARE ÖĞRENCİ FİŞLERİ (KVKK)
 // ============================================================================
 function stripTcNumbers(raw) {
-  return String(raw || '').replace(/\b\d{11}\b/g, '').trim();
+  // Strip contiguous, spaced, or dashed 11-digit Turkish ID numbers (KVKK safeguard)
+  return String(raw || '')
+    .replace(/(?:^|[^\d])(\d[\s-]?){11}(?=$|[^\d])/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function syncClassStudentCountsAcrossEcosystem() {
+  const classCounts = new Map();
+  for (const s of db.students) {
+    const key = String(s.className || '').trim().toLocaleLowerCase('tr-TR');
+    if (!key) continue;
+    const prev = classCounts.get(key) || { name: s.className, count: 0 };
+    prev.count += 1;
+    classCounts.set(key, prev);
+  }
+
+  for (const [key, { name, count }] of classCounts.entries()) {
+    const gradeNum = name[0] || '8';
+    const exCls = (db.examPanel.classes || []).find(
+      (c) => c.name.toLocaleLowerCase('tr-TR') === key
+    );
+    if (exCls) {
+      exCls.studentCount = count;
+    } else {
+      db.examPanel.classes.push({
+        id: uid('ec'),
+        name,
+        grade: `${gradeNum}. Sınıf`,
+        studentCount: count,
+      });
+    }
+    const stCls = (db.scheduleStudio.classes || []).find(
+      (c) => c.name.toLocaleLowerCase('tr-TR') === key
+    );
+    if (stCls) stCls.studentCount = count;
+  }
+
+  // Zero out counts for classes whose rosters were cleared (only when roster had tracked students)
+  for (const exCls of db.examPanel.classes || []) {
+    const key = exCls.name.toLocaleLowerCase('tr-TR');
+    if (classCounts.has(key)) {
+      exCls.studentCount = classCounts.get(key).count;
+    }
+  }
+  for (const stCls of db.scheduleStudio.classes || []) {
+    const key = stCls.name.toLocaleLowerCase('tr-TR');
+    if (classCounts.has(key)) {
+      stCls.studentCount = classCounts.get(key).count;
+    }
+  }
+
+  // Recompute examPanel.courses[].studentCount when linked classes have roster counts
+  for (const course of db.examPanel.courses || []) {
+    if (!Array.isArray(course.classIds) || course.classIds.length === 0) continue;
+    const linked = (db.examPanel.classes || []).filter((c) => course.classIds.includes(c.id));
+    if (linked.length > 0 && linked.some((c) => classCounts.has(c.name.toLocaleLowerCase('tr-TR')))) {
+      const sum = linked.reduce((acc, c) => acc + (Number(c.studentCount) || 0), 0);
+      if (sum > 0) course.studentCount = sum;
+    }
+  }
 }
 
 app.post('/api/students', requireAuth, (req, res) => {
@@ -1922,7 +2653,7 @@ app.post('/api/students', requireAuth, (req, res) => {
     const studentNo = stripTcNumbers(item.studentNo || '').slice(0, 12);
     const fullName = stripTcNumbers(item.fullName || '');
     const className = String(item.className || '').trim().toLocaleUpperCase('tr-TR');
-    if (!studentNo || !fullName || !className) continue;
+    if (!studentNo || !fullName || !className || className.startsWith('UNDEFINED')) continue;
     const gradeMatch = className.match(/^([5678])/);
     const grade = item.grade ? String(item.grade).trim() : `${gradeMatch ? gradeMatch[1] : '8'}. Sınıf`;
 
@@ -1956,37 +2687,12 @@ app.post('/api/students', requireAuth, (req, res) => {
     }
   }
 
-  // Keep class studentCounts in examPanel.classes & scheduleStudio.classes automatically synced!
-  const classCounts = new Map();
-  db.students.forEach((s) => {
-    classCounts.set(s.className, (classCounts.get(s.className) || 0) + 1);
-  });
-  for (const [clsName, count] of classCounts.entries()) {
-    const gradeNum = clsName[0] || '8';
-    const exCls = (db.examPanel.classes || []).find(
-      (c) => c.name.toLocaleLowerCase('tr-TR') === clsName.toLocaleLowerCase('tr-TR')
-    );
-    if (exCls) {
-      exCls.studentCount = count;
-    } else {
-      db.examPanel.classes.push({
-        id: uid('ec'),
-        name: clsName,
-        grade: `${gradeNum}. Sınıf`,
-        studentCount: count,
-      });
-    }
-    const stCls = (db.scheduleStudio.classes || []).find(
-      (c) => c.name.toLocaleLowerCase('tr-TR') === clsName.toLocaleLowerCase('tr-TR')
-    );
-    if (stCls) {
-      stCls.studentCount = count;
-    }
-  }
+  syncClassStudentCountsAcrossEcosystem();
 
   broadcastSync(
     { kind: 'info', title: 'Öğrenci listesi güncellendi', body: `+${added} yeni, ${updated} güncellendi` },
-    req.dbUser.id
+    req.dbUser.id,
+    { academicOnly: true }
   );
   res.json({ added, updated, total: db.students.length });
 });
@@ -2009,6 +2715,7 @@ app.patch('/api/students/:id', requireAuth, (req, res) => {
   if (typeof frontRowPreferred === 'boolean') stu.frontRowPreferred = frontRowPreferred;
   if (specialNeedsNote !== undefined) stu.specialNeedsNote = stripTcNumbers(specialNeedsNote) || undefined;
   if (parentContactNote !== undefined) stu.parentContactNote = stripTcNumbers(parentContactNote) || undefined;
+  syncClassStudentCountsAcrossEcosystem();
   broadcastSync(null, req.dbUser.id);
   res.json({ student: stu });
 });
@@ -2018,6 +2725,7 @@ app.delete('/api/students/:id', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Öğrenci silme yetkiniz yok.' });
   }
   db.students = db.students.filter((s) => s.id !== req.params.id);
+  syncClassStudentCountsAcrossEcosystem();
   broadcastSync(null, req.dbUser.id);
   res.json({ ok: true });
 });
@@ -2029,7 +2737,12 @@ app.post('/api/students/clear-class', requireAuth, (req, res) => {
   const cls = String(req.body?.className || '').trim().toLocaleLowerCase('tr-TR');
   if (!cls) return res.status(400).json({ error: 'Şube belirtilmedi.' });
   db.students = db.students.filter((s) => s.className.toLocaleLowerCase('tr-TR') !== cls);
-  broadcastSync({ kind: 'info', title: `${req.body.className} şube listesi temizlendi` }, req.dbUser.id);
+  syncClassStudentCountsAcrossEcosystem();
+  broadcastSync(
+    { kind: 'info', title: `${req.body.className} şube listesi temizlendi` },
+    req.dbUser.id,
+    { academicOnly: true }
+  );
   res.json({ ok: true });
 });
 
@@ -2056,17 +2769,34 @@ app.post('/api/attendance', requireAuth, (req, res) => {
   }
   const normKind = kind === 'dyk' ? 'dyk' : 'lesson';
   const normPeriod = Number(period) || 1;
+  const normClassLower = String(className).trim().toLocaleLowerCase('tr-TR');
+  const normSourceId = sourceId ? String(sourceId).trim() : undefined;
+
   const totalStudents = db.students.filter(
-    (s) => s.className.toLocaleLowerCase('tr-TR') === String(className).trim().toLocaleLowerCase('tr-TR')
+    (s) => s.className.toLocaleLowerCase('tr-TR') === normClassLower
   ).length;
 
-  let rec = db.attendanceRecords.find(
-    (a) =>
-      a.date === date &&
-      a.period === normPeriod &&
-      a.kind === normKind &&
-      a.className.toLocaleLowerCase('tr-TR') === String(className).trim().toLocaleLowerCase('tr-TR')
-  );
+  let rec = db.attendanceRecords.find((a) => {
+    if (a.date !== date || a.kind !== normKind) return false;
+    if (a.className.toLocaleLowerCase('tr-TR') !== normClassLower) return false;
+    // If sourceId is provided (e.g. specific DYK course or quick slip), match by sourceId so separate courses never overwrite each other
+    if (normSourceId || a.sourceId) {
+      return a.sourceId === normSourceId && a.period === normPeriod;
+    }
+    return a.period === normPeriod;
+  });
+
+  if (
+    rec &&
+    rec.teacherId !== req.dbUser.id &&
+    req.user.role !== 'principal' &&
+    req.user.role !== 'admin' &&
+    !hasPerm(req.user, 'schedule_manage')
+  ) {
+    return res.status(403).json({
+      error: 'Başka bir öğretmenin kaydettiği yoklama kaydını yalnızca ilgili öğretmen veya okul idaresi güncelleyebilir.',
+    });
+  }
 
   const payload = {
     date: String(date),
@@ -2075,14 +2805,14 @@ app.post('/api/attendance', requireAuth, (req, res) => {
     className: String(className).trim(),
     subject: String(subject || 'Ders').trim(),
     kind: normKind,
-    sourceId: sourceId || undefined,
+    sourceId: normSourceId,
     teacherId: req.dbUser.id,
     teacherName: req.dbUser.name,
     totalStudents,
     absentStudentIds: Array.isArray(absentStudentIds) ? absentStudentIds : [],
     lateStudentIds: Array.isArray(lateStudentIds) ? lateStudentIds : [],
     excusedStudentIds: Array.isArray(excusedStudentIds) ? excusedStudentIds : [],
-    note: note ? String(note).trim() : undefined,
+    note: note ? stripTcNumbers(note) : undefined,
     updatedAt: new Date().toISOString(),
   };
 
@@ -2099,12 +2829,13 @@ app.post('/api/attendance', requireAuth, (req, res) => {
       title: `${payload.className} Yoklaması Kaydedildi`,
       body: `${payload.subject} • ${payload.absentStudentIds.length} yok, ${payload.lateStudentIds.length} geç`,
     },
-    req.dbUser.id
+    req.dbUser.id,
+    { academicOnly: true }
   );
   res.json({ attendance: rec });
 });
 
-// Duty / Admin Quick Student Slips (Geç Kağıdı, Revir, Erken Çıkış İzni)
+// Duty / Admin Quick Student Slips (Geç Kağıdı, Revir, Erken Çıkış İzni) — Strictly KVKK Academic Staff
 app.post('/api/student-logs', requireAuth, (req, res) => {
   if (!isAcademicStaffRole(req.user.role)) {
     return res.status(403).json({ error: 'Öğrenci işlem fişi oluşturma yetkiniz yok.' });
@@ -2120,8 +2851,8 @@ app.post('/api/student-logs', requireAuth, (req, res) => {
     studentName: stu.fullName,
     className: stu.className,
     type: ['late_slip', 'infirmary', 'early_leave', 'guidance_referral'].includes(type) ? type : 'late_slip',
-    date: date || now.toISOString().slice(0, 10),
-    time: time || now.toTimeString().slice(0, 5),
+    date: date || getTurkeyDateIso(now),
+    time: time || getTurkeyTimeHHMM(now),
     note: note ? stripTcNumbers(note) : undefined,
     recordedById: req.dbUser.id,
     recordedByName: req.dbUser.name,
@@ -2142,13 +2873,24 @@ app.post('/api/student-logs', requireAuth, (req, res) => {
           : 'Rehberlik Yönlendirme'
       }`,
     },
-    req.dbUser.id
+    req.dbUser.id,
+    { academicOnly: true }
   );
   res.json({ studentLog: entry });
 });
 
 app.delete('/api/student-logs/:id', requireAuth, (req, res) => {
   if (!isAcademicStaffRole(req.user.role)) return res.status(403).json({ error: 'Yetkiniz yok.' });
+  const target = db.studentLogs.find((l) => l.id === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Kayıt bulunamadı.' });
+  const canDelete =
+    target.recordedById === req.dbUser.id ||
+    req.user.role === 'principal' ||
+    req.user.role === 'admin' ||
+    hasPerm(req.user, 'schedule_manage');
+  if (!canDelete) {
+    return res.status(403).json({ error: 'Başkasının oluşturduğu öğrenci fişini yalnızca idare silebilir.' });
+  }
   db.studentLogs = db.studentLogs.filter((l) => l.id !== req.params.id);
   broadcastSync(null, req.dbUser.id);
   res.json({ ok: true });
@@ -2162,6 +2904,9 @@ app.put('/api/schedule-studio', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Ders Programı Stüdyosu yönetim yetkiniz yok.' });
   }
   const { scheduleStudio, lessons, bellSchedule, duties, notifyMessage } = req.body || {};
+  if (Array.isArray(duties) && !hasPerm(req.user, 'duty_manage')) {
+    return res.status(403).json({ error: 'Nöbet çizelgesini güncelleme yetkiniz yok.' });
+  }
   if (scheduleStudio && typeof scheduleStudio === 'object') {
     db.scheduleStudio = {
       classes: Array.isArray(scheduleStudio.classes) ? scheduleStudio.classes : db.scheduleStudio.classes,
@@ -2260,7 +3005,24 @@ function upsertQrToken(payload, actor) {
   return { token, created: true };
 }
 
+function canCreateQrKind(user, kind) {
+  if (hasPerm(user, 'qr_manage') || user.role === 'principal' || user.role === 'admin') return true;
+  if (kind === 'visitor_pass') return canManageVisitors(user);
+  if (kind === 'meeting_attendance') return hasPerm(user, 'meetings_manage');
+  if (kind === 'exam_envelope') return hasPerm(user, 'exams_manage');
+  if (kind === 'duty_checkin') return hasPerm(user, 'duty_manage');
+  if (kind === 'task_close' || kind === 'task_report_location') return hasPerm(user, 'tasks_assign');
+  if (kind === 'request_delivery') {
+    return hasPerm(user, 'requests_review') || (user.role === 'staff' && user.staffType === 'memur');
+  }
+  return false;
+}
+
 app.post('/api/qr/create', requireAuth, (req, res) => {
+  const kind = req.body?.kind || 'duty_checkin';
+  if (!canCreateQrKind(req.user, kind)) {
+    return res.status(403).json({ error: 'Bu işlem türü için QR onay kodu oluşturma yetkiniz yok.' });
+  }
   const { token, created } = upsertQrToken(req.body || {}, req.dbUser);
   if (created) {
     broadcastSync({ kind: 'info', title: 'QR Onay Kodu Hazır', body: token.label }, req.dbUser.id);
@@ -2272,6 +3034,10 @@ app.post('/api/qr/create', requireAuth, (req, res) => {
 
 app.post('/api/qr/ensure-batch', requireAuth, (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  const forbidden = items.find((item) => !canCreateQrKind(req.user, item?.kind || 'duty_checkin'));
+  if (forbidden) {
+    return res.status(403).json({ error: 'Toplu QR kod oluşturma yetkiniz yok.' });
+  }
   let anyCreated = false;
   const qrTokens = items.slice(0, 150).map((item) => {
     const { token, created } = upsertQrToken({ ...item, reuseExisting: true }, req.dbUser);
@@ -2295,7 +3061,7 @@ app.delete('/api/qr/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/qr/verify', requireAuth, (req, res) => {
+app.post('/api/qr/verify', requireAuth, qrVerifyLimiter, (req, res) => {
   const parsedCode = extractCleanQrCode(req.body?.code);
   if (!parsedCode) {
     return res.status(400).json({ error: 'Lütfen geçerli bir QR kodu okutun veya girin.' });
@@ -2363,6 +3129,13 @@ app.post('/api/qr/verify', requireAuth, (req, res) => {
     redirectUrl = '/meetings';
   } else if (token.kind === 'task_close') {
     const wo = token.targetId ? db.workOrders.find((w) => w.id === token.targetId) : null;
+    const canCloseTask =
+      hasPerm(req.user, 'tasks_assign') ||
+      (wo && wo.assignedToId === req.dbUser.id) ||
+      (req.user.role === 'staff' && (req.user.staffType === 'hizmetli' || req.user.staffType === 'memur'));
+    if (!canCloseTask) {
+      return res.status(403).json({ error: 'Saha iş emrini QR ile kapatma yetkiniz yok.' });
+    }
     if (wo) {
       wo.status = 'Çözüldü';
       wo.qrVerified = true;
@@ -2399,23 +3172,24 @@ app.post('/api/qr/verify', requireAuth, (req, res) => {
     }
   } else if (token.kind === 'visitor_pass') {
     const vis = token.targetId ? db.visitors.find((v) => v.id === token.targetId) : null;
-    const isGateGuard =
-      (req.user.role === 'staff' && req.user.staffType === 'guvenlik') ||
-      hasPerm(req.user, 'safety_manage');
+    const isGateGuard = canManageVisitors(req.user);
 
     if (vis) {
-      if (!vis.checkOutAt && (vis.qrVerified || (req.user.role === 'staff' && req.user.staffType === 'guvenlik'))) {
+      // Fix: First scan ALWAYS verifies entry; ONLY a second scan (when already qrVerified) by gate guard/admin checks visitor out
+      if (!vis.qrVerified && !vis.checkOutAt) {
         vis.qrVerified = true;
+        vis.verifiedByName = req.dbUser.name;
+        vis.verifiedAt = now;
+        actionTitle = isGateGuard ? 'Ziyaretçi Girişi QR ile Doğrulandı' : 'Ziyaretçi Görüşmesi Doğrulandı';
+        actionDetail = `${vis.fullName} (${vis.visitingPerson}) • Çıkışta güvenlik tarafından tekrar okutulduğunda kaydı kapatılır.`;
+      } else if (!vis.checkOutAt && isGateGuard) {
         vis.checkOutAt = now;
         vis.checkedOutByName = req.dbUser.name;
         actionTitle = 'Ziyaretçi Çıkışı QR ile Tamamlandı';
         actionDetail = `${vis.fullName} okuldan çıkış yaptı olarak kaydedildi.`;
-      } else if (!vis.qrVerified) {
-        vis.qrVerified = true;
-        vis.verifiedByName = req.dbUser.name;
-        vis.verifiedAt = now;
-        actionTitle = isGateGuard ? 'Ziyaretçi Geçişi Doğrulandı' : 'Ziyaretçi Görüşmesi Doğrulandı';
-        actionDetail = `${vis.fullName} (${vis.visitingPerson}) • Kapıda tekrar okutulduğunda çıkışı otomatik kapatılır.`;
+      } else if (!vis.checkOutAt) {
+        actionTitle = 'Ziyaretçi Girişi Zaten Doğrulanmış';
+        actionDetail = `${vis.fullName} • Çıkış işlemi kapı güvenlik görevlisi tarafından kapatılmalıdır.`;
       } else {
         actionTitle = 'Ziyaretçi Kaydı Zaten Kapatılmış';
         actionDetail = `${vis.fullName} çıkış kaydı mevcut.`;
@@ -2425,21 +3199,81 @@ app.post('/api/qr/verify', requireAuth, (req, res) => {
   } else if (token.kind === 'exam_envelope') {
     // targetId can be "<slotId>" or "<slotId>::<roomId>"
     const rawTarget = String(token.targetId || '');
-    const [slotId] = rawTarget.split('::');
+    const [slotId, roomId] = rawTarget.split('::');
     const slot = (db.examPanel.slots || []).find((s) => s.id === slotId);
-    if (slot) {
-      const flags = deriveTrackingFromStatus(slot.trackingStatus, slot.trackingFlags);
-      flags.questionsReady = true;
-      flags.printedAndSealed = true;
+    if (!slot) {
+      return res.status(404).json({ error: 'İlgili sınav oturumu bulunamadı.' });
+    }
+    const course = (db.examPanel.courses || []).find((c) => c.id === slot.courseId);
+    const canHandleEnvelope =
+      hasPerm(req.user, 'exams_manage') ||
+      (slot.invigilatorIds || []).includes(req.dbUser.id) ||
+      course?.ownerTeacherId === req.dbUser.id ||
+      (course?.teacherIds || []).includes(req.dbUser.id);
+    if (!canHandleEnvelope) {
+      return res.status(403).json({
+        error: 'Sınav zarfı teslim/iade onayı yalnızca sınav komisyonu veya bu sınavın gözetmeni tarafından yapılabilir.',
+      });
+    }
+
+    const flags = deriveTrackingFromStatus(slot.trackingStatus, slot.trackingFlags);
+    flags.questionsReady = true;
+    flags.printedAndSealed = true;
+
+    const allRoomIds =
+      Array.isArray(slot.allocations) && slot.allocations.length > 0
+        ? slot.allocations.map((a) => a.roomId)
+        : Array.isArray(slot.roomIds) && slot.roomIds.length > 0
+        ? slot.roomIds
+        : [];
+
+    if (roomId && allRoomIds.length > 1) {
+      // Multi-room exam: track each room's envelope independently so Room 2 pickup never marks the whole exam as Returned!
+      const roomMap = { ...(flags.roomStatuses || {}) };
+      const rs = roomMap[roomId] || { delivered: false, returned: false };
+      if (!rs.delivered) {
+        roomMap[roomId] = {
+          ...rs,
+          delivered: true,
+          deliveredAt: now,
+          deliveredBy: req.dbUser.name,
+        };
+        actionTitle = '1. Aşama: Salon Zarfı Gözetmene Teslim Edildi';
+        actionDetail = `${token.label} • Teslim Alan/Onaylayan: ${req.dbUser.name}`;
+      } else if (!rs.returned) {
+        roomMap[roomId] = {
+          ...rs,
+          returned: true,
+          returnedAt: now,
+          returnedBy: req.dbUser.name,
+        };
+        actionTitle = '2. Aşama: Salon Cevap Zarfı İdareye İade Alındı';
+        actionDetail = `${token.label} • İade Kaydı: ${req.dbUser.name}`;
+      } else {
+        actionTitle = 'Salon Zarfı Teslim & İade Döngüsü Tamamlanmış';
+        actionDetail = `${token.label} • Teslim: ${rs.deliveredBy || '-'} / İade: ${rs.returnedBy || '-'}`;
+      }
+      flags.roomStatuses = roomMap;
+      const deliveredCount = allRoomIds.filter((rid) => roomMap[rid]?.delivered).length;
+      const returnedCount = allRoomIds.filter((rid) => roomMap[rid]?.returned).length;
+      if (deliveredCount > 0) {
+        flags.deliveredToInvigilator = true;
+        flags.qrVerifiedAt = flags.qrVerifiedAt || now;
+        flags.qrVerifiedBy = flags.qrVerifiedBy || req.dbUser.name;
+      }
+      if (returnedCount >= allRoomIds.length) {
+        flags.returnedToOffice = true;
+        flags.qrReturnedAt = now;
+        flags.qrReturnedBy = req.dbUser.name;
+      }
+    } else {
       if (!flags.deliveredToInvigilator) {
-        // Stage 1: Envelope handed over to invigilator before exam
         flags.deliveredToInvigilator = true;
         flags.qrVerifiedAt = now;
         flags.qrVerifiedBy = req.dbUser.name;
         actionTitle = '1. Aşama: Sınav Zarfı Gözetmene Teslim Edildi';
         actionDetail = `${token.label} • Teslim Alan/Onaylayan: ${req.dbUser.name}`;
       } else if (!flags.returnedToOffice) {
-        // Stage 2: Answer envelope returned back to administration after exam
         flags.returnedToOffice = true;
         flags.qrReturnedAt = now;
         flags.qrReturnedBy = req.dbUser.name;
@@ -2449,13 +3283,21 @@ app.post('/api/qr/verify', requireAuth, (req, res) => {
         actionTitle = 'Sınav Zarfı Teslim & İade Döngüsü Tamamlanmış';
         actionDetail = `${token.label} • Teslim: ${flags.qrVerifiedBy || '-'} / İade: ${flags.qrReturnedBy || '-'}`;
       }
-      flags.updatedAt = now;
-      slot.trackingFlags = flags;
-      slot.trackingStatus = deriveStatusFromFlags(flags);
     }
+
+    flags.updatedAt = now;
+    slot.trackingFlags = flags;
+    slot.trackingStatus = deriveStatusFromFlags(flags);
     redirectUrl = '/exams';
   } else if (token.kind === 'request_delivery') {
+    const canDeliver =
+      hasPerm(req.user, 'requests_review') || (req.user.role === 'staff' && req.user.staffType === 'memur');
     const rq = token.targetId ? db.requests.find((r) => r.id === token.targetId) : null;
+    if (!canDeliver && (!rq || rq.requesterId !== req.dbUser.id || rq.status !== 'Onaylandı')) {
+      return res.status(403).json({
+        error: 'Talep teslim onayı yalnızca onaylanmış taleplerde yetkili personel veya talep sahibi tarafından yapılabilir.',
+      });
+    }
     if (rq) {
       rq.status = 'Tamamlandı';
       rq.qrVerified = true;
@@ -2502,7 +3344,7 @@ app.post('/api/qr/verify', requireAuth, (req, res) => {
 // EXAM PANEL (GRANULAR + REAL-TIME SYNCED ENDPOINTS)
 // ============================================================================
 
-app.put('/api/exam-panel', requireAuth, async (req, res) => {
+app.put('/api/exam-panel', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'exams_manage')) {
     return res.status(403).json({ error: 'Sınav Panosu yönetim yetkiniz yok.' });
   }
@@ -2519,7 +3361,8 @@ app.put('/api/exam-panel', requireAuth, async (req, res) => {
           body: `${req.dbUser.name} tarafından güncellendi`,
         }
       : null,
-    req.dbUser.id
+    req.dbUser.id,
+    { academicOnly: true }
   );
   res.json({ examPanel: db.examPanel });
 });
@@ -2548,7 +3391,22 @@ app.put('/api/exams/availability', requireAuth, (req, res) => {
   res.json({ availability: db.examPanel.availability });
 });
 
-// 5-Stage Tracking Endpoint (open to managers AND teachers assigned to that exam/course)
+// 5-Stage Tracking Endpoint (open to managers AND teachers assigned to that exam/course, strict allowlist)
+const ALLOWED_TRACKING_FLAG_KEYS = [
+  'questionsReady',
+  'printedAndSealed',
+  'deliveredToInvigilator',
+  'returnedToOffice',
+  'eOkulEntered',
+];
+const VALID_TRACKING_STATUSES = new Set([
+  'Planlandı',
+  'Hazır',
+  'Zarf Teslim Edildi',
+  'İdareye İade',
+  'e-Okul Girildi',
+]);
+
 app.patch('/api/exams/slots/:slotId/tracking', requireAuth, (req, res) => {
   const slot = (db.examPanel.slots || []).find((s) => s.id === req.params.slotId);
   if (!slot) return res.status(404).json({ error: 'Sınav oturumu bulunamadı.' });
@@ -2567,19 +3425,26 @@ app.patch('/api/exams/slots/:slotId/tracking', requireAuth, (req, res) => {
   const { flagsPatch, trackingStatus } = req.body || {};
   const currentFlags = deriveTrackingFromStatus(slot.trackingStatus, slot.trackingFlags);
   if (flagsPatch && typeof flagsPatch === 'object') {
+    const safePatch = {};
+    for (const k of ALLOWED_TRACKING_FLAG_KEYS) {
+      if (typeof flagsPatch[k] === 'boolean') safePatch[k] = flagsPatch[k];
+    }
     const nextFlags = {
       ...currentFlags,
-      ...flagsPatch,
+      ...safePatch,
       updatedAt: new Date().toISOString(),
     };
     slot.trackingFlags = nextFlags;
     slot.trackingStatus = deriveStatusFromFlags(nextFlags);
-  } else if (trackingStatus) {
+  } else if (trackingStatus && VALID_TRACKING_STATUSES.has(trackingStatus)) {
     slot.trackingStatus = trackingStatus;
     slot.trackingFlags = {
+      ...currentFlags,
       ...deriveTrackingFromStatus(trackingStatus),
       updatedAt: new Date().toISOString(),
     };
+  } else {
+    return res.status(400).json({ error: 'Geçersiz evrak takip durumu.' });
   }
 
   broadcastSync(null, req.dbUser.id);
@@ -2587,7 +3452,7 @@ app.patch('/api/exams/slots/:slotId/tracking', requireAuth, (req, res) => {
 });
 
 // Publish Term & Push Notify Involved Teachers
-app.post('/api/exams/terms/:termId/publish', requireAuth, async (req, res) => {
+app.post('/api/exams/terms/:termId/publish', requireAuth, (req, res) => {
   if (!hasPerm(req.user, 'exams_manage')) {
     return res.status(403).json({ error: 'Sınav programını yayınlama yetkiniz yok.' });
   }
@@ -2613,12 +3478,13 @@ app.post('/api/exams/terms/:termId/publish', requireAuth, async (req, res) => {
       title: `Sınav Programı Yayınlandı (${term.versionLabel})`,
       body: term.title,
     },
-    req.dbUser.id
+    req.dbUser.id,
+    { academicOnly: true }
   );
 
   const pushTargets = Array.from(notifyTeacherIds).filter((id) => id !== req.dbUser.id);
   if (pushTargets.length > 0) {
-    await sendWebPush(pushTargets, {
+    queueWebPush(pushTargets, {
       title: 'Sınav & Gözetmenlik Programı Yayınlandı',
       body: `${term.title} (${term.versionLabel}) — Görevlerinizi görüntüleyin.`,
       url: '/exams',
@@ -2640,21 +3506,27 @@ app.post('/api/exams/sync-from-schedule', requireAuth, (req, res) => {
 
   const classMap = new Map(panel.classes.map((c) => [c.name.toLocaleLowerCase('tr-TR'), c]));
   const roomMap = new Map(panel.rooms.map((r) => [r.name.toLocaleLowerCase('tr-TR'), r]));
+  const rosterCountMap = new Map();
+  for (const stu of db.students || []) {
+    const key = String(stu.className || '').trim().toLocaleLowerCase('tr-TR');
+    if (key) rosterCountMap.set(key, (rosterCountMap.get(key) || 0) + 1);
+  }
 
   for (const les of db.lessons) {
     const clsName = String(les.className || '').trim();
-    if (clsName && !classMap.has(clsName.toLocaleLowerCase('tr-TR'))) {
+    const clsKey = clsName.toLocaleLowerCase('tr-TR');
+    if (clsName && !classMap.has(clsKey)) {
       const gradeMatch = clsName.match(/^([5678])/);
       const grade = gradeMatch ? `${gradeMatch[1]}. Sınıf` : '8. Sınıf';
       const newCls = {
         id: uid('ec'),
         name: clsName,
         grade,
-        studentCount: 28,
+        studentCount: rosterCountMap.get(clsKey) || 28,
         homeroomName: les.room && les.room !== '-' ? les.room : undefined,
       };
       panel.classes.push(newCls);
-      classMap.set(clsName.toLocaleLowerCase('tr-TR'), newCls);
+      classMap.set(clsKey, newCls);
       addedClasses++;
     }
 
@@ -2722,7 +3594,8 @@ app.post('/api/exams/sync-from-schedule', requireAuth, (req, res) => {
         name: entry.subject,
         grade: entry.grade,
         classIds,
-        commonGroup: classIds.length > 1 ? `${entry.grade} Ortak` : undefined,
+        // Include subject name in commonGroup so different subjects in the same grade never collide
+        commonGroup: classIds.length > 1 ? `${entry.grade} - ${entry.subject}` : undefined,
         durationMin: 40,
         studentCount: studentCount || 28,
         ownerTeacherId: teacherIds[0],
@@ -2740,7 +3613,8 @@ app.post('/api/exams/sync-from-schedule', requireAuth, (req, res) => {
       title: 'Ders programından sınav verileri çekildi',
       body: `+${addedClasses} şube, +${addedRooms} derslik, +${addedCourses} sınav dersi`,
     },
-    req.dbUser.id
+    req.dbUser.id,
+    { academicOnly: true }
   );
   res.json({ addedClasses, addedRooms, addedCourses, examPanel: db.examPanel });
 });
@@ -2754,6 +3628,18 @@ if (fs.existsSync(DIST_DIR)) {
     res.sendFile(path.join(DIST_DIR, 'index.html'));
   });
 }
+
+// Global JSON error handler (prevents raw HTML stack traces on malformed JSON / 413 / async errors)
+app.use((err, _req, res, _next) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    return res.status(413).json({ error: 'Gönderilen dosya veya veri boyutu çok büyük (maks. 10 MB).' });
+  }
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Geçersiz istek biçimi (JSON).' });
+  }
+  console.error('[API Error]', err);
+  res.status(err?.status || 500).json({ error: 'Sunucu tarafında beklenmeyen bir hata oluştu.' });
+});
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Turgut Ozal API listening on http://127.0.0.1:${PORT}`);

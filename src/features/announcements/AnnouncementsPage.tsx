@@ -6,6 +6,7 @@ import {
   Eye,
   Megaphone,
   Paperclip,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -25,7 +26,12 @@ import {
 import { useApp } from '@/context/AppContext';
 import { Announcement, AnnouncementAudience, AnnouncementPriority } from '@/types';
 import { formatRelativeTime } from '@/utils/format';
-import { AttachmentPayload, readAttachmentFile } from '@/utils/imageCompressor';
+import {
+  AttachmentPayload,
+  downloadAttachmentSafely,
+  openAttachmentSafely,
+  readAttachmentFile,
+} from '@/utils/imageCompressor';
 import { hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
 type FilterTab = 'all' | 'urgent' | 'admin' | 'teachers' | 'staff' | 'department';
@@ -52,6 +58,7 @@ export const AnnouncementsPage: React.FC = () => {
     state,
     currentUser,
     createAnnouncement,
+    updateAnnouncement,
     markAnnouncementRead,
     deleteAnnouncement,
     confirmAction,
@@ -60,9 +67,9 @@ export const AnnouncementsPage: React.FC = () => {
   const [filter, setFilter] = useState<FilterTab>('all');
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
-  const [receiptTarget, setReceiptTarget] = useState<Announcement | null>(null);
+  const [receiptTargetId, setReceiptTargetId] = useState<string | null>(null);
 
-  // Form states
+  // Create form states
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [priority, setPriority] = useState<AnnouncementPriority>('normal');
@@ -70,6 +77,19 @@ export const AnnouncementsPage: React.FC = () => {
   const [departmentName, setDepartmentName] = useState('');
   const [attachment, setAttachment] = useState<AttachmentPayload | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Edit modal states
+  const [editTarget, setEditTarget] = useState<Announcement | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [editPriority, setEditPriority] = useState<AnnouncementPriority>('normal');
+  const [editSaving, setEditSaving] = useState(false);
+
+  const receiptTarget = useMemo(
+    () => (receiptTargetId ? state.announcements.find((a) => a.id === receiptTargetId) || null : null),
+    [receiptTargetId, state.announcements]
+  );
 
   const filtered = useMemo(() => {
     if (!currentUser) return [];
@@ -126,24 +146,56 @@ export const AnnouncementsPage: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !content.trim()) return;
-    await createAnnouncement({
-      title: title.trim(),
-      content: content.trim(),
-      priority,
-      audience,
-      departmentName: audience === 'department' ? departmentName.trim() || 'Genel Zümre' : undefined,
-      attachmentName: attachment?.name || undefined,
-      attachmentDataUrl: attachment?.dataUrl || undefined,
-      attachmentMime: attachment?.mime || undefined,
-    });
-    setTitle('');
-    setContent('');
-    setPriority('normal');
-    setAudience('all');
-    setDepartmentName('');
-    setAttachment(null);
-    setCreateOpen(false);
+    if (!title.trim() || !content.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await createAnnouncement({
+        title: title.trim(),
+        content: content.trim(),
+        priority,
+        audience,
+        departmentName: audience === 'department' ? departmentName.trim() || 'Genel Zümre' : undefined,
+        attachmentName: attachment?.name || undefined,
+        attachmentDataUrl: attachment?.dataUrl || undefined,
+        attachmentMime: attachment?.mime || undefined,
+      });
+      setTitle('');
+      setContent('');
+      setPriority('normal');
+      setAudience('all');
+      setDepartmentName('');
+      setAttachment(null);
+      setCreateOpen(false);
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openEditModal = (ann: Announcement) => {
+    setEditTarget(ann);
+    setEditTitle(ann.title);
+    setEditContent(ann.content);
+    setEditPriority(ann.priority);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget || !editTitle.trim() || !editContent.trim() || editSaving) return;
+    setEditSaving(true);
+    try {
+      await updateAnnouncement(editTarget.id, {
+        title: editTitle.trim(),
+        content: editContent.trim(),
+        priority: editPriority,
+      });
+      setEditTarget(null);
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   return (
@@ -206,27 +258,39 @@ export const AnnouncementsPage: React.FC = () => {
                       <GlassBadge variant="warning">Onay Bekliyor</GlassBadge>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {formatRelativeTime(ann.createdAt)}
                     </span>
                     {canCreate && (
-                      <button
-                        type="button"
-                        aria-label="Duyuruyu Sil"
-                        onClick={async () => {
-                          const ok = await confirmAction({
-                            title: 'Duyuruyu Sil',
-                            message: `"${ann.title}" duyurusunu silmek istediğinize emin misiniz?`,
-                            confirmLabel: 'Sil',
-                            danger: true,
-                          });
-                          if (ok) deleteAnnouncement(ann.id);
-                        }}
-                        className="p-1.5 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Duyuruyu Düzenle"
+                          title="Düzenle"
+                          onClick={() => openEditModal(ann)}
+                          className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Duyuruyu Sil"
+                          title="Sil"
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Duyuruyu Sil',
+                              message: `"${ann.title}" duyurusunu silmek istediğinize emin misiniz?`,
+                              confirmLabel: 'Sil',
+                              danger: true,
+                            });
+                            if (ok) await deleteAnnouncement(ann.id);
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-[var(--semantic-danger-bg)] text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -239,30 +303,41 @@ export const AnnouncementsPage: React.FC = () => {
                 {(ann.attachmentName || ann.attachmentDataUrl) && (
                   <div className="mt-3 space-y-2">
                     {ann.attachmentDataUrl && ann.attachmentMime?.startsWith('image/') && (
-                      <a
-                        href={ann.attachmentDataUrl}
-                        download={ann.attachmentName || 'duyuru-eki.jpg'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block w-fit"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openAttachmentSafely(
+                            ann.attachmentDataUrl!,
+                            ann.attachmentName || 'duyuru-eki.jpg',
+                            ann.attachmentMime
+                          )
+                        }
+                        className="block w-fit cursor-pointer text-left"
+                        title="Görseli yeni sekmede aç"
                       >
                         <img
                           src={ann.attachmentDataUrl}
                           alt={ann.attachmentName || 'Duyuru görseli'}
                           className="max-h-48 rounded-2xl border border-[var(--border-glass)] object-contain"
                         />
-                      </a>
+                      </button>
                     )}
                     {ann.attachmentDataUrl ? (
-                      <a
-                        href={ann.attachmentDataUrl}
-                        download={ann.attachmentName || 'duyuru-eki'}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadAttachmentSafely(
+                            ann.attachmentDataUrl!,
+                            ann.attachmentName || 'duyuru-eki',
+                            ann.attachmentMime
+                          )
+                        }
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
                         <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)] shrink-0" />
                         <span className="truncate max-w-[240px]">{ann.attachmentName || 'Ek Dosya'}</span>
                         <Download className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" />
-                      </a>
+                      </button>
                     ) : (
                       <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-pill text-xs font-medium">
                         <Paperclip className="w-3.5 h-3.5 text-[var(--semantic-info)]" />
@@ -293,7 +368,7 @@ export const AnnouncementsPage: React.FC = () => {
                     {canCreate && (
                       <button
                         type="button"
-                        onClick={() => setReceiptTarget(ann)}
+                        onClick={() => setReceiptTargetId(ann.id)}
                         className="min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold cursor-pointer tabular-nums"
                       >
                         <Eye className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
@@ -308,7 +383,7 @@ export const AnnouncementsPage: React.FC = () => {
                 {canCreate && (
                   <button
                     type="button"
-                    onClick={() => setReceiptTarget(ann)}
+                    onClick={() => setReceiptTargetId(ann.id)}
                     className="mt-3 w-full text-left cursor-pointer"
                     title="Okuyanlar / Okumayanlar detayını aç"
                   >
@@ -448,8 +523,58 @@ export const AnnouncementsPage: React.FC = () => {
             <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary" disabled={uploadingFile}>
-              Yayınla
+            <GlassButton type="submit" variant="primary" disabled={uploadingFile || submitting}>
+              {submitting ? 'Yayınlanıyor...' : 'Yayınla'}
+            </GlassButton>
+          </div>
+        </form>
+      </GlassModal>
+
+      {/* Edit Announcement Modal */}
+      <GlassModal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title="Duyuruyu Düzenle"
+        subtitle="Değişiklikler tüm cihazlarda anında güncellenir"
+      >
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <div>
+            <label className={labelClass}>Duyuru Başlığı</label>
+            <input
+              type="text"
+              required
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Öncelik</label>
+            <select
+              value={editPriority}
+              onChange={(e) => setEditPriority(e.target.value as AnnouncementPriority)}
+              className={inputClass}
+            >
+              <option value="normal">Normal</option>
+              <option value="urgent">Acil</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>İçerik</label>
+            <textarea
+              required
+              rows={4}
+              value={editContent}
+              onChange={(e) => setEditContent(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <GlassButton type="button" variant="ghost" onClick={() => setEditTarget(null)}>
+              Vazgeç
+            </GlassButton>
+            <GlassButton type="submit" variant="primary" disabled={editSaving}>
+              {editSaving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}
             </GlassButton>
           </div>
         </form>
@@ -458,7 +583,7 @@ export const AnnouncementsPage: React.FC = () => {
       {/* Read Receipts Detail Modal */}
       <GlassModal
         open={Boolean(receiptTarget)}
-        onClose={() => setReceiptTarget(null)}
+        onClose={() => setReceiptTargetId(null)}
         title="Okundu Takibi Detayı"
         subtitle={receiptTarget?.title}
       >

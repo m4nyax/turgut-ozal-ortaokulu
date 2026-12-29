@@ -62,7 +62,9 @@ export const QuickSearchModal: React.FC<{
   const pages = useMemo(
     () => [
       { to: '/', label: 'Genel Bakış', icon: LayoutDashboard },
-      { to: '/exams', label: 'Sınav Panosu', icon: ClipboardCheck },
+      ...(isAcademic
+        ? [{ to: '/exams', label: currentUser?.role === 'teacher' ? 'Sınav Görevlerim' : 'Sınav Panosu', icon: ClipboardCheck }]
+        : []),
       { to: '/schedule', label: 'Ders Programı & Nöbet', icon: CalendarDays },
       ...(isAcademic
         ? [{ to: '/students', label: 'Öğrenci Listeleri', icon: GraduationCap }]
@@ -79,7 +81,7 @@ export const QuickSearchModal: React.FC<{
         : []),
       { to: '/settings', label: 'Ayarlar', icon: Settings },
     ],
-    [canStaffManage, isAcademic]
+    [canStaffManage, isAcademic, currentUser?.role]
   );
 
   const q = query.trim().toLocaleLowerCase('tr-TR');
@@ -90,7 +92,7 @@ export const QuickSearchModal: React.FC<{
   );
 
   const matchedRecords = useMemo(() => {
-    if (!q) return [];
+    if (!q || !currentUser) return [];
     const out: {
       key: string;
       title: string;
@@ -134,37 +136,45 @@ export const QuickSearchModal: React.FC<{
           });
         }
       });
+
+      state.examPanel.courses.forEach((c) => {
+        if (
+          c.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          (c.code && c.code.toLocaleLowerCase('tr-TR').includes(q)) ||
+          (c.grade && c.grade.toLocaleLowerCase('tr-TR').includes(q))
+        ) {
+          out.push({
+            key: `ec-${c.id}`,
+            title: `${c.code ? `${c.code} — ` : ''}${c.name}`,
+            subtitle: `${c.grade || 'Sınav Dersi'} • ${c.studentCount} öğrenci`,
+            to: '/exams',
+            kind: 'exam',
+          });
+        }
+      });
+
+      state.examPanel.rooms.forEach((r) => {
+        if (r.name.toLocaleLowerCase('tr-TR').includes(q)) {
+          const cap = Math.max(1, (Number(r.rows) || 1) * (Number(r.cols) || 1));
+          out.push({
+            key: `er-${r.id}`,
+            title: r.name,
+            subtitle: `${r.floor} • Sınav Kapasitesi: ${cap}`,
+            to: '/exams',
+            kind: 'room',
+          });
+        }
+      });
     }
 
-    state.examPanel.courses.forEach((c) => {
+    state.announcements.forEach((a) => {
       if (
-        c.name.toLocaleLowerCase('tr-TR').includes(q) ||
-        (c.code && c.code.toLocaleLowerCase('tr-TR').includes(q)) ||
-        (c.grade && c.grade.toLocaleLowerCase('tr-TR').includes(q))
+        a.audience === 'admin' &&
+        currentUser.role !== 'principal' &&
+        currentUser.role !== 'admin'
       ) {
-        out.push({
-          key: `ec-${c.id}`,
-          title: `${c.code ? `${c.code} — ` : ''}${c.name}`,
-          subtitle: `${c.grade || 'Sınav Dersi'} • ${c.studentCount} öğrenci`,
-          to: '/exams',
-          kind: 'exam',
-        });
+        return;
       }
-    });
-
-    state.examPanel.rooms.forEach((r) => {
-      if (r.name.toLocaleLowerCase('tr-TR').includes(q)) {
-        out.push({
-          key: `er-${r.id}`,
-          title: r.name,
-          subtitle: `${r.floor} • Sınav Kapasitesi: ${r.examCapacity}`,
-          to: '/exams',
-          kind: 'room',
-        });
-      }
-    });
-
-    state.announcements.slice(0, 20).forEach((a) => {
       if (a.title.toLocaleLowerCase('tr-TR').includes(q)) {
         out.push({
           key: `ann-${a.id}`,
@@ -176,7 +186,7 @@ export const QuickSearchModal: React.FC<{
       }
     });
 
-    state.workOrders.slice(0, 20).forEach((w) => {
+    state.workOrders.forEach((w) => {
       if (
         w.title.toLocaleLowerCase('tr-TR').includes(q) ||
         w.location.toLocaleLowerCase('tr-TR').includes(q)
@@ -192,7 +202,7 @@ export const QuickSearchModal: React.FC<{
     });
 
     return out.slice(0, 12);
-  }, [q, state, isAcademic]);
+  }, [q, state, isAcademic, currentUser]);
 
   const iconFor = (kind: string) => {
     if (kind === 'user') return Users;

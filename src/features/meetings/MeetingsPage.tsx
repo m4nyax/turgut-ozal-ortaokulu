@@ -70,6 +70,10 @@ export const MeetingsPage: React.FC = () => {
   const [time, setTime] = useState('15:15');
   const [location, setLocation] = useState('Konferans Salonu');
   const [agendaText, setAgendaText] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const normalizeClassKey = (raw: string) =>
+    (raw || '').trim().replace('/', '-').toLocaleLowerCase('tr-TR');
 
   const allClasses = useMemo(() => {
     const normalizeClass = (raw: string) => raw.trim().replace('/', '-').toLocaleUpperCase('tr-TR');
@@ -112,27 +116,34 @@ export const MeetingsPage: React.FC = () => {
     setStudentNoteByMeeting((prev) => ({ ...prev, [meetingId]: '' }));
   };
 
-  const handleCreateMeeting = (e: React.FormEvent) => {
+  const handleCreateMeeting = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !date.trim()) return;
+    if (!title.trim() || !date.trim() || creating) return;
     const agenda = agendaText
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
-    createMeeting({
-      title,
-      group,
-      targetClassName: targetClassName || undefined,
-      date,
-      time,
-      location,
-      agenda: agenda.length > 0 ? agenda : ['Genel değerlendirme ve gündem maddeleri'],
-    });
-    setTitle('');
-    setTargetClassName('');
-    setDate('');
-    setAgendaText('');
-    setCreateOpen(false);
+    setCreating(true);
+    try {
+      await createMeeting({
+        title,
+        group,
+        targetClassName: targetClassName || undefined,
+        date,
+        time,
+        location,
+        agenda: agenda.length > 0 ? agenda : ['Genel değerlendirme ve gündem maddeleri'],
+      });
+      setTitle('');
+      setTargetClassName('');
+      setDate('');
+      setAgendaText('');
+      setCreateOpen(false);
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -158,9 +169,7 @@ export const MeetingsPage: React.FC = () => {
         const doneCount = meeting.actionItems.filter((a) => a.completed).length;
         const classStudents = meeting.targetClassName
           ? (state.students || []).filter(
-              (s) =>
-                s.className.toLocaleLowerCase('tr-TR') ===
-                meeting.targetClassName!.toLocaleLowerCase('tr-TR')
+              (s) => normalizeClassKey(s.className) === normalizeClassKey(meeting.targetClassName!)
             )
           : state.students || [];
 
@@ -229,25 +238,29 @@ export const MeetingsPage: React.FC = () => {
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       {meeting.status === 'Yaklaşan' ? 'Tamamlandı Yap' : 'Yaklaşan Yap'}
                     </GlassButton>
-                    <GlassButton
-                      size="sm"
-                      variant="primary"
-                      onClick={() =>
-                        setQrMeeting({
-                          open: true,
-                          mode: 'generate',
-                          id: meeting.id,
-                          label: `Toplantı Yoklaması: ${meeting.title}`,
-                        })
-                      }
-                    >
-                      <QrCode className="w-3.5 h-3.5" /> QR Yoklama Ekranı
-                    </GlassButton>
+                    {meeting.status !== 'Tamamlandı' && (
+                      <GlassButton
+                        size="sm"
+                        variant="primary"
+                        onClick={() =>
+                          setQrMeeting({
+                            open: true,
+                            mode: 'generate',
+                            id: meeting.id,
+                            label: `Toplantı Yoklaması: ${meeting.title}`,
+                          })
+                        }
+                      >
+                        <QrCode className="w-3.5 h-3.5" /> QR Yoklama Ekranı
+                      </GlassButton>
+                    )}
                   </>
                 ) : (meeting.attendees || []).some((a) => a.userId === currentUser.id) ? (
                   <GlassBadge variant="success">
                     <CheckCircle2 className="w-3 h-3" /> Yoklamada Kayıtlısınız
                   </GlassBadge>
+                ) : meeting.status === 'Tamamlandı' ? (
+                  <GlassBadge variant="default">Toplantı Tamamlandı</GlassBadge>
                 ) : (
                   <GlassButton
                     size="sm"
@@ -453,7 +466,15 @@ export const MeetingsPage: React.FC = () => {
                         {mgmt && (
                           <button
                             type="button"
-                            onClick={() => deleteMeetingStudentNote(meeting.id, sn.id)}
+                            onClick={async () => {
+                              const ok = await confirmAction({
+                                title: 'Öğrenci Notunu Sil',
+                                message: `${sn.studentName} adlı öğrenciye ait ŞÖK notunu silmek istediğinize emin misiniz?`,
+                                confirmLabel: 'Sil',
+                                danger: true,
+                              });
+                              if (ok) await deleteMeetingStudentNote(meeting.id, sn.id);
+                            }}
                             className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--semantic-danger)] cursor-pointer shrink-0"
                             aria-label="Öğrenci Notunu Sil"
                           >

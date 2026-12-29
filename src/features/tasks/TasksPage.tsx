@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Camera, CheckCircle2, Plus, Printer, QrCode, Trash2, Wrench } from 'lucide-react';
+import { Camera, CheckCircle2, Plus, Printer, QrCode, Trash2, Wrench, X } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
 import {
   EmptyState,
@@ -56,6 +56,7 @@ export const TasksPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [closeModalOrder, setCloseModalOrder] = useState<WorkOrder | null>(null);
   const [closingNote, setClosingNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [qrOrder, setQrOrder] = useState<{
     open: boolean;
     id?: string;
@@ -121,37 +122,52 @@ export const TasksPage: React.FC = () => {
       notify('Fotoğraf işlenemedi', 'Lütfen başka bir görsel deneyin.', 'normal', 'warning');
     } finally {
       setCompressing(false);
+      e.target.value = '';
     }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !location.trim()) return;
-    await createWorkOrder({
-      title: title.trim(),
-      category,
-      location: location.trim(),
-      description: description.trim() || 'Detay eklenmedi.',
-      priority,
-      photoDataUrl,
-    });
-    setTitle('');
-    setLocation('');
-    setDescription('');
-    setPriority('Normal');
-    setPhotoDataUrl(undefined);
-    setCreateOpen(false);
+    if (!title.trim() || !location.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await createWorkOrder({
+        title: title.trim(),
+        category,
+        location: location.trim(),
+        description: description.trim() || 'Detay eklenmedi.',
+        priority,
+        photoDataUrl,
+      });
+      setTitle('');
+      setLocation('');
+      setDescription('');
+      setPriority('Normal');
+      setPhotoDataUrl(undefined);
+      setCreateOpen(false);
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleResolveSubmit = (e: React.FormEvent) => {
+  const handleResolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!closeModalOrder) return;
-    updateWorkOrder(closeModalOrder.id, {
-      status: 'Çözüldü',
-      closingNote: closingNote.trim() || `${currentUser.name} tarafından çözüldü.`,
-    });
-    setCloseModalOrder(null);
-    setClosingNote('');
+    if (!closeModalOrder || submitting) return;
+    setSubmitting(true);
+    try {
+      await updateWorkOrder(closeModalOrder.id, {
+        status: 'Çözüldü',
+        closingNote: closingNote.trim() || `${currentUser.name} tarafından çözüldü.`,
+      });
+      setCloseModalOrder(null);
+      setClosingNote('');
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handlePrintLocationLabels = async () => {
@@ -173,7 +189,7 @@ export const TasksPage: React.FC = () => {
         label: loc,
       }))
     );
-    await printQrPostersA4(
+    const opened = await printQrPostersA4(
       tokens.map((t) => ({
         code: t.code,
         url: buildQrDeepLink(t.code),
@@ -184,6 +200,14 @@ export const TasksPage: React.FC = () => {
       })),
       { cardsPerPage: 4 }
     );
+    if (!opened) {
+      notify(
+        'Yazdırma penceresi engellendi',
+        'Tarayıcı açılır pencere (pop-up) iznini açıp tekrar deneyin.',
+        'normal',
+        'warning'
+      );
+    }
   };
 
   return (
@@ -326,7 +350,16 @@ export const TasksPage: React.FC = () => {
                     <select
                       value={wo.assignedToId || ''}
                       onChange={(e) => {
-                        const staff = supportStaff.find((s) => s.id === e.target.value);
+                        const val = e.target.value;
+                        if (!val) {
+                          updateWorkOrder(wo.id, {
+                            assignedToId: '',
+                            assignedToName: '',
+                            status: 'Açık',
+                          });
+                          return;
+                        }
+                        const staff = supportStaff.find((s) => s.id === val);
                         if (!staff) return;
                         updateWorkOrder(wo.id, {
                           assignedToId: staff.id,
@@ -336,7 +369,7 @@ export const TasksPage: React.FC = () => {
                       }}
                       className={inputClass}
                     >
-                      <option value="">Destek Personeli Ata...</option>
+                      <option value="">Atanmadı (Destek Personeli Seç)...</option>
                       {supportStaff.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name} ({s.title})
@@ -482,11 +515,21 @@ export const TasksPage: React.FC = () => {
               />
             </label>
             {photoDataUrl && (
-              <img
-                src={photoDataUrl}
-                alt="Önizleme"
-                className="mt-2 w-full max-h-36 object-cover rounded-xl border border-[var(--border-glass)]"
-              />
+              <div className="relative mt-2">
+                <img
+                  src={photoDataUrl}
+                  alt="Önizleme"
+                  className="w-full max-h-36 object-cover rounded-xl border border-[var(--border-glass)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPhotoDataUrl(undefined)}
+                  aria-label="Fotoğrafı Kaldır"
+                  className="absolute top-2 right-2 w-8 h-8 rounded-xl bg-black/70 text-white flex items-center justify-center hover:bg-[#FF3B30] cursor-pointer transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             )}
           </div>
 
@@ -494,8 +537,8 @@ export const TasksPage: React.FC = () => {
             <GlassButton type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary" disabled={compressing}>
-              İş Emrini Oluştur
+            <GlassButton type="submit" variant="primary" disabled={compressing || submitting}>
+              {submitting ? 'Kaydediliyor...' : 'İş Emrini Oluştur'}
             </GlassButton>
           </div>
         </form>
@@ -523,8 +566,8 @@ export const TasksPage: React.FC = () => {
             <GlassButton type="button" variant="ghost" onClick={() => setCloseModalOrder(null)}>
               İptal
             </GlassButton>
-            <GlassButton type="submit" variant="primary">
-              Çözüldü Onayla
+            <GlassButton type="submit" variant="primary" disabled={submitting}>
+              {submitting ? 'Kapatılıyor...' : 'Çözüldü Onayla'}
             </GlassButton>
           </div>
         </form>

@@ -97,6 +97,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
   const [codeInput, setCodeInput] = useState('');
   const [verifyResult, setVerifyResult] = useState<QrVerifyResponse | null>(null);
+  const [verifiedAt, setVerifiedAt] = useState<string>('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
@@ -105,10 +106,17 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
   const verifyingRef = useRef(false);
+  const frameBusyRef = useRef(false);
+  const cameraSessionRef = useRef(0);
+  const lastFailedRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
+  const copyTimerRef = useRef<number | null>(null);
 
   const existingMatch = useMemo(() => {
+    if (tokenId) {
+      const exact = state.qrTokens.find((q) => q.id === tokenId);
+      if (exact) return exact;
+    }
     return state.qrTokens.find((q) => {
-      if (tokenId && q.id === tokenId) return true;
       if (q.kind !== kind) return false;
       if (targetId) return q.targetId === targetId;
       if (locationName) {
@@ -128,6 +136,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       setMode(initialMode);
       setLabel(defaultLabel);
       setVerifyResult(null);
+      setVerifiedAt('');
       setCodeInput('');
       setCameraError(null);
       setFullscreenBoard(false);
@@ -138,8 +147,26 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       stopCamera();
       setFullscreenBoard(false);
     }
-    return () => stopCamera();
+    return () => {
+      stopCamera();
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
   }, [open, initialMode, defaultLabel, kind, targetId, locationName]);
+
+  useEffect(() => {
+    if (!fullscreenBoard) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        setFullscreenBoard(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [fullscreenBoard]);
 
   useEffect(() => {
     if (!open || mode !== 'generate') return;
@@ -155,19 +182,27 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       setQrDataUrl('');
       return;
     }
+    let cancelled = false;
     const deepLink = buildQrDeepLink(activeToken.code);
     QRCode.toDataURL(deepLink, {
       width: 400,
       margin: 2,
       color: { dark: '#0A0A0A', light: '#FFFFFF' },
     })
-      .then(setQrDataUrl)
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [activeToken?.code]);
 
   const stopCamera = () => {
+    cameraSessionRef.current += 1;
     setCameraActive(false);
     verifyingRef.current = false;
+    frameBusyRef.current = false;
     if (scanTimerRef.current) {
       window.clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
@@ -175,6 +210,9 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
     }
   };
 
@@ -191,21 +229,39 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       });
       setTokenId(created.id);
       setFallbackToken(created);
+    } catch (err) {
+      notify(
+        'QR kodu oluşturulamadı',
+        err instanceof Error ? err.message : 'Yetkinizi veya bağlantınızı kontrol edin.',
+        'normal',
+        'danger'
+      );
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleVerify = async (codeToCheck?: string) => {
+  const handleVerify = async (codeToCheck?: string, fromScanner = false) => {
     const raw = (codeToCheck ?? codeInput).trim();
     if (!raw || verifyingRef.current) return;
+    if (fromScanner) {
+      const now = Date.now();
+      if (lastFailedRef.current.code === raw && now - lastFailedRef.current.at < 1800) {
+        return;
+      }
+    }
     verifyingRef.current = true;
     try {
       const res = await verifyQrCode(raw);
       setVerifyResult(res);
+      setVerifiedAt(new Date().toISOString());
       setCodeInput('');
       stopCamera();
       notify(res.actionTitle, res.actionDetail, 'normal', 'success');
+    } catch {
+      if (fromScanner) {
+        lastFailedRef.current = { code: raw, at: Date.now() };
+      }
     } finally {
       verifyingRef.current = false;
     }
@@ -219,6 +275,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       );
       return;
     }
+    const sessionId = ++cameraSessionRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -228,15 +285,30 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
         },
         audio: false,
       });
+      if (cameraSessionRef.current !== sessionId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       setCameraActive(true);
 
       await new Promise((r) => window.setTimeout(r, 50));
+      if (cameraSessionRef.current !== sessionId) {
+        stopCamera();
+        return;
+      }
       const video = videoRef.current;
-      if (!video) return;
+      if (!video) {
+        stopCamera();
+        return;
+      }
       video.setAttribute('playsinline', 'true');
       video.srcObject = stream;
       await video.play();
+      if (cameraSessionRef.current !== sessionId) {
+        stopCamera();
+        return;
+      }
 
       const NativeBD = (
         window as unknown as {
@@ -248,25 +320,38 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
 
       const detector = NativeBD ? new NativeBD({ formats: ['qr_code'] }) : null;
       const { default: jsQR } = await import('jsqr');
+      if (cameraSessionRef.current !== sessionId) {
+        stopCamera();
+        return;
+      }
 
       scanTimerRef.current = window.setInterval(async () => {
-        if (!streamRef.current || !videoRef.current || verifyingRef.current) return;
-        const vid = videoRef.current;
-        if (vid.readyState < 2 || vid.videoWidth === 0) return;
-
-        if (detector) {
-          try {
-            const codes = await detector.detect(vid);
-            if (codes.length > 0 && codes[0].rawValue) {
-              await handleVerify(codes[0].rawValue);
-              return;
-            }
-          } catch {
-            // fall through to jsQR
-          }
+        if (
+          cameraSessionRef.current !== sessionId ||
+          !streamRef.current ||
+          !videoRef.current ||
+          verifyingRef.current ||
+          frameBusyRef.current
+        ) {
+          return;
         }
-
+        frameBusyRef.current = true;
         try {
+          const vid = videoRef.current;
+          if (vid.readyState < 2 || vid.videoWidth === 0) return;
+
+          if (detector) {
+            try {
+              const codes = await detector.detect(vid);
+              if (codes.length > 0 && codes[0].rawValue) {
+                await handleVerify(codes[0].rawValue, true);
+                return;
+              }
+            } catch {
+              // fall through to jsQR
+            }
+          }
+
           if (!canvasRef.current) {
             canvasRef.current = document.createElement('canvas');
           }
@@ -282,12 +367,14 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
           const imageData = ctx.getImageData(0, 0, w, h);
           const found = jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
           if (found && found.data) {
-            await handleVerify(found.data);
+            await handleVerify(found.data, true);
           }
         } catch {
           // next frame
+        } finally {
+          frameBusyRef.current = false;
         }
-      }, 140);
+      }, 160);
     } catch {
       stopCamera();
       setCameraError(
@@ -304,23 +391,58 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
     a.click();
   };
 
-  const handleCopyManualCode = () => {
+  const copyTextSafely = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyManualCode = async () => {
     if (!activeToken) return;
-    navigator.clipboard.writeText(activeToken.code);
+    const ok = await copyTextSafely(activeToken.code);
+    if (!ok) {
+      notify('Kopyalanamadı', `Kodu elle seçebilirsiniz: ${activeToken.code}`, 'normal', 'warning');
+      return;
+    }
     setCodeCopied(true);
     notify('6 haneli doğrulama kodu kopyalandı', activeToken.code, 'normal', 'success');
-    window.setTimeout(() => setCodeCopied(false), 2000);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCodeCopied(false), 2000);
   };
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (!activeToken) return;
-    navigator.clipboard.writeText(buildQrDeepLink(activeToken.code));
-    notify('QR doğrudan onay bağlantısı kopyalandı', undefined, 'normal', 'success');
+    const url = buildQrDeepLink(activeToken.code);
+    const ok = await copyTextSafely(url);
+    if (ok) {
+      notify('QR doğrudan onay bağlantısı kopyalandı', undefined, 'normal', 'success');
+    } else {
+      notify('Bağlantı kopyalanamadı', url, 'normal', 'warning');
+    }
   };
 
-  const handlePrintA4 = () => {
+  const handlePrintA4 = async () => {
     if (!activeToken) return;
-    void printQrPostersA4(
+    const opened = await printQrPostersA4(
       [
         {
           code: activeToken.code,
@@ -333,6 +455,14 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       ],
       { cardsPerPage: 1 }
     );
+    if (!opened) {
+      notify(
+        'Yazdırma penceresi engellendi',
+        'Tarayıcı açılır pencere (pop-up) iznini açıp tekrar deneyin.',
+        'normal',
+        'warning'
+      );
+    }
   };
 
   return (
@@ -630,7 +760,7 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
                       <div className="flex flex-wrap items-center gap-1.5 mt-2">
                         <GlassBadge variant="success">Kod: {verifyResult.qrToken.code}</GlassBadge>
                         <GlassBadge variant="outline">
-                          Saat {formatTimeClock(new Date().toISOString())}
+                          Saat {formatTimeClock(verifiedAt || new Date().toISOString())}
                         </GlassBadge>
                       </div>
                     </div>

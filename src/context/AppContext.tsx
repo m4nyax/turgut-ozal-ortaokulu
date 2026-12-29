@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  ApiError,
   apiClient,
   getStoredToken,
   loadPreferences,
@@ -213,6 +214,10 @@ interface AppContextValue {
   createAnnouncement: (
     payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds' | 'authorId' | 'authorName' | 'authorTitle'>
   ) => Promise<void>;
+  updateAnnouncement: (
+    id: string,
+    patch: { title?: string; content?: string; priority?: 'normal' | 'urgent' }
+  ) => Promise<void>;
   markAnnouncementRead: (announcementId: string) => Promise<void>;
   deleteAnnouncement: (announcementId: string) => Promise<void>;
   createLesson: (payload: Parameters<typeof apiClient.createLesson>[0]) => Promise<void>;
@@ -257,6 +262,11 @@ interface AppContextValue {
   createRequest: (
     payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline' | 'requesterId' | 'requesterName' | 'requesterTitle'>
   ) => Promise<void>;
+  resubmitRequest: (
+    requestId: string,
+    payload: Parameters<typeof apiClient.resubmitRequest>[1]
+  ) => Promise<void>;
+  deleteRequest: (requestId: string) => Promise<void>;
   updateRequestStatus: (requestId: string, status: RequestStatus, note?: string) => Promise<void>;
   createMeeting: (payload: {
     title: string;
@@ -406,10 +416,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     root.classList.toggle('reduce-motion', preferences.reducedMotion);
     root.classList.toggle('large-text', preferences.fontScale === 'large');
 
-    const themeColor = resolvedTheme === 'dark' ? '#000000' : '#F6F7F9';
+    const themeColor = resolvedTheme === 'dark' ? '#000000' : '#F5F6F9';
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.removeAttribute('media');
       meta.setAttribute('content', themeColor);
     });
+    const iosStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (iosStatus) {
+      iosStatus.setAttribute('content', resolvedTheme === 'dark' ? 'black-translucent' : 'default');
+    }
   }, [
     resolvedTheme,
     preferences.accentTheme,
@@ -470,10 +485,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       soundKind: 'normal' | 'urgent' | 'message' = 'normal',
       variant: ToastItem['variant'] = 'info'
     ) => {
-      if (!prefsRef.current.notificationsEnabled) return;
+      // Never suppress critical errors or urgent alerts even if passive toast notifications are muted
+      if (!prefsRef.current.notificationsEnabled && variant !== 'danger' && soundKind !== 'urgent') {
+        return;
+      }
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
-      if (prefsRef.current.notificationSound) {
+      if (prefsRef.current.notificationSound || soundKind === 'urgent') {
         playAppNotificationSound(soundKind);
       }
       window.setTimeout(() => {
@@ -485,7 +503,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const confirmAction = useCallback((opts: ConfirmDialogOptions): Promise<boolean> => {
     return new Promise((resolve) => {
-      setConfirmState({ ...opts, resolve });
+      setConfirmState((prev) => {
+        if (prev) prev.resolve(false);
+        return { ...opts, resolve };
+      });
     });
   }, []);
 
@@ -513,19 +534,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   }, [deferredInstall, notify]);
 
+  const applyIncomingStateMonotonic = useCallback((incoming: Partial<AppState> | null | undefined, force = false) => {
+    const normalized = normalizeIncomingState(incoming);
+    setState((prev) => {
+      if (!force && prev.revision > 0 && normalized.revision > 0 && normalized.revision < prev.revision) {
+        return prev;
+      }
+      return normalized;
+    });
+  }, []);
+
   const refreshStateSilently = useCallback(async () => {
     const token = getStoredToken();
     if (!token) return;
     try {
       const res = await apiClient.getState();
       setCurrentUser(res.user);
-      setState(normalizeIncomingState(res.state));
-    } catch {
-      // ignore transient offline
+      applyIncomingStateMonotonic(res.state);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setStoredToken(null);
+        setCurrentUser(null);
+        setPendingAdminRoleSelect(false);
+        setState(EMPTY_STATE);
+      }
     }
-  }, []);
+  }, [applyIncomingStateMonotonic]);
 
-  // Restore session on boot
+  // Restore session on boot (ONLY clear token on HTTP 401, never on transient offline/502!)
   useEffect(() => {
     const token = getStoredToken();
     if (!token) {
@@ -536,14 +572,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .getState()
       .then((res) => {
         setCurrentUser(res.user);
-        setState(normalizeIncomingState(res.state));
+        applyIncomingStateMonotonic(res.state, true);
       })
-      .catch(() => {
-        setStoredToken(null);
-        setCurrentUser(null);
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          setStoredToken(null);
+          setCurrentUser(null);
+        } else {
+          notify(
+            'Bağlantı Bekleniyor',
+            'Sunucuya ulaşılamadı. İnternet bağlantınız geldiğinde otomatik yenilenecektir.',
+            'normal',
+            'warning'
+          );
+        }
       })
       .finally(() => setAuthLoading(false));
-  }, []);
+  }, [applyIncomingStateMonotonic, notify]);
 
   // Mobile wake-up & network recovery sync (fixes iOS Safari background tab suspension)
   useEffect(() => {
@@ -597,8 +642,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             };
           });
         } else if (msg.type === 'sync' && msg.state) {
-          setState(normalizeIncomingState(msg.state));
+          applyIncomingStateMonotonic(msg.state);
           const updatedSelf = (msg.state.users as User[]).find((u) => u.id === currentUser.id);
+          if (updatedSelf && !updatedSelf.active) {
+            setStoredToken(null);
+            setCurrentUser(null);
+            setState(EMPTY_STATE);
+            notify('Oturum Sonlandırıldı', 'Hesabınız pasif duruma alındı.', 'normal', 'danger');
+            return;
+          }
           if (updatedSelf) {
             setCurrentUser((prev) =>
               prev?.inPerspectivePreview
@@ -645,11 +697,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       es.close();
       setSseConnected(false);
     };
-  }, [currentUser?.id, currentUser?.role, notify, refreshStateSilently]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.staffType, notify, refreshStateSilently, applyIncomingStateMonotonic]);
 
   const applySwUpdate = useCallback(() => {
-    if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
     setSwUpdateReady(false);
+    if (waitingWorker && 'serviceWorker' in navigator) {
+      let reloaded = false;
+      const doReload = () => {
+        if (reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', doReload, { once: true });
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      window.setTimeout(doReload, 1200);
+      return;
+    }
     window.location.reload();
   }, [waitingWorker]);
 
@@ -705,46 +768,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const enableWebPush = useCallback(async (): Promise<boolean> => {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        notify(
+          'Önce Ana Ekrana Ekleyin',
+          'iPhone cihazlarda bildirim alabilmek için uygulamayı Safari üzerinden Ana Ekrana eklemeniz gerekir.',
+          'normal',
+          'warning'
+        );
+        return false;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        notify(
+          'Bildirim İzni Kapalı',
+          'Telefon veya tarayıcı ayarlarından bildirim iznini açabilirsiniz.',
+          'normal',
+          'warning'
+        );
+        return false;
+      }
+      const { publicKey } = await apiClient.getVapidPublicKey();
+      const reg = await navigator.serviceWorker.ready;
+      const appServerKey = urlBase64ToUint8Array(publicKey) as unknown as BufferSource;
+      let sub: PushSubscription;
+      try {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+      } catch {
+        // Stale subscription with rotated VAPID key -> unsubscribe and retry once
+        const existing = await reg.pushManager.getSubscription();
+        if (existing) await existing.unsubscribe().catch(() => {});
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+      }
+      await apiClient.subscribePush(sub.toJSON());
+      setPushSubscribed(true);
+      updatePreferences({ notificationPromptDismissed: true });
       notify(
-        'Önce Ana Ekrana Ekleyin',
-        'iPhone cihazlarda bildirim alabilmek için uygulamayı Safari üzerinden Ana Ekrana eklemeniz gerekir.',
+        'Anlık Bildirimler Açıldı',
+        'Uygulama kapalıyken bile sınav, duyuru, mesaj ve acil güvenlik uyarıları ekranınıza düşecek.',
         'normal',
-        'warning'
+        'success'
+      );
+      return true;
+    } catch (err) {
+      notify(
+        'Bildirim Etkinleştirilemedi',
+        err instanceof Error ? err.message : 'Tarayıcı bildirim aboneliği kurulamadı.',
+        'normal',
+        'danger'
       );
       return false;
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') {
-      notify(
-        'Bildirim İzni Kapalı',
-        'Telefon veya tarayıcı ayarlarından bildirim iznini açabilirsiniz.',
-        'normal',
-        'warning'
-      );
-      return false;
-    }
-    const { publicKey } = await apiClient.getVapidPublicKey();
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
-    });
-    await apiClient.subscribePush(sub.toJSON());
-    setPushSubscribed(true);
-    updatePreferences({ notificationPromptDismissed: true });
-    notify(
-      'Anlık Bildirimler Açıldı',
-      'Uygulama kapalıyken bile sınav, duyuru, mesaj ve acil güvenlik uyarıları ekranınıza düşecek.',
-      'normal',
-      'success'
-    );
-    return true;
   }, [notify, updatePreferences]);
 
   const sendTestPush = useCallback(async () => {
-    await apiClient.sendTestPush();
-    notify('Deneme Bildirimi Gönderildi', 'Telefonunuzun bildirim çubuğunu kontrol edin.', 'normal', 'success');
+    try {
+      await apiClient.sendTestPush();
+      notify('Deneme Bildirimi Gönderildi', 'Telefonunuzun bildirim çubuğunu kontrol edin.', 'normal', 'success');
+    } catch (err) {
+      notify(
+        'Deneme Bildirimi Gönderilemedi',
+        err instanceof Error ? err.message : 'Önce anlık bildirimleri etkinleştirin.',
+        'normal',
+        'danger'
+      );
+    }
   }, [notify]);
 
   const loginWithCredentials = useCallback(
@@ -753,7 +847,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const res = await apiClient.login(email, password);
         setStoredToken(res.token);
         setCurrentUser(res.user);
-        setState(normalizeIncomingState(res.state));
+        applyIncomingStateMonotonic(res.state, true);
         if (res.requiresRoleSelect) {
           setPendingAdminRoleSelect(true);
           notify('Yönetici Girişi Doğrulandı', 'Devam etmek istediğiniz görev görünümünü seçin.', 'normal', 'success');
@@ -769,18 +863,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
     },
-    [notify]
+    [notify, applyIncomingStateMonotonic]
   );
 
   const selectAdminRole = useCallback(
     async (role: UserRole, staffType?: StaffType) => {
-      const res = await apiClient.selectAdminRole(role, staffType);
-      setStoredToken(res.token);
-      setCurrentUser(res.user);
-      setState(normalizeIncomingState(res.state));
-      setPendingAdminRoleSelect(false);
+      try {
+        const res = await apiClient.selectAdminRole(role, staffType);
+        setStoredToken(res.token);
+        setCurrentUser(res.user);
+        applyIncomingStateMonotonic(res.state, true);
+        setPendingAdminRoleSelect(false);
+      } catch (err) {
+        notify(
+          'Rol Seçilemedi',
+          err instanceof Error ? err.message : 'Sunucu bağlantısı doğrulanamadı.',
+          'normal',
+          'danger'
+        );
+        throw err;
+      }
     },
-    []
+    [applyIncomingStateMonotonic, notify]
   );
 
   const cancelAdminRoleSelect = useCallback(() => {
@@ -797,6 +901,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.isSuperAdmin]);
 
   const logout = useCallback(() => {
+    // Unsubscribe push on logout so shared devices never receive the previous user's DMs/alerts
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.pushManager?.getSubscription())
+        .then((sub) => {
+          const endpoint = sub?.endpoint;
+          if (endpoint) {
+            apiClient.logout(endpoint).catch(() => {});
+            sub?.unsubscribe().catch(() => {});
+          } else {
+            apiClient.logout().catch(() => {});
+          }
+        })
+        .catch(() => {});
+    } else {
+      apiClient.logout().catch(() => {});
+    }
+    setPushSubscribed(false);
     setPendingAdminRoleSelect(false);
     setStoredToken(null);
     setCurrentUser(null);
@@ -858,7 +980,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dismissToast,
         loginWithCredentials,
         changePassword: (cur, next) =>
-          runAction(() => apiClient.changePassword(cur, next).then(() => undefined)),
+          runAction(async () => {
+            const res = await apiClient.changePassword(cur, next);
+            if (res.token) setStoredToken(res.token);
+          }),
         selectAdminRole,
         cancelAdminRoleSelect,
         openAdminRoleSelector,
@@ -876,6 +1001,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           runMutation(() => apiClient.updateBellSchedule(s).then(() => undefined)),
         createAnnouncement: (p) =>
           runMutation(() => apiClient.createAnnouncement(p).then(() => undefined)),
+        updateAnnouncement: (id, p) =>
+          runMutation(() => apiClient.updateAnnouncement(id, p).then(() => undefined)),
         markAnnouncementRead: (id) =>
           runMutation(() => apiClient.markAnnouncementRead(id).then(() => undefined)),
         deleteAnnouncement: (id) =>
@@ -909,6 +1036,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteWorkOrder: (id) =>
           runMutation(() => apiClient.deleteWorkOrder(id).then(() => undefined)),
         createRequest: (p) => runMutation(() => apiClient.createRequest(p).then(() => undefined)),
+        resubmitRequest: (id, p) =>
+          runMutation(() => apiClient.resubmitRequest(id, p).then(() => undefined)),
+        deleteRequest: (id) =>
+          runMutation(() => apiClient.deleteRequest(id).then(() => undefined)),
         updateRequestStatus: (id, s, n) =>
           runMutation(() => apiClient.updateRequestStatus(id, s, n).then(() => undefined)),
         createMeeting: (p) => runMutation(() => apiClient.createMeeting(p).then(() => undefined)),

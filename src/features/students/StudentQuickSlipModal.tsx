@@ -54,6 +54,15 @@ export const StudentQuickSlipModal: React.FC<{
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
+  React.useEffect(() => {
+    if (open) {
+      setQuery('');
+      setSelectedId(preselectedStudent?.id || '');
+      setSlipType('late_slip');
+      setNote('');
+    }
+  }, [open, preselectedStudent]);
+
   const activeStudent = useMemo(() => {
     if (preselectedStudent) return preselectedStudent;
     return (state.students || []).find((s) => s.id === selectedId) || null;

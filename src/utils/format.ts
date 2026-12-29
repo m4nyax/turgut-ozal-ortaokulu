@@ -1,5 +1,28 @@
+export function getTurkeyTodayIso(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+export function getTurkeyTimeHHMM(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const hh = parts.find((p) => p.type === 'hour')?.value || '00';
+  const mm = parts.find((p) => p.type === 'minute')?.value || '00';
+  return `${hh.padStart(2, '0')}:${mm.padStart(2, '0')}`;
+}
+
 export function formatRelativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '—';
+  const diffMs = Date.now() - d.getTime();
   const mins = Math.max(0, Math.floor(diffMs / 60000));
   if (mins < 1) return 'Az önce';
   if (mins < 60) return `${mins} dk önce`;
@@ -8,7 +31,7 @@ export function formatRelativeTime(iso: string): string {
   const days = Math.floor(hours / 24);
   if (days === 1) return 'Dün';
   if (days < 7) return `${days} gün önce`;
-  return new Date(iso).toLocaleDateString('tr-TR', {
+  return d.toLocaleDateString('tr-TR', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -16,7 +39,9 @@ export function formatRelativeTime(iso: string): string {
 }
 
 export function formatTimeClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString('tr-TR', {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString('tr-TR', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,

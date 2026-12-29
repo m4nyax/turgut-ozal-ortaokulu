@@ -20,21 +20,32 @@ function escapeCalText(value: string): string {
     .replace(/;/g, '\\;');
 }
 
-function toCompactUtcOrFloating(dateStr: string, timeStr: string, addMinutes = 0): string {
-  const [y, mo, d] = dateStr.split('-').map(Number);
-  const [h, mi] = (timeStr || '09:00').split(':').map(Number);
-  const dt = new Date(y || 2026, (mo || 1) - 1, d || 1, h || 9, (mi || 0) + addMinutes, 0);
+function toCompactFloating(dateStr: string, timeStr: string, addMinutes = 0): string {
+  const [yRaw, moRaw, dRaw] = String(dateStr || '').split('-').map(Number);
+  const [hRaw, miRaw] = String(timeStr || '09:00').split(':').map(Number);
+  const y = Number.isFinite(yRaw) ? yRaw : 2026;
+  const mo = Number.isFinite(moRaw) ? moRaw : 1;
+  const d = Number.isFinite(dRaw) ? dRaw : 1;
+  const h = Number.isFinite(hRaw) ? hRaw : 9;
+  const mi = Number.isFinite(miRaw) ? miRaw : 0;
+  // Use UTC arithmetic so browser local DST transitions never shift Europe/Istanbul (+03:00 permanent) times
+  const dt = new Date(Date.UTC(y, mo - 1, d, h, mi + addMinutes, 0));
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(
-    dt.getHours()
-  )}${pad(dt.getMinutes())}00`;
+  return `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}T${pad(
+    dt.getUTCHours()
+  )}${pad(dt.getUTCMinutes())}00`;
+}
+
+function getUtcStamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(
+    now.getUTCHours()
+  )}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
 }
 
 export function buildCalendarPayload(events: SmartCalendarEvent[]): string {
-  const nowStamp = toCompactUtcOrFloating(
-    new Date().toISOString().slice(0, 10),
-    new Date().toTimeString().slice(0, 5)
-  );
+  const nowStamp = getUtcStamp();
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -43,11 +54,20 @@ export function buildCalendarPayload(events: SmartCalendarEvent[]): string {
     'METHOD:PUBLISH',
     'X-WR-CALNAME:Turgut Özal Ortaokulu Takvimi',
     'X-WR-TIMEZONE:Europe/Istanbul',
+    'BEGIN:VTIMEZONE',
+    'TZID:Europe/Istanbul',
+    'BEGIN:STANDARD',
+    'DTSTART:19700101T000000',
+    'TZOFFSETFROM:+0300',
+    'TZOFFSETTO:+0300',
+    'TZNAME:+03',
+    'END:STANDARD',
+    'END:VTIMEZONE',
   ];
 
   for (const ev of events) {
-    const start = toCompactUtcOrFloating(ev.date, ev.startTime, 0);
-    const end = toCompactUtcOrFloating(ev.date, ev.startTime, ev.durationMin || 40);
+    const start = toCompactFloating(ev.date, ev.startTime, 0);
+    const end = toCompactFloating(ev.date, ev.startTime, ev.durationMin || 40);
     lines.push(
       'BEGIN:VEVENT',
       `UID:${ev.uid}@turgutozal.okul`,
@@ -101,8 +121,8 @@ export function triggerDeviceDefaultCalendar(
 }
 
 export function buildGoogleCalendarUrl(ev: SmartCalendarEvent): string {
-  const start = toCompactUtcOrFloating(ev.date, ev.startTime, 0);
-  const end = toCompactUtcOrFloating(ev.date, ev.startTime, ev.durationMin || 40);
+  const start = toCompactFloating(ev.date, ev.startTime, 0);
+  const end = toCompactFloating(ev.date, ev.startTime, ev.durationMin || 40);
   const params = new URLSearchParams({
     action: 'TEMPLATE',
     text: ev.title,

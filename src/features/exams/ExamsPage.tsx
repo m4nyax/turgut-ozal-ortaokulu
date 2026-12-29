@@ -123,7 +123,7 @@ function DraggableCourseChip({
             e.stopPropagation();
             onQuickPlace();
           }}
-          className="shrink-0 px-2 py-1 rounded-lg bg-[#CCFF00] text-[#0A0A0A] text-[10px] font-bold cursor-pointer"
+          className="shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[10px] font-bold cursor-pointer"
         >
           Yerleştir
         </button>
@@ -178,7 +178,7 @@ function DraggableScheduledCard({
       {...attributes}
       className={`p-2 rounded-xl border bg-[var(--bg-secondary)] transition-all select-none touch-pan-y ${
         slot.pinned
-          ? 'border-[#CCFF00] cursor-default'
+          ? 'border-[var(--accent-color)] cursor-default'
           : 'border-[var(--border-glass)] hover:border-[var(--border-strong)] cursor-grab active:cursor-grabbing'
       } ${isDragging ? 'opacity-35' : ''}`}
     >
@@ -837,7 +837,9 @@ export const ExamsPage: React.FC = () => {
             grade: firstCls?.grade || '8. Sınıf',
             classIds: courseClasses,
             commonGroup:
-              courseClasses.length > 1 ? `${firstCls?.grade || ''} Ortak`.trim() : undefined,
+              courseClasses.length > 1
+                ? `${firstCls?.grade || ''} - ${courseName.trim()}`.trim()
+                : undefined,
             durationMin: Number(courseDuration) || 40,
             studentCount: totalStudents || 28,
             ownerTeacherId: courseOwnerId || undefined,
@@ -1024,17 +1026,21 @@ export const ExamsPage: React.FC = () => {
                   }
                 );
               }}
-              className="px-2.5 py-1 rounded-lg bg-[#CCFF00] text-[#0A0A0A] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
               <Printer className="w-3 h-3" /> Pano QR Afişi Yazdır
             </button>
             <button
               type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(publicScheduleUrl);
-                notify('Açık sınav takvimi bağlantısı kopyalandı', undefined, 'normal', 'success');
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(publicScheduleUrl);
+                  notify('Açık sınav takvimi bağlantısı kopyalandı', undefined, 'normal', 'success');
+                } catch {
+                  notify('Kopyalanamadı', publicScheduleUrl, 'normal', 'warning');
+                }
               }}
-              className="px-2.5 py-1 rounded-lg glass-pill text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--surface-hover)]"
+              className="min-h-[34px] px-2.5 py-1 rounded-lg glass-pill text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--surface-hover)]"
             >
               <Copy className="w-3 h-3" /> Linki Kopyala
             </button>
@@ -1304,7 +1310,7 @@ export const ExamsPage: React.FC = () => {
           ==================================================================== */}
       {managerTab === 'definitions' && (
         <div className="space-y-4">
-          <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[#CCFF00]/60">
+          <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[var(--accent-border)]">
             <div>
               <h3 className="text-sm font-extrabold">
                 Haftalık Ders Programı ile Tek Tıkla Entegrasyon
@@ -1400,9 +1406,18 @@ export const ExamsPage: React.FC = () => {
                           danger: true,
                         });
                         if (ok) {
+                          const remainingClasses = panel.classes.filter((x) => x.id !== c.id);
+                          const classCountMap = new Map(remainingClasses.map((x) => [x.id, x.studentCount]));
+                          const cleanedCourses = panel.courses.map((co) => {
+                            if (!co.classIds.includes(c.id)) return co;
+                            const nextIds = co.classIds.filter((cid) => cid !== c.id);
+                            const nextSum = nextIds.reduce((acc, cid) => acc + (classCountMap.get(cid) || 0), 0);
+                            return { ...co, classIds: nextIds, studentCount: nextSum || co.studentCount };
+                          });
                           persist({
                             ...panel,
-                            classes: panel.classes.filter((x) => x.id !== c.id),
+                            classes: remainingClasses,
+                            courses: cleanedCourses,
                           });
                         }
                       }}
@@ -1513,9 +1528,23 @@ export const ExamsPage: React.FC = () => {
                           danger: true,
                         });
                         if (ok) {
+                          const cleanedSlots = panel.slots.map((s) => {
+                            if (!s.roomIds.includes(r.id)) return s;
+                            const nextRoomIds = s.roomIds.filter((rid) => rid !== r.id);
+                            const nextAllocs = (s.allocations || []).filter((a) => a.roomId !== r.id);
+                            const nextInvigs = (s.invigilators || []).filter((iv) => iv.roomId !== r.id);
+                            return {
+                              ...s,
+                              roomIds: nextRoomIds,
+                              allocations: nextAllocs,
+                              invigilators: nextInvigs,
+                              invigilatorIds: nextInvigs.length > 0 ? nextInvigs.map((iv) => iv.teacherId) : s.invigilatorIds.slice(0, nextRoomIds.length),
+                            };
+                          });
                           persist({
                             ...panel,
                             rooms: panel.rooms.filter((x) => x.id !== r.id),
+                            slots: cleanedSlots,
                           });
                         }
                       }}
@@ -1608,9 +1637,9 @@ export const ExamsPage: React.FC = () => {
                               sel ? prev.filter((x) => x !== c.id) : [...prev, c.id]
                             )
                           }
-                          className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                             sel
-                              ? 'bg-[#CCFF00] text-[#0A0A0A] border-black/15'
+                              ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/15'
                               : 'glass-pill text-[var(--text-secondary)]'
                           }`}
                         >
@@ -1806,7 +1835,7 @@ export const ExamsPage: React.FC = () => {
                             width: `${pct}%`,
                             backgroundColor: load?.exceededDailyLimit
                               ? 'var(--semantic-danger)'
-                              : '#CCFF00',
+                              : 'var(--accent-color)',
                           }}
                         />
                       </div>

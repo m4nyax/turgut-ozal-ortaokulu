@@ -19,6 +19,7 @@ export const QrDeepLinkPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<QrVerifyResponse | null>(null);
+  const [verifiedAt, setVerifiedAt] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const executedCodeRef = useRef<string | null>(null);
 
@@ -27,33 +28,46 @@ export const QrDeepLinkPage: React.FC = () => {
     executedCodeRef.current = code;
     setLoading(true);
     setError(null);
+    let cancelled = false;
+    let redirectTimer: number | null = null;
 
     verifyQrCode(code)
       .then((res) => {
+        if (cancelled) return;
         setResult(res);
+        setVerifiedAt(new Date().toISOString());
         // For classroom fault report labels, jump right to pre-filled form after brief confirmation
         if (res.qrToken.kind === 'task_report_location' && res.redirectUrl.includes('reportLocation=')) {
-          window.setTimeout(() => {
-            navigate(res.redirectUrl, { replace: true });
+          redirectTimer = window.setTimeout(() => {
+            if (!cancelled) navigate(res.redirectUrl, { replace: true });
           }, 900);
         }
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'QR kod doğrulanamadı.');
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'QR kod doğrulanamadı.');
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (redirectTimer) window.clearTimeout(redirectTimer);
+    };
   }, [code, verifyQrCode, navigate]);
 
   return (
     <div className="max-w-lg mx-auto py-8 px-2">
       <GlassCard highlighted className="space-y-4">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#CCFF00] text-[#0A0A0A] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] flex items-center justify-center shrink-0">
             <QrCode className="w-5 h-5" />
           </div>
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Kamera QR Doğrulama • Kod: {code?.toUpperCase()}
+              Kamera QR Doğrulama • Kod: {code?.toLocaleUpperCase('tr-TR')}
             </p>
             <h2 className="text-base sm:text-lg font-extrabold">
               {loading
@@ -92,7 +106,7 @@ export const QrDeepLinkPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <GlassBadge variant="info">{QR_KIND_LABELS[result.qrToken.kind]}</GlassBadge>
                   <GlassBadge variant="success">
-                    Saat {formatTimeClock(new Date().toISOString())}
+                    Saat {formatTimeClock(verifiedAt || new Date().toISOString())}
                   </GlassBadge>
                 </div>
               </div>

@@ -60,6 +60,7 @@ export const AdminManagementPage: React.FC = () => {
     updateRolePermissions,
     updateBellSchedule,
     confirmAction,
+    notify,
   } = useApp();
 
   const [tab, setTab] = useState<'users' | 'roles' | 'bells'>('users');
@@ -90,12 +91,14 @@ export const AdminManagementPage: React.FC = () => {
   const [editShift, setEditShift] = useState('');
   const [editRoom, setEditRoom] = useState('');
   const [editCanInvig, setEditCanInvig] = useState(true);
+  const [editExemptReason, setEditExemptReason] = useState('');
   const [editMaxDaily, setEditMaxDaily] = useState('2');
   const [editActive, setEditActive] = useState(true);
   const [editPassword, setEditPassword] = useState('');
 
   // Role Permission Matrix local draft (never saves live without explicit Save + Confirm!)
   const [rolePermDraft, setRolePermDraft] = useState<RolePermissionMatrix>(() => state.rolePermissions);
+  const [rolePermDirty, setRolePermDirty] = useState(false);
   const [savingPerms, setSavingPerms] = useState(false);
 
   // Bell schedule local editor
@@ -106,9 +109,12 @@ export const AdminManagementPage: React.FC = () => {
     [rolePermDraft, state.rolePermissions]
   );
 
+  // Only hydrate rolePermDraft from SSE sync when admin is not actively editing permissions
   useEffect(() => {
-    setRolePermDraft(state.rolePermissions);
-  }, [state.rolePermissions]);
+    if (!rolePermDirty) {
+      setRolePermDraft(state.rolePermissions);
+    }
+  }, [state.rolePermissions, rolePermDirty]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
@@ -139,6 +145,9 @@ export const AdminManagementPage: React.FC = () => {
     );
   }
 
+  const isStrongPassword = (pw: string) =>
+    pw.length >= 8 && /[A-ZÇĞİÖŞÜ]/.test(pw) && /[a-zçğıöşü]/.test(pw) && /\d/.test(pw);
+
   const toggleBranchChip = (
     targetBranch: string,
     currentVal: string,
@@ -159,11 +168,20 @@ export const AdminManagementPage: React.FC = () => {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !password.trim()) return;
+    if (!isStrongPassword(password.trim())) {
+      notify(
+        'Güçlü şifre gerekli',
+        'Şifre en az 8 karakter olmalı; büyük harf, küçük harf ve rakam içermelidir.',
+        'normal',
+        'warning'
+      );
+      return;
+    }
     const branches = parseBranchList(branch);
     await createUser({
       name,
       email,
-      password,
+      password: password.trim(),
       role,
       staffType: role === 'staff' ? staffType : undefined,
       title: title.trim() || getRoleLabel(role, staffType),
@@ -201,6 +219,7 @@ export const AdminManagementPage: React.FC = () => {
     setEditShift(u.shift || '');
     setEditRoom(u.room || '');
     setEditCanInvig(u.canInvigilate ?? (u.role === 'teacher'));
+    setEditExemptReason(u.exemptReason || '');
     setEditMaxDaily(String(u.maxDailyExams || 2));
     setEditActive(u.active);
     setEditPassword('');
@@ -209,6 +228,15 @@ export const AdminManagementPage: React.FC = () => {
   const handleSaveUserEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
+    if (editPassword.trim() && !isStrongPassword(editPassword.trim())) {
+      notify(
+        'Güçlü şifre gerekli',
+        'Yeni şifre en az 8 karakter olmalı; büyük harf, küçük harf ve rakam içermelidir.',
+        'normal',
+        'warning'
+      );
+      return;
+    }
     const branches = parseBranchList(editBranch);
     await updateUser(editUser.id, {
       name: editName.trim() || editUser.name,
@@ -220,6 +248,7 @@ export const AdminManagementPage: React.FC = () => {
       shift: editShift.trim(),
       room: editRoom.trim(),
       canInvigilate: editCanInvig,
+      exemptReason: editCanInvig ? '' : editExemptReason.trim(),
       maxDailyExams: Number(editMaxDaily) || 2,
       active: editUser.isSuperAdmin ? true : editActive,
       extraPermissions: editPerms,
@@ -232,7 +261,38 @@ export const AdminManagementPage: React.FC = () => {
     setEditUser(null);
   };
 
+  const handleSaveBellSchedule = async () => {
+    const toMin = (hhmm: string) => {
+      const [h, m] = (hhmm || '').split(':').map(Number);
+      return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : -1;
+    };
+    for (let i = 0; i < bells.length; i++) {
+      const s = toMin(bells[i].start);
+      const e = toMin(bells[i].end);
+      if (s < 0 || e < 0 || s >= e) {
+        notify(
+          'Geçersiz zil saati',
+          `"${bells[i].label}" için başlangıç saati bitiş saatinden önce olmalıdır.`,
+          'normal',
+          'warning'
+        );
+        return;
+      }
+      if (i > 0 && s < toMin(bells[i - 1].end)) {
+        notify(
+          'Zil saati çakışıyor',
+          `"${bells[i].label}" (${bells[i].start}) önceki dersin bitişinden (${bells[i - 1].end}) önce başlayamaz.`,
+          'normal',
+          'warning'
+        );
+        return;
+      }
+    }
+    await updateBellSchedule(bells);
+  };
+
   const toggleRolePerm = (targetRole: UserRole, perm: PermissionKey) => {
+    setRolePermDirty(true);
     setRolePermDraft((prev) => {
       const current = prev[targetRole] || [];
       const next = current.includes(perm)
@@ -257,6 +317,7 @@ export const AdminManagementPage: React.FC = () => {
     setSavingPerms(true);
     try {
       await updateRolePermissions(rolePermDraft);
+      setRolePermDirty(false);
     } finally {
       setSavingPerms(false);
     }
@@ -398,7 +459,10 @@ export const AdminManagementPage: React.FC = () => {
                   size="sm"
                   variant="ghost"
                   disabled={savingPerms}
-                  onClick={() => setRolePermDraft(state.rolePermissions)}
+                  onClick={() => {
+                    setRolePermDraft(state.rolePermissions);
+                    setRolePermDirty(false);
+                  }}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Vazgeç
@@ -555,7 +619,7 @@ export const AdminManagementPage: React.FC = () => {
           </div>
 
           <div className="flex justify-end">
-            <GlassButton variant="primary" onClick={() => updateBellSchedule(bells)}>
+            <GlassButton variant="primary" onClick={handleSaveBellSchedule}>
               Zil Saatlerini Kaydet & Senkronize Et
             </GlassButton>
           </div>
@@ -601,10 +665,10 @@ export const AdminManagementPage: React.FC = () => {
               <input
                 type="password"
                 required
-                minLength={4}
+                minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="En az 4 karakter"
+                placeholder="En az 8 karakter (Büyük/küçük harf, rakam)"
                 className={inputClass}
               />
             </div>
@@ -756,7 +820,13 @@ export const AdminManagementPage: React.FC = () => {
                   <label className={labelClass}>Görev Rolü</label>
                   <select
                     value={editRole}
-                    onChange={(e) => setEditRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setEditRole(nextRole);
+                      if (nextRole === 'staff') {
+                        setEditCanInvig(false);
+                      }
+                    }}
                     className={inputClass}
                   >
                     <option value="principal">Okul Müdürü</option>
@@ -830,7 +900,7 @@ export const AdminManagementPage: React.FC = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className={labelClass}>Oda / Birim</label>
                 <input
@@ -841,7 +911,17 @@ export const AdminManagementPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className={labelClass}>Günlük Maks. Sınav Gözetmenliği</label>
+                <label className={labelClass}>Vardiya (İsteğe Bağlı)</label>
+                <input
+                  type="text"
+                  value={editShift}
+                  onChange={(e) => setEditShift(e.target.value)}
+                  placeholder="08:00 - 17:00"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Günlük Maks. Sınav</label>
                 <input
                   type="number"
                   min={1}
@@ -861,6 +941,18 @@ export const AdminManagementPage: React.FC = () => {
                 label="Sınav Gözetmenliği Havuzuna Dahil"
                 description="Kapatıldığında otomatik gözetmen dağıtımından muaf tutulur"
               />
+              {!editCanInvig && (
+                <div>
+                  <label className={labelClass}>Muafiyet Gerekçesi (İsteğe Bağlı)</label>
+                  <input
+                    type="text"
+                    value={editExemptReason}
+                    onChange={(e) => setEditExemptReason(e.target.value)}
+                    placeholder="Örn: İdari görev / sağlık muafiyeti"
+                    className={inputClass}
+                  />
+                </div>
+              )}
               {!editUser.isSuperAdmin && (
                 <LiquidGlassToggle
                   size="sm"
@@ -887,9 +979,10 @@ export const AdminManagementPage: React.FC = () => {
               <label className={labelClass}>Yeni Şifre Belirle (Değişmeyecekse boş bırakın)</label>
               <input
                 type="password"
+                minLength={8}
                 value={editPassword}
                 onChange={(e) => setEditPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="En az 8 karakter (Büyük/küçük harf, rakam)"
                 className={inputClass}
               />
             </div>

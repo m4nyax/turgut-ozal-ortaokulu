@@ -1,22 +1,66 @@
 /**
  * Turgut Özal Ortaokulu — Özel Bildirim Sesi Sentezleyicisi (Web Audio API)
- * Kulağa hoş gelen, birbirinden net biçimde ayırt edilen 3 özel ses profili:
- * 1. 'normal'  — Standart Duyuru / Sınav & Görev: Sıcak kristal 2-notalı armonik çan (F5 -> C6)
+ * Paylaşımlı, ilk kullanıcı etkileşiminde otomatik kilidi açılan AudioContext mimarisi:
+ * iOS Safari ve Android Chrome'da arka plandan gelen SSE Acil Güvenlik / Mesaj sesleri güvenilir çalar.
+ * 1. 'normal'  — Standart Duyuru / Sınav & Görev: Sıcak kristal 3-notalı armonik çan (F5 -> A5 -> C6)
  * 2. 'message' — Yeni Mesaj: Yumuşak çift damla / marimba dokunuşu (G5 -> D6)
  * 3. 'urgent'  — Acil Güvenlik (SOS): Yüksek öncelikli, net 4-darbeli uyarı akoru
  */
+let sharedAudioCtx: AudioContext | null = null;
+let unlockListenersAttached = false;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+function attachAudioUnlockListeners(): void {
+  if (typeof window === 'undefined' || unlockListenersAttached) return;
+  unlockListenersAttached = true;
+
+  const unlock = () => {
+    try {
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      // Silent 1-sample buffer unlocks iOS Safari Web Audio reliably
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore unlock errors
+    }
+  };
+
+  window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+  window.addEventListener('touchstart', unlock, { passive: true, capture: true });
+  window.addEventListener('keydown', unlock, { passive: true, capture: true });
+}
+
+if (typeof window !== 'undefined') {
+  attachAudioUnlockListeners();
+}
+
 export function playAppNotificationSound(
   kind: 'normal' | 'urgent' | 'message' = 'normal'
 ): void {
   if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+  attachAudioUnlockListeners();
 
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+  const runSynth = (ctx: AudioContext) => {
+    const now = ctx.currentTime + 0.01;
 
     const playHarmonicNote = (
       freq: number,
@@ -69,10 +113,21 @@ export function playAppNotificationSound(
       playHarmonicNote(880.0, 0.09, 0.22, 'sine', 0.08, 2, 0.16);
       playHarmonicNote(1046.5, 0.18, 0.34, 'sine', 0.085, 2, 0.14);
     }
+  };
 
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 1100);
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') runSynth(ctx);
+        })
+        .catch(() => {});
+    } else if (ctx.state === 'running') {
+      runSynth(ctx);
+    }
   } catch {
     // Ignore browser autoplay policy blocks prior to user gesture
   }

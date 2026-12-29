@@ -68,11 +68,27 @@ export const SchedulePage: React.FC = () => {
   } = useApp();
 
   const [tab, setTab] = useState<'lessons' | 'studio' | 'duties' | 'dyk' | 'substitutions'>('lessons');
+  const [studioDirty, setStudioDirty] = useState(false);
   const [lessonLayout, setLessonLayout] = useState<'daily' | 'matrix'>('daily');
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(() => getTodayTurkishDay());
   const [teacherFilter, setTeacherFilter] = useState<string>('all');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+
+  const handleTabSwitch = async (next: 'lessons' | 'studio' | 'duties' | 'dyk' | 'substitutions') => {
+    if (next === tab) return;
+    if (tab === 'studio' && studioDirty) {
+      const ok = await confirmAction({
+        title: 'Kaydedilmemiş Program Değişiklikleri',
+        message: 'Program Stüdyosu içinde henüz yayınlanmamış değişiklikleriniz var. Sekmeden ayrılırsanız bu taslak kaybolacaktır. Yine de ayrılmak istiyor musunuz?',
+        confirmLabel: 'Kaydetmeden Ayrıl',
+        danger: true,
+      });
+      if (!ok) return;
+      setStudioDirty(false);
+    }
+    setTab(next);
+  };
   const [attendanceTarget, setAttendanceTarget] = useState<AttendanceModalTarget | null>(null);
   const [slipModalOpen, setSlipModalOpen] = useState(false);
   const [subModalLesson, setSubModalLesson] = useState<LessonSlot | null>(null);
@@ -236,21 +252,33 @@ export const SchedulePage: React.FC = () => {
       .map((l) => l.trim())
       .filter(Boolean);
     const parsed: Parameters<typeof importLessons>[0] = [];
+    const unmatchedTeachers = new Set<string>();
+    let invalidDayCount = 0;
 
     for (const line of lines) {
       if (line.toLowerCase().startsWith('gün') || line.toLowerCase().startsWith('gun')) continue;
       const cols = line.split(/[\t;,]/).map((c) => c.trim().replace(/^"|"$/g, ''));
       if (cols.length < 5) continue;
       const [dayRaw, periodRaw, timeRange, cls, subject, teacherName, room] = cols;
-      const day = (DAYS.find((d) => d.toLocaleLowerCase('tr-TR') === dayRaw.toLocaleLowerCase('tr-TR')) ||
-        'Pazartesi') as DayOfWeek;
+      const normDay = dayRaw.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c');
+      const matchedDay = DAYS.find((d) => {
+        const nd = d.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c');
+        return nd === normDay || nd.startsWith(normDay.slice(0, 3));
+      });
+      if (!matchedDay) {
+        invalidDayCount++;
+        continue;
+      }
       const matchedTeacher = state.users.find(
         (u) =>
           teacherName &&
           u.name.toLocaleLowerCase('tr-TR').includes(teacherName.toLocaleLowerCase('tr-TR'))
       );
+      if (!matchedTeacher && teacherName) {
+        unmatchedTeachers.add(teacherName);
+      }
       parsed.push({
-        day,
+        day: matchedDay,
         period: Number(periodRaw) || 1,
         timeRange: timeRange || '08:30 - 09:10',
         className: cls,
@@ -270,6 +298,18 @@ export const SchedulePage: React.FC = () => {
       return;
     }
     await importLessons(parsed, replaceExisting);
+    if (unmatchedTeachers.size > 0 || invalidDayCount > 0) {
+      const details: string[] = [];
+      if (unmatchedTeachers.size > 0) {
+        details.push(
+          `Eşleşmeyen öğretmen (${unmatchedTeachers.size}): ${Array.from(unmatchedTeachers)
+            .slice(0, 3)
+            .join(', ')}`
+        );
+      }
+      if (invalidDayCount > 0) details.push(`${invalidDayCount} satır geçersiz gün nedeniyle atlandı`);
+      notify('Aktarım Tamamlandı (Uyarı)', details.join(' • '), 'normal', 'warning');
+    }
     setCsvText('');
     setImportOpen(false);
   };
@@ -328,7 +368,7 @@ export const SchedulePage: React.FC = () => {
         <div className="w-full min-w-0">
           <SegmentedRail
             value={tab}
-            onChange={setTab}
+            onChange={(v) => void handleTabSwitch(v)}
             fadeRight={false}
             className="flex-wrap sm:flex-nowrap"
             items={[
@@ -488,7 +528,7 @@ export const SchedulePage: React.FC = () => {
       </div>
 
       {/* DRAG-AND-DROP SCHEDULE STUDIO TAB */}
-      {tab === 'studio' && canSchedule && <ScheduleStudioTab />}
+      {tab === 'studio' && canSchedule && <ScheduleStudioTab onDirtyChange={setStudioDirty} />}
 
       {/* Compact Day Rail + Collapsible Filtrele Panel */}
       {(tab === 'lessons' || tab === 'duties') && (

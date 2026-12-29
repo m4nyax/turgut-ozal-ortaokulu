@@ -93,3 +93,57 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
     reader.readAsDataURL(file);
   });
 }
+
+function dataUrlToBlob(dataUrl: string, fallbackMime = 'application/octet-stream'): Blob {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return new Blob([], { type: fallbackMime });
+  const header = dataUrl.slice(0, commaIdx);
+  const body = dataUrl.slice(commaIdx + 1);
+  const mimeMatch = /^data:([^;,]+)/i.exec(header);
+  const mime = mimeMatch ? mimeMatch[1] : fallbackMime;
+  const isBase64 = /;base64/i.test(header);
+  if (isBase64) {
+    const bin = atob(body);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+  return new Blob([decodeURIComponent(body)], { type: mime });
+}
+
+/**
+ * Safely opens a data: URL attachment in a new tab via a temporary Blob URL
+ * (avoids Chrome & iOS Safari top-frame navigation blocking on data: URLs).
+ */
+export function openAttachmentSafely(dataUrl: string, fileName = 'ek-dosya', mime?: string): void {
+  try {
+    const blob = dataUrlToBlob(dataUrl, mime);
+    const blobUrl = URL.createObjectURL(blob);
+    const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    if (!win) {
+      downloadAttachmentSafely(dataUrl, fileName, mime);
+    }
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+  } catch {
+    downloadAttachmentSafely(dataUrl, fileName, mime);
+  }
+}
+
+/**
+ * Safely triggers a file download for a data: URL attachment via Blob URL.
+ */
+export function downloadAttachmentSafely(dataUrl: string, fileName = 'ek-dosya', mime?: string): void {
+  try {
+    const blob = dataUrlToBlob(dataUrl, mime);
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName || 'ek-dosya';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 15_000);
+  } catch {
+    // fallback no-op
+  }
+}

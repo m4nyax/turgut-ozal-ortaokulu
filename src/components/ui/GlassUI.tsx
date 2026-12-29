@@ -1,6 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, X } from 'lucide-react';
+
+// Module-level modal stack ensures nested modals lock/unlock body scroll safely
+// and pressing Escape only closes the top-most modal.
+const activeModalStack: (() => void)[] = [];
+let savedBodyOverflow: string | null = null;
 
 export const GlassCard: React.FC<{
   children: React.ReactNode;
@@ -10,6 +15,18 @@ export const GlassCard: React.FC<{
 }> = React.memo(({ children, className = '', onClick, highlighted = false }) => (
   <div
     onClick={onClick}
+    role={onClick ? 'button' : undefined}
+    tabIndex={onClick ? 0 : undefined}
+    onKeyDown={
+      onClick
+        ? (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onClick();
+            }
+          }
+        : undefined
+    }
     className={`glass-panel density-pad rounded-2xl p-4 sm:p-5 transition-[border-color,transform] duration-150 ${
       highlighted
         ? 'border-[var(--accent-color)] ring-1 ring-[var(--accent-border)]'
@@ -33,6 +50,7 @@ interface GlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
 export const GlassButton: React.FC<GlassButtonProps> = ({
   variant = 'secondary',
   size = 'md',
+  type = 'button',
   className = '',
   children,
   ...props
@@ -58,6 +76,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
 
   return (
     <button
+      type={type}
       {...props}
       className={`inline-flex items-center justify-center transition-[transform,background-color,border-color,opacity] duration-150 cursor-pointer select-none disabled:opacity-45 disabled:cursor-not-allowed ${sizes[size]} ${variants[variant]} ${className}`}
     >
@@ -141,7 +160,7 @@ export function SegmentedRail<T extends string>({
             <span>{item.label}</span>
             {item.badge !== undefined && item.badge !== 0 && item.badge !== '' && (
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
                   active
                     ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
                     : 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
@@ -174,19 +193,35 @@ export const GlassModal: React.FC<{
   maxWidth = 'max-w-lg',
   zIndexClass = 'z-[75]',
 }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const closeSelf = () => onCloseRef.current();
+    if (activeModalStack.length === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    activeModalStack.push(closeSelf);
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && activeModalStack[activeModalStack.length - 1] === closeSelf) {
+        e.preventDefault();
+        closeSelf();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      const idx = activeModalStack.lastIndexOf(closeSelf);
+      if (idx !== -1) activeModalStack.splice(idx, 1);
+      if (activeModalStack.length === 0 && savedBodyOverflow !== null) {
+        document.body.style.overflow = savedBodyOverflow;
+        savedBodyOverflow = null;
+      }
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return (
     <AnimatePresence>
@@ -258,7 +293,13 @@ export const GlassConfirmModal: React.FC<{
   onConfirm,
   onCancel,
 }) => (
-  <GlassModal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
+  <GlassModal
+    open={open}
+    onClose={onCancel}
+    title={title}
+    maxWidth="max-w-md"
+    zIndexClass="z-[85]"
+  >
     <div className="space-y-4">
       <div className="flex items-start gap-3">
         {danger && (

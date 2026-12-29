@@ -98,6 +98,7 @@ export interface ButterflyRoomPlan {
   seats: (ButterflySeat | null)[];
   studentsList: ButterflySeat[];
   classCounts: { className: string; count: number }[];
+  unplacedCount?: number;
 }
 
 // ============================================================================
@@ -288,34 +289,36 @@ export function allocateRoomsForCourse(
 
   for (const r of freeRooms) {
     picked.push(r);
-    capSum += r.examCapacity;
+    capSum += getEffectiveRoomCapacity(r);
     if (capSum >= studentCount && picked.length >= minRooms) break;
   }
 
   if (capSum < studentCount) {
     return {
-      allocations: picked.map((r) => ({ roomId: r.id, allocatedCount: r.examCapacity })),
+      allocations: picked.map((r) => ({ roomId: r.id, allocatedCount: getEffectiveRoomCapacity(r) })),
       shortfall: studentCount - capSum,
     };
   }
 
   // Proportional student split across picked rooms
   let remaining = studentCount;
-  const totalCap = picked.reduce((s, r) => s + r.examCapacity, 0);
+  const totalCap = Math.max(1, picked.reduce((s, r) => s + getEffectiveRoomCapacity(r), 0));
   const allocations: ExamRoomAllocation[] = picked.map((r, idx) => {
+    const cap = getEffectiveRoomCapacity(r);
     if (idx === picked.length - 1) {
-      const count = Math.min(r.examCapacity, Math.max(0, remaining));
+      const count = Math.min(cap, Math.max(0, remaining));
       remaining -= count;
       return { roomId: r.id, allocatedCount: count };
     }
-    const prop = Math.round((r.examCapacity / totalCap) * studentCount);
-    const count = Math.min(r.examCapacity, remaining, Math.max(1, prop));
+    const prop = Math.round((cap / totalCap) * studentCount);
+    const count = Math.min(cap, remaining, Math.max(1, prop));
     remaining -= count;
     return { roomId: r.id, allocatedCount: count };
   });
 
   for (let i = 0; i < allocations.length && remaining > 0; i++) {
-    const add = Math.min(remaining, picked[i].examCapacity - allocations[i].allocatedCount);
+    const cap = getEffectiveRoomCapacity(picked[i]);
+    const add = Math.min(remaining, Math.max(0, cap - allocations[i].allocatedCount));
     allocations[i].allocatedCount += add;
     remaining -= add;
   }
@@ -565,12 +568,26 @@ export function validateExamSchedule(ctx: SchedulerEcosystemContext): ExamSchedu
           const rm = roomMap.get(sharedRoomId);
           const bothButterfly =
             courseA.deliveryMode === 'butterfly' && courseB.deliveryMode === 'butterfly';
+          const rmCap = rm ? getEffectiveRoomCapacity(rm) : 0;
+          const allocA =
+            a.allocations?.find((x) => x.roomId === sharedRoomId)?.allocatedCount ||
+            Math.ceil((courseA.studentCount || 0) / Math.max(1, a.roomIds.length));
+          const allocB =
+            b.allocations?.find((x) => x.roomId === sharedRoomId)?.allocatedCount ||
+            Math.ceil((courseB.studentCount || 0) / Math.max(1, b.roomIds.length));
           if (!bothButterfly) {
             addIssue({
               code: 'ROOM_CONFLICT',
               severity: 'critical',
               slotIds: [a.id, b.id],
               message: `${rm?.name || 'Salon'} içinde aynı saatte çakışan sınav: ${courseA.name} ve ${courseB.name}!`,
+            });
+          } else if (rmCap > 0 && allocA + allocB > rmCap) {
+            addIssue({
+              code: 'ROOM_CONFLICT',
+              severity: 'critical',
+              slotIds: [a.id, b.id],
+              message: `${rm?.name || 'Salon'} kelebek paylaşımlı kapasite aşımı (${allocA + allocB}/${rmCap} öğrenci): ${courseA.name} + ${courseB.name}!`,
             });
           }
         }
@@ -748,7 +765,10 @@ export function evaluateSlotPlacement(
     slotsOverride: [...baseSlots, candidateSlot],
   });
 
-  const rel = report.issues.filter((i) => i.slotIds.includes(tempId));
+  // Invigilators are assigned AFTER slot placement; ignore MISSING_INVIGILATOR so conflict-free cells glow green
+  const rel = report.issues.filter(
+    (i) => i.slotIds.includes(tempId) && i.code !== 'MISSING_INVIGILATOR'
+  );
   const crit = rel.filter((i) => i.severity === 'critical');
   const warn = rel.filter((i) => i.severity === 'warning');
 
@@ -998,16 +1018,20 @@ export function distributeInvigilatorsFairly(ctx: SchedulerEcosystemContext): Ex
   const otherTermSlots = (panel.slots || []).filter((s) => s.termId && s.termId !== term.id);
   const termSlots = getTermSlots(panel, term.id);
 
-  const loads = computeInvigilatorLoads(
-    termSlots.filter((s) => s.pinned),
-    eligibleTeachers
+  const fullyPinnedSlots = termSlots.filter(
+    (s) => s.pinned && s.invigilatorIds.length >= s.roomIds.length && s.roomIds.length > 0
   );
+
+  const loads = computeInvigilatorLoads(fullyPinnedSlots, eligibleTeachers);
 
   const courseMap = new Map(panel.courses.map((c) => [c.id, c]));
   const classMap = new Map(panel.classes.map((c) => [c.id, c]));
 
-  // Track busy teachers per slot time window
-  const assignedSnapshots: ExamSlot[] = termSlots.filter((s) => s.pinned).map((s) => ({ ...s }));
+  // Track busy teachers per slot time window (include other terms too)
+  const assignedSnapshots: ExamSlot[] = [
+    ...otherTermSlots.map((s) => ({ ...s })),
+    ...fullyPinnedSlots.map((s) => ({ ...s })),
+  ];
 
   const nextTermSlots = termSlots.map((slot) => {
     if (slot.pinned && slot.invigilatorIds.length >= slot.roomIds.length && slot.roomIds.length > 0) {
@@ -1184,7 +1208,10 @@ export function generateButterflySeatingPlan(
   if (targetSlots.length === 0) return [];
 
   // Build per-class queues of students across all participating courses in targetSlots
-  const classQueues = new Map<string, Omit<ButterflySeat, 'seatNumber' | 'row' | 'col'>[]>();
+  type QueuedButterflyStudent = Omit<ButterflySeat, 'seatNumber' | 'row' | 'col'> & {
+    frontRowPreferred?: boolean;
+  };
+  const classQueues = new Map<string, QueuedButterflyStudent[]>();
   const uniqueRoomIds = new Set<string>();
   const roomInvigMap = new Map<string, string[]>();
 
@@ -1228,6 +1255,7 @@ export function generateButterflySeatingPlan(
             fullName: es.fullName,
             courseName: course.name,
             isPlaceholder: false,
+            frontRowPreferred: Boolean(es.frontRowPreferred),
           }))
         );
       } else {
@@ -1258,8 +1286,7 @@ export function generateButterflySeatingPlan(
   for (const room of rooms) {
     const rows = Math.max(1, room.rows || 5);
     const cols = Math.max(1, room.cols || 4);
-    const totalDesks = rows * cols;
-    const maxToSeat = Math.min(totalDesks, room.examCapacity || totalDesks);
+    const maxToSeat = getEffectiveRoomCapacity(room);
 
     const grid: (ButterflySeat | null)[][] = Array.from({ length: rows }, () =>
       Array.from({ length: cols }, () => null)
@@ -1274,10 +1301,15 @@ export function generateButterflySeatingPlan(
         const leftNeighborClass = c > 0 ? grid[r][c - 1]?.className : null;
         const frontNeighborClass = r > 0 ? grid[r - 1][c]?.className : null;
 
-        // Sort non-empty queues by remaining length desc, preferring a class different from left & front neighbors
+        // Sort non-empty queues: prefer front-row priority students on row 0, avoid left & front neighbor class clashes, then largest queue
         const availableClasses = Array.from(classQueues.entries())
           .filter(([, q]) => q.length > 0)
           .sort((a, b) => {
+            if (r === 0) {
+              const aFrontPref = a[1][0]?.frontRowPreferred ? 0 : 1;
+              const bFrontPref = b[1][0]?.frontRowPreferred ? 0 : 1;
+              if (aFrontPref !== bFrontPref) return aFrontPref - bFrontPref;
+            }
             const aLeftClash = a[0] === leftNeighborClass ? 1 : 0;
             const bLeftClash = b[0] === leftNeighborClass ? 1 : 0;
             if (aLeftClash !== bLeftClash) return aLeftClash - bLeftClash;
@@ -1328,6 +1360,13 @@ export function generateButterflySeatingPlan(
     });
   }
 
+  // Record any unplaced overflow students so UI warns administrators instead of silently dropping them
+  let unplacedTotal = 0;
+  for (const q of classQueues.values()) unplacedTotal += q.length;
+  if (unplacedTotal > 0 && plans.length > 0) {
+    plans[0].unplacedCount = unplacedTotal;
+  }
+
   return plans;
 }
 
@@ -1362,13 +1401,24 @@ export function downloadExamsIcs(
     'PRODID:-//Turgut Ozal Ortaokulu//Sinav Panosu//TR',
     'CALSCALE:GREGORIAN',
     'X-WR-TIMEZONE:Europe/Istanbul',
+    'BEGIN:VTIMEZONE',
+    'TZID:Europe/Istanbul',
+    'BEGIN:STANDARD',
+    'DTSTART:19700101T000000',
+    'TZOFFSETFROM:+0300',
+    'TZOFFSETTO:+0300',
+    'TZNAME:+03',
+    'END:STANDARD',
+    'END:VTIMEZONE',
   ];
 
   events.forEach((ev, idx) => {
     const [y, m, d] = ev.date.split('-').map(Number);
-    const [hh, mm] = (ev.time || '08:30').split(':').map(Number);
+    const [hhRaw, mmRaw] = (ev.time || '08:30').split(':').map(Number);
     if (!y || !m || !d) return;
-    const startDt = new Date(Date.UTC(y, m - 1, d, hh || 8, mm || 30));
+    const hh = Number.isFinite(hhRaw) ? hhRaw : 8;
+    const mm = Number.isFinite(mmRaw) ? mmRaw : 0;
+    const startDt = new Date(Date.UTC(y, m - 1, d, hh, mm));
     const endDt = new Date(startDt.getTime() + (ev.durationMin || 40) * 60_000);
     const fmt = (dt: Date) =>
       `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}T${pad(
@@ -1393,6 +1443,8 @@ export function downloadExamsIcs(
   const a = document.createElement('a');
   a.href = url;
   a.download = filename.endsWith('.ics') ? filename : `${filename}.ics`;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }

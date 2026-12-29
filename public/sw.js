@@ -1,4 +1,4 @@
-const CACHE_NAME = 'too-pwa-v9';
+const CACHE_NAME = 'too-pwa-v10';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -14,18 +14,33 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.allSettled(
+          APP_SHELL.map((asset) =>
+            fetch(asset, { cache: 'reload' })
+              .then((res) => {
+                if (res && res.ok) return cache.put(asset, res);
+              })
+              .catch(() => {})
+          )
+        )
+      )
+      .catch(() => {})
   );
-  self.skipWaiting();
+  // Wait for user-triggered SKIP_WAITING message so update banner & reload stay synchronized
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('message', (event) => {
@@ -73,16 +88,30 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const rawUrl = (event.notification.data && event.notification.data.url) || '/';
+  const targetUrl =
+    typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/';
+
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ('focus' in client) {
-          if ('navigate' in client) {
-            client.navigate(targetUrl).catch(() => {});
-          }
-          return client.focus();
+      // Prefer focusing an existing authenticated app window, never hijacking public /p/ schedule tabs
+      const appClient = clients.find((c) => {
+        try {
+          const parsed = new URL(c.url);
+          return parsed.origin === self.location.origin && !parsed.pathname.startsWith('/p/');
+        } catch {
+          return false;
         }
+      });
+
+      if (appClient) {
+        if ('navigate' in appClient) {
+          return appClient
+            .navigate(targetUrl)
+            .then((navigated) => (navigated || appClient).focus())
+            .catch(() => appClient.focus());
+        }
+        return appClient.focus();
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
@@ -110,11 +139,22 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(async () => {
+          const cached = (await caches.match(request)) || (await caches.match('/index.html'));
+          return (
+            cached ||
+            new Response('Çevrimdışı — lütfen internet bağlantınızı kontrol edin.', {
+              status: 503,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            })
+          );
+        })
     );
     return;
   }
@@ -125,11 +165,18 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(
+          () =>
+            cached ||
+            new Response('', {
+              status: 504,
+              statusText: 'Offline',
+            })
+        );
 
       return cached || networkFetch;
     })

@@ -27,12 +27,13 @@ import {
   formatRelativeTime,
   formatTurkishFullDate,
   getActualTurkishDayName,
+  getTurkeyTodayIso,
   isWeekendNow,
 } from '@/utils/format';
 import { getRoleLabel, getUserBranches, hasPermission, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
 
 export const DashboardPage: React.FC = () => {
-  const { state, currentUser, updateWorkOrder } = useApp();
+  const { state, currentUser, updateWorkOrder, confirmAction } = useApp();
   const navigate = useNavigate();
   const [quickQrOpen, setQuickQrOpen] = useState(false);
 
@@ -46,17 +47,21 @@ export const DashboardPage: React.FC = () => {
     [state.examPanel, activeTerm.id]
   );
 
+  const mgmt = currentUser ? isManagement(currentUser.role) : false;
+
   const examReport = useMemo(
     () =>
-      validateExamSchedule({
-        panel: state.examPanel,
-        term: activeTerm,
-        users: state.users,
-        lessons: state.lessons,
-        duties: state.duties,
-        bells: state.bellSchedule,
-      }),
-    [state.examPanel, activeTerm, state.users, state.lessons, state.duties, state.bellSchedule]
+      mgmt
+        ? validateExamSchedule({
+            panel: state.examPanel,
+            term: activeTerm,
+            users: state.users,
+            lessons: state.lessons,
+            duties: state.duties,
+            bells: state.bellSchedule,
+          })
+        : { qualityScore: 0, criticalCount: 0, warningCount: 0, issues: [] },
+    [mgmt, state.examPanel, activeTerm, state.users, state.lessons, state.duties, state.bellSchedule]
   );
 
   if (!currentUser) return null;
@@ -64,7 +69,7 @@ export const DashboardPage: React.FC = () => {
   const actualDay = getActualTurkishDayName();
   const weekend = isWeekendNow();
   const fullTrDate = formatTurkishFullDate();
-  const mgmt = isManagement(currentUser.role);
+  const todayIso = getTurkeyTodayIso();
   const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
   const canExamsManage = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
   const userBranches = getUserBranches(currentUser);
@@ -88,7 +93,9 @@ export const DashboardPage: React.FC = () => {
   const myTodayDuty = weekend
     ? undefined
     : state.duties.find((d) => d.userId === currentUser.id && d.day === actualDay);
-  const todaySubstitutions = state.lessons.filter((l) => Boolean(l.substituteTeacherId));
+  const todaySubstitutions = weekend
+    ? []
+    : state.lessons.filter((l) => l.day === actualDay && Boolean(l.substituteTeacherId));
 
   const myTodayLessons = weekend
     ? []
@@ -109,6 +116,7 @@ export const DashboardPage: React.FC = () => {
 
   const myExamDuties = termSlots
     .filter((s) => {
+      if (s.date < todayIso) return false;
       if ((s.invigilatorIds || []).includes(currentUser.id)) return true;
       const c = state.examPanel.courses.find((x) => x.id === s.courseId);
       return c?.ownerTeacherId === currentUser.id || (c?.teacherIds || []).includes(currentUser.id);
@@ -374,18 +382,18 @@ export const DashboardPage: React.FC = () => {
         <div className="lg:col-span-7 space-y-4">
           {mgmt && (
             <GlassCard>
-              <div className="flex items-center justify-between mb-3.5">
-                <h3 className="text-sm font-bold">
-                  Bugünkü Nöbetçiler ({actualDay}{weekend ? ' • Hafta Sonu' : ''})
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => navigate('/schedule')}
-                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  Tüm Çizelge <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <h3 className="text-sm font-bold">
+                      Bugünkü Nöbetçiler ({actualDay}{weekend ? ' • Hafta Sonu' : ''})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/schedule')}
+                      className="min-h-[36px] px-2 -mr-2 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      Tüm Çizelge <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
               {weekend ? (
                 <p className="text-xs text-[var(--text-secondary)] py-4">
                   Bugün hafta sonu ({actualDay}) olduğu için günlük nöbetçi çizelgesi uygulanmamaktadır. Haftalık çizelgeye “Tüm Çizelge” üzerinden ulaşabilirsiniz.
@@ -555,12 +563,18 @@ export const DashboardPage: React.FC = () => {
                         <GlassButton
                           size="sm"
                           variant="primary"
-                          onClick={() =>
-                            updateWorkOrder(wo.id, {
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'İş Emrini Çözüldü İşaretle',
+                              message: `"${wo.title}" iş emri tamamlandı olarak kapatılsın mı?`,
+                              confirmLabel: 'Evet, Kapat',
+                            });
+                            if (!ok) return;
+                            await updateWorkOrder(wo.id, {
                               status: 'Çözüldü',
                               closingNote: `${currentUser.name} tarafından tamamlandı.`,
-                            })
-                          }
+                            });
+                          }}
                         >
                           Çözüldü İşaretle
                         </GlassButton>
@@ -581,7 +595,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/announcements')}
-                className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[36px] px-2 -mr-2 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] inline-flex items-center gap-1 cursor-pointer"
               >
                 Tümü <ArrowRight className="w-3.5 h-3.5" />
               </button>

@@ -82,17 +82,19 @@ export const SettingsPage: React.FC = () => {
     { id: 'large', label: 'Büyük Yazı', desc: 'Daha rahat ve iri okuma' },
   ];
 
+  const trimmedNewPw = newPw.trim();
   const pwChecks = {
-    len: newPw.trim().length >= 8,
-    upper: /[A-ZÇĞİÖŞÜ]/.test(newPw),
-    lower: /[a-zçğıöşü]/.test(newPw),
-    digit: /\d/.test(newPw),
+    len: trimmedNewPw.length >= 8,
+    upper: /[A-ZÇĞİÖŞÜ]/.test(trimmedNewPw),
+    lower: /[a-zçğıöşü]/.test(trimmedNewPw),
+    digit: /\d/.test(trimmedNewPw),
   };
   const isStrongPw = pwChecks.len && pwChecks.upper && pwChecks.lower && pwChecks.digit;
+  const notificationSupported = typeof window !== 'undefined' && 'Notification' in window;
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPw || !newPw) return;
+    if (!currentPw || !trimmedNewPw) return;
     if (!isStrongPw) {
       notify(
         'Şifre politikası karşılanmıyor',
@@ -102,13 +104,13 @@ export const SettingsPage: React.FC = () => {
       );
       return;
     }
-    if (newPw !== confirmPw) {
+    if (trimmedNewPw !== confirmPw.trim()) {
       notify('Şifreler eşleşmiyor', 'Yeni şifre ile tekrarı aynı olmalıdır.', 'normal', 'warning');
       return;
     }
     setPwSaving(true);
     try {
-      await changePassword(currentPw, newPw);
+      await changePassword(currentPw, trimmedNewPw);
       setCurrentPw('');
       setNewPw('');
       setConfirmPw('');
@@ -288,6 +290,12 @@ export const SettingsPage: React.FC = () => {
             </GlassButton>
           )}
         </div>
+        {!notificationSupported && (
+          <p className="text-[11px] text-[var(--semantic-warning)] bg-[var(--semantic-warning-bg)] border border-[var(--semantic-warning-border)] rounded-xl px-3 py-2">
+            iPhone / iPad Safari kullanıyorsanız bildirim alabilmek için önce paylaş menüsünden
+            <strong> “Ana Ekrana Ekle”</strong> yapıp uygulamayı ana ekrandan açmanız gerekir.
+          </p>
+        )}
 
         <div className="pt-3 border-t border-[var(--border-glass)]">
           <p className="text-xs font-semibold text-[var(--text-secondary)] mb-2">

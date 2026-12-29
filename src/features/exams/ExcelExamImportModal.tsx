@@ -108,10 +108,33 @@ export const ExcelExamImportModal: React.FC<{
       return;
     }
     const delim = lines[0].includes('\t') ? '\t' : lines[0].includes(';') ? ';' : ',';
-    const hdrs = lines[0].split(delim).map((h) => h.replace(/^"|"$/g, '').trim());
+    const splitCsvLine = (line: string): string[] => {
+      const cells: string[] = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let idx = 0; idx < line.length; idx++) {
+        const ch = line[idx];
+        if (ch === '"') {
+          if (inQuotes && line[idx + 1] === '"') {
+            cur += '"';
+            idx++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === delim && !inQuotes) {
+          cells.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      cells.push(cur.trim());
+      return cells;
+    };
+    const hdrs = splitCsvLine(lines[0]).map((h) => h.replace(/^"|"$/g, '').trim());
     const out: Record<string, string>[] = [];
     for (let i = 1; i < lines.length; i++) {
-      const cells = lines[i].split(delim);
+      const cells = splitCsvLine(lines[i]);
       const obj: Record<string, string> = {};
       hdrs.forEach((h, idx) => {
         obj[h] = (cells[idx] ?? '').replace(/^"|"$/g, '').trim();
@@ -178,6 +201,11 @@ export const ExcelExamImportModal: React.FC<{
 
   const handleCommit = async () => {
     if (mappedRows.length === 0) return;
+    const missingRequired = spec.columns.filter((c) => c.required && !colMap[c.key]);
+    if (missingRequired.length > 0) {
+      setError(`Lütfen zorunlu sütunları eşleştirin: ${missingRequired.map((c) => c.label).join(', ')}`);
+      return;
+    }
     setBusy(true);
     try {
       if (entity === 'classes') {
@@ -204,8 +232,21 @@ export const ExcelExamImportModal: React.FC<{
           const name = r.name?.trim();
           if (!name) continue;
           if (nextRooms.some((rm) => norm(rm.name) === norm(name))) continue;
-          const rowsNum = Math.max(1, Number(r.rows) || 5);
-          const colsNum = Math.max(1, Number(r.cols) || 4);
+          const explicitRows = Number(r.rows);
+          const explicitCols = Number(r.cols);
+          const importedCap = Number(r.examCapacity);
+          let rowsNum: number;
+          let colsNum: number;
+          if (explicitRows > 0 && explicitCols > 0) {
+            rowsNum = Math.max(1, Math.round(explicitRows));
+            colsNum = Math.max(1, Math.round(explicitCols));
+          } else if (importedCap > 0) {
+            colsNum = explicitCols > 0 ? Math.max(1, Math.round(explicitCols)) : 4;
+            rowsNum = Math.max(1, Math.ceil(importedCap / colsNum));
+          } else {
+            rowsNum = 5;
+            colsNum = 4;
+          }
           const cap = rowsNum * colsNum;
           nextRooms.push({
             id: `er-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -261,7 +302,8 @@ export const ExcelExamImportModal: React.FC<{
             name,
             grade: firstCls?.grade || '8. Sınıf',
             classIds,
-            commonGroup: classIds.length > 1 ? `${firstCls?.grade || ''} Ortak`.trim() : undefined,
+            commonGroup:
+              classIds.length > 1 ? `${firstCls?.grade || ''} - ${name}`.trim() : undefined,
             durationMin: Number(r.durationMin) || 40,
             studentCount: totalStudents || 28,
             deliveryMode: isButterfly ? 'butterfly' : 'standard',

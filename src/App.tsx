@@ -63,6 +63,46 @@ const QrDeepLinkPage = lazy(() =>
   import('@/features/qr/QrDeepLinkPage').then((m) => ({ default: m.QrDeepLinkPage }))
 );
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Beklenmeyen bir ekran hatası oluştu.' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-[100dvh] app-canvas flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-6 text-center space-y-4 shadow-2xl">
+            <BrandLogo variant="tile" size="md" className="mx-auto" />
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
+                Ekran Yenilenmesi Gerekiyor
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Uygulama güncellenmiş veya geçici bir bağlantı kesintisi yaşanmış olabilir.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full min-h-[44px] rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] text-sm font-bold transition-transform active:scale-[0.98]"
+            >
+              Sayfayı Yenile
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const PageFallback: React.FC = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-3">
     <BrandLogo variant="tile" size="md" />
@@ -71,7 +111,7 @@ const PageFallback: React.FC = () => (
 );
 
 const AppRoutes: React.FC = () => {
-  const { currentUser, authLoading, pendingAdminRoleSelect, preferences } = useApp();
+  const { currentUser, authLoading, pendingAdminRoleSelect, preferences, state } = useApp();
   const location = useLocation();
 
   // Unauthenticated public student/parent exam schedule (/p/:publicCode)
@@ -80,14 +120,27 @@ const AppRoutes: React.FC = () => {
       <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/p/:publicCode" element={<PublicExamSchedulePage />} />
+          <Route path="/p/*" element={<Navigate to="/p/AKTIF" replace />} />
         </Routes>
       </Suspense>
     );
   }
 
+  const isAcademic =
+    currentUser?.role === 'principal' ||
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'teacher';
+  const canStaffManage = Boolean(
+    currentUser &&
+      (currentUser.role === 'principal' ||
+        (state.rolePermissions[currentUser.role] || []).includes('staff_manage') ||
+        (currentUser.extraPermissions || []).includes('staff_manage'))
+  );
+  const skipSplash = location.pathname.startsWith('/qr/');
+
   return (
     <>
-      <SplashScreen reducedMotion={preferences.reducedMotion} />
+      {!skipSplash && <SplashScreen reducedMotion={preferences.reducedMotion} />}
 
       {authLoading ? (
         <div className="min-h-[100dvh] app-canvas flex flex-col items-center justify-center gap-4">
@@ -113,17 +166,26 @@ const AppRoutes: React.FC = () => {
               <Routes>
                 <Route path="/" element={<DashboardPage />} />
                 <Route path="/qr/:code" element={<QrDeepLinkPage />} />
-                <Route path="/exams" element={<ExamsPage />} />
+                <Route
+                  path="/exams"
+                  element={isAcademic ? <ExamsPage /> : <Navigate to="/" replace />}
+                />
                 <Route path="/announcements" element={<AnnouncementsPage />} />
                 <Route path="/schedule" element={<SchedulePage />} />
-                <Route path="/students" element={<StudentsPage />} />
+                <Route
+                  path="/students"
+                  element={isAcademic ? <StudentsPage /> : <Navigate to="/" replace />}
+                />
                 <Route path="/tasks" element={<TasksPage />} />
                 <Route path="/requests" element={<RequestsPage />} />
                 <Route path="/meetings" element={<MeetingsPage />} />
                 <Route path="/safety" element={<SafetyPage />} />
                 <Route path="/directory" element={<DirectoryPage />} />
                 <Route path="/messages" element={<MessagesPage />} />
-                <Route path="/admin" element={<AdminManagementPage />} />
+                <Route
+                  path="/admin"
+                  element={canStaffManage ? <AdminManagementPage /> : <Navigate to="/" replace />}
+                />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
@@ -140,11 +202,13 @@ const AppRoutes: React.FC = () => {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <AppProvider>
-        <AppRoutes />
-      </AppProvider>
-    </BrowserRouter>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <AppProvider>
+          <AppRoutes />
+        </AppProvider>
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }
 

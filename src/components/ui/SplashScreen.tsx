@@ -17,6 +17,12 @@ export const SplashScreen: React.FC<{ reducedMotion?: boolean }> = ({ reducedMot
   const [visible, setVisible] = useState(() => {
     if (reducedMotion) return false;
     try {
+      if (
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ) {
+        return false;
+      }
       return sessionStorage.getItem(SPLASH_SESSION_KEY) !== '1';
     } catch {
       return true;

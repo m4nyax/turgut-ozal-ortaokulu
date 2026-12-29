@@ -98,7 +98,7 @@ function ScaledPaperSheet({
     const obs = new ResizeObserver(measure);
     obs.observe(el);
     return () => obs.disconnect();
-  }, [paperMinHeightPx, children]);
+  }, [paperMinHeightPx]);
 
   return (
     <div
@@ -357,12 +357,19 @@ export const ExamPrintStudio: React.FC<{
 
   const activeSlot = termSlots.find((s) => s.id === selectedSlotKey) || termSlots[0] || null;
 
-  // For Butterfly / Door / Seating: combine all slots at exact same date+time if combineButterflyWindow is true
+  // For Butterfly / Door / Seating: combine same-window slots ONLY when active exam & sibling exams are in butterfly mode
   const targetButterflySlots = useMemo(() => {
     if (!activeSlot) return [];
-    if (!combineButterflyWindow) return [activeSlot];
-    return termSlots.filter((s) => s.date === activeSlot.date && s.time === activeSlot.time);
-  }, [activeSlot, combineButterflyWindow, termSlots]);
+    const activeCourse = panel.courses.find((c) => c.id === activeSlot.courseId);
+    if (!combineButterflyWindow || activeCourse?.deliveryMode !== 'butterfly') {
+      return [activeSlot];
+    }
+    return termSlots.filter((s) => {
+      if (s.date !== activeSlot.date || s.time !== activeSlot.time) return false;
+      const sc = panel.courses.find((c) => c.id === s.courseId);
+      return sc?.deliveryMode === 'butterfly';
+    });
+  }, [activeSlot, combineButterflyWindow, termSlots, panel.courses]);
 
   const effectiveStudents = useMemo<EphemeralStudent[]>(() => {
     if (ephemeralStudents.length > 0) return ephemeralStudents;
@@ -599,18 +606,38 @@ export const ExamPrintStudio: React.FC<{
     });
   }, [filteredSlots, panel, state.users, state.qrTokens]);
 
-  // Provision real server QR tokens for all envelopes automatically when viewing Envelopes template
+  const attemptedEnvelopeIdsRef = useRef<Set<string>>(new Set());
+
+  // Provision real server QR tokens for all envelopes in safe chunks (prevents infinite loop on >150 envelopes)
   useEffect(() => {
     if (template !== 'envelopes' || envelopeCards.length === 0) return;
-    const missing = envelopeCards.filter((card) => !card.qrCode);
-    if (missing.length === 0) return;
-    void ensureQrTokensBatch(
-      missing.map((card) => ({
-        kind: 'exam_envelope' as const,
-        targetId: card.targetId,
-        label: `Sınav Zarfı: ${card.courseName} (${card.classesLabel}) • ${card.roomName}`,
-      }))
+    const missing = envelopeCards.filter(
+      (card) => !card.qrCode && !attemptedEnvelopeIdsRef.current.has(card.targetId)
     );
+    if (missing.length === 0) return;
+    missing.forEach((c) => attemptedEnvelopeIdsRef.current.add(c.targetId));
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < missing.length; i += 120) {
+        if (cancelled) break;
+        const slice = missing.slice(i, i + 120);
+        try {
+          await ensureQrTokensBatch(
+            slice.map((card) => ({
+              kind: 'exam_envelope' as const,
+              targetId: card.targetId,
+              label: `Sınav Zarfı: ${card.courseName} (${card.classesLabel}) • ${card.roomName}`,
+            }))
+          );
+        } catch {
+          // stop retrying automatically to prevent error loops
+          break;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [template, envelopeCards, ensureQrTokensBatch]);
 
   // Render QR PNG data URLs for envelope cards
@@ -845,10 +872,20 @@ export const ExamPrintStudio: React.FC<{
         </div>
       </GlassCard>
 
+      {/* CAPACITY OVERFLOW WARNING BANNER FOR BUTTERFLY / ATTENDANCE SHEETS */}
+      {(template === 'attendance' || template === 'seating') &&
+        (butterflyPlans[0]?.unplacedCount || 0) > 0 && (
+          <div className="no-print rounded-2xl border border-[var(--semantic-danger)]/40 bg-[var(--semantic-danger-bg)] px-4 py-3 text-xs text-[var(--semantic-danger)] font-semibold">
+            Dikkat: Seçili sınav salonlarının toplam kapasitesi yetersiz olduğu için{' '}
+            <strong>{butterflyPlans[0].unplacedCount} öğrenci</strong> oturma planına yerleştirilemedi.
+            Lütfen bu oturuma ek sınav salonu tanımlayın.
+          </div>
+        )}
+
       {/* A4 PREVIEW STAGE (ZERO HORIZONTAL CUTOFF ON IPHONE / ANDROID!) */}
       <div
         ref={stageRef}
-        className="w-full rounded-3xl bg-[#18181D]/10 dark:bg-black/40 border border-[var(--border-glass)] p-3 sm:p-6 touch-scroll-x space-y-6"
+        className="w-full rounded-3xl bg-[#18181D]/10 dark:bg-black/40 border border-[var(--border-glass)] p-3 sm:p-6 touch-scroll-x space-y-6 print:bg-transparent print:border-0 print:p-0 print:overflow-visible"
       >
         {/* TEMPLATE 1: A4 LANDSCAPE EXAM MATRIX */}
         {template === 'matrix' && (

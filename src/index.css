@@ -363,7 +363,6 @@ html.theme-crossfade-fallback .glass-panel-strong {
   -webkit-backdrop-filter: blur(22px) saturate(185%);
   border: 1px solid var(--border-glass);
   box-shadow: var(--shadow-elevated);
-  will-change: transform, opacity;
 }
 
 .ios-top-bar {
@@ -446,7 +445,7 @@ html.theme-crossfade-fallback .glass-panel-strong {
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
   scrollbar-width: none;
-  ms-overflow-style: none;
+  -ms-overflow-style: none;
 }
 .pill-rail::-webkit-scrollbar {
   display: none;
@@ -475,14 +474,16 @@ html.theme-crossfade-fallback .glass-panel-strong {
 }
 
 /* Safe area utilities for iOS notch / Dynamic Island / Home Indicator */
-.safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
-}
-.safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-.pb-mobile-nav {
-  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+@layer utilities {
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pb-mobile-nav {
+    padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Custom sleek scrollbar (Desktop mouse only — preserves native iOS/Android GPU overlay scrollbars) */

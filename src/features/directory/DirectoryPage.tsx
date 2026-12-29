@@ -67,7 +67,10 @@ export const DirectoryPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedRail<'all' | UserRole>
             value={roleFilter}
-            onChange={setRoleFilter}
+            onChange={(next) => {
+              setRoleFilter(next);
+              setBranchFilter('all');
+            }}
             items={[
               {
                 id: 'all',

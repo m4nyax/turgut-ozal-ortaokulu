@@ -57,6 +57,7 @@ export const TurkishDateInput: React.FC<{
   ariaLabel = 'Tarih',
 }) => {
   const [text, setText] = useState(() => (value ? formatDateTr(value) : ''));
+  const [invalidDate, setInvalidDate] = useState(false);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -67,6 +68,7 @@ export const TurkishDateInput: React.FC<{
 
   useEffect(() => {
     setText(value ? formatDateTr(value) : '');
+    setInvalidDate(false);
     const p = parseYmd(value);
     if (p) {
       setViewYear(p.y);
@@ -76,13 +78,13 @@ export const TurkishDateInput: React.FC<{
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
   }, [open]);
 
   const handleTextChange = (raw: string) => {
@@ -106,10 +108,16 @@ export const TurkishDateInput: React.FC<{
         candidate.getMonth() === m - 1 &&
         candidate.getDate() === d
       ) {
+        setInvalidDate(false);
         onChange(toYmd(y, m, d));
+      } else {
+        setInvalidDate(true);
       }
     } else if (digits.length === 0) {
+      setInvalidDate(false);
       onChange('');
+    } else {
+      setInvalidDate(false);
     }
   };
 
@@ -139,13 +147,16 @@ export const TurkishDateInput: React.FC<{
           required={required}
           maxLength={10}
           aria-label={ariaLabel}
+          aria-invalid={invalidDate || undefined}
           value={text}
           onChange={(e) => handleTextChange(e.target.value)}
           onFocus={() => setOpen(true)}
           placeholder={placeholder}
           pattern="\d{2}\.\d{2}\.\d{4}"
           title="GG.AA.YYYY formatında tarih girin (Örn: 28.12.2026)"
-          className={`${inputClass} pr-10 tabular-nums`}
+          className={`${inputClass} pr-10 tabular-nums ${
+            invalidDate ? 'border-[var(--semantic-danger)]' : ''
+          }`}
         />
         <button
           type="button"
@@ -156,6 +167,11 @@ export const TurkishDateInput: React.FC<{
           <Calendar className="w-4 h-4" />
         </button>
       </div>
+      {invalidDate && (
+        <p className="text-[10px] font-semibold text-[var(--semantic-danger)] mt-1">
+          Geçersiz tarih (GG.AA.YYYY formatında geçerli bir gün girin).
+        </p>
+      )}
 
       {open && (
         <div className="absolute left-0 sm:right-0 sm:left-auto top-[calc(100%+6px)] z-50 w-[264px] rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-strong)] shadow-[var(--shadow-elevated)] p-3 space-y-2.5">
@@ -198,6 +214,7 @@ export const TurkishDateInput: React.FC<{
                   type="button"
                   onClick={() => {
                     onChange(cellYmd);
+                    setInvalidDate(false);
                     setOpen(false);
                   }}
                   className={`h-8 rounded-xl text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
@@ -219,6 +236,7 @@ export const TurkishDateInput: React.FC<{
               type="button"
               onClick={() => {
                 onChange(todayYmd);
+                setInvalidDate(false);
                 setOpen(false);
               }}
               className="text-[11px] font-bold text-[var(--accent-ink)] hover:underline cursor-pointer"
@@ -254,8 +272,8 @@ export const TurkishTime24Input: React.FC<{
   const minVal = MINUTES_60.includes(mm) ? mm : '00';
 
   const selectStyle = compact
-    ? 'min-h-[38px] rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] pl-2.5 py-1 text-xs font-bold tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer'
-    : 'min-h-[44px] flex-1 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] pl-3 py-2 text-base sm:text-sm font-bold tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer';
+    ? 'min-h-[38px] rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] pl-2.5 py-1 text-[16px] sm:text-xs font-bold tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer'
+    : 'min-h-[44px] flex-1 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] pl-3 py-2 text-[16px] sm:text-sm font-bold tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer';
 
   return (
     <div className="inline-flex items-center gap-1 w-full" aria-label={ariaLabel}>

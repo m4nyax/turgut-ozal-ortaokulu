@@ -91,6 +91,17 @@ export function savePreferences(prefs: AppPreferences): void {
   }
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+const enc = (v: string) => encodeURIComponent(v);
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
@@ -99,10 +110,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(path, { ...options, headers });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+  let res: Response;
+  try {
+    res = await fetch(path, { ...options, headers, signal: options.signal ?? controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Sunucu yanıt vermedi (zaman aşımı). Lütfen bağlantınızı kontrol edin.', 0);
+    }
+    throw new ApiError('Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.', 0);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Sunucu hatası (${res.status})`);
+    throw new ApiError(data.error || `Sunucu hatası (${res.status})`, res.status);
   }
   return data as T;
 }
@@ -121,16 +144,22 @@ export const apiClient = {
     }),
 
   changePassword: (currentPassword: string, newPassword: string) =>
-    request<{ ok: boolean }>('/api/auth/change-password', {
+    request<{ ok: boolean; token?: string }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
+  logout: (endpoint?: string) =>
+    request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
     }),
 
   getState: () => request<{ user: User; state: AppState }>('/api/state'),
 
   // Unauthenticated Public Student/Parent Exam Schedule
   getPublicExamSchedule: (publicCode: string) =>
-    request<PublicExamScheduleDTO>(`/api/public/exam-schedule/${encodeURIComponent(publicCode)}`),
+    request<PublicExamScheduleDTO>(`/api/public/exam-schedule/${enc(publicCode)}`),
 
   // Push notifications
   getVapidPublicKey: () => request<{ publicKey: string }>('/api/push/public-key'),
@@ -139,7 +168,12 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ subscription }),
     }),
-  sendTestPush: () => request<{ ok: boolean }>('/api/push/test', { method: 'POST' }),
+  unsubscribePush: (endpoint?: string) =>
+    request<{ ok: boolean }>('/api/push/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    }),
+  sendTestPush: () => request<{ ok: boolean; sent?: number }>('/api/push/test', { method: 'POST' }),
 
   // Users & Dynamic RBAC (supports multi-branch `branches`)
   createUser: (payload: {
@@ -161,7 +195,7 @@ export const apiClient = {
   }) => request<{ user: User }>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
 
   updateUser: (id: string, patch: Partial<User> & { password?: string }) =>
-    request<{ user: User }>(`/api/users/${id}`, {
+    request<{ user: User }>(`/api/users/${enc(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
@@ -183,11 +217,17 @@ export const apiClient = {
     payload: Omit<Announcement, 'id' | 'createdAt' | 'readBy' | 'targetUserIds' | 'authorId' | 'authorName' | 'authorTitle'>
   ) => request('/api/announcements', { method: 'POST', body: JSON.stringify(payload) }),
 
+  updateAnnouncement: (id: string, patch: { title?: string; content?: string; priority?: 'normal' | 'urgent' }) =>
+    request<{ announcement: Announcement }>(`/api/announcements/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
   markAnnouncementRead: (id: string) =>
-    request(`/api/announcements/${id}/read`, { method: 'POST' }),
+    request(`/api/announcements/${enc(id)}/read`, { method: 'POST' }),
 
   deleteAnnouncement: (id: string) =>
-    request<{ ok: boolean }>(`/api/announcements/${id}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/announcements/${enc(id)}`, { method: 'DELETE' }),
 
   // Schedule, Bilsa import, Substitutions, Duties, Duty Logs, DYK
   createLesson: (payload: {
@@ -291,8 +331,24 @@ export const apiClient = {
     payload: Omit<SchoolRequest, 'id' | 'createdAt' | 'status' | 'timeline' | 'requesterId' | 'requesterName' | 'requesterTitle'>
   ) => request('/api/requests', { method: 'POST', body: JSON.stringify(payload) }),
 
+  resubmitRequest: (
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      dateRange?: string;
+      quantity?: string;
+      attachmentName?: string;
+      attachmentDataUrl?: string;
+      attachmentMime?: string;
+    }
+  ) => request(`/api/requests/${enc(id)}/resubmit`, { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  deleteRequest: (id: string) =>
+    request<{ ok: boolean }>(`/api/requests/${enc(id)}`, { method: 'DELETE' }),
+
   updateRequestStatus: (id: string, status: RequestStatus, note?: string) =>
-    request(`/api/requests/${id}`, { method: 'PATCH', body: JSON.stringify({ status, note }) }),
+    request(`/api/requests/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ status, note }) }),
 
   // Meetings & ŞÖK Student Notes
   createMeeting: (payload: {

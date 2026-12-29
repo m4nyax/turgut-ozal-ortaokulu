@@ -115,7 +115,12 @@ export const PublicExamSchedulePage: React.FC = () => {
 
           <div className="flex items-center gap-2 shrink-0">
             <SolarEclipseToggle size="sm" />
-            <GlassButton size="sm" variant="outline" onClick={() => setCalendarOpen(true)}>
+            <GlassButton
+              size="sm"
+              variant="outline"
+              disabled={filteredExams.length === 0}
+              onClick={() => setCalendarOpen(true)}
+            >
               <CalendarPlus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Takvime Ekle</span>
             </GlassButton>

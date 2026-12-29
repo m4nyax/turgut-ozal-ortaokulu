@@ -59,11 +59,24 @@ export async function printQrPostersA4(
     governorateTitle?: string;
     cardsPerPage?: 1 | 2 | 4;
   }
-): Promise<void> {
-  if (items.length === 0) return;
+): Promise<boolean> {
+  if (items.length === 0) return false;
   const cardsPerPage = options?.cardsPerPage || (items.length === 1 ? 1 : 4);
   const governorate = options?.governorateTitle || 'T.C. PURSAKLAR KAYMAKAMLIĞI';
   const school = options?.schoolTitle || 'Turgut Özal Ortaokulu Müdürlüğü';
+
+  // Open synchronously inside the click gesture so iOS Safari / Chrome popup blockers never block it
+  const win = window.open('', '_blank', 'width=920,height=1080');
+  if (!win) return false;
+  try {
+    win.document.open();
+    win.document.write(
+      '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><title>QR Hazırlanıyor...</title></head><body style="font-family:system-ui,sans-serif;padding:32px;text-align:center;color:#0f172a">A4 QR baskısı hazırlanıyor...</body></html>'
+    );
+    win.document.close();
+  } catch {
+    // ignore placeholder write failure
+  }
 
   const rendered = await Promise.all(
     items.map(async (item) => {
@@ -80,9 +93,6 @@ export async function printQrPostersA4(
   for (let i = 0; i < rendered.length; i += cardsPerPage) {
     pages.push(rendered.slice(i, i + cardsPerPage));
   }
-
-  const win = window.open('', '_blank', 'width=920,height=1080');
-  if (!win) return;
 
   const esc = (s: string) =>
     String(s || '')
@@ -280,4 +290,5 @@ export async function printQrPostersA4(
 </body>
 </html>`);
   win.document.close();
+  return true;
 }

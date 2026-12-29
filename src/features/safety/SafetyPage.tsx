@@ -26,6 +26,7 @@ export const SafetyPage: React.FC = () => {
     updateSafetyAlert,
     createVisitor,
     checkoutVisitor,
+    confirmAction,
   } = useApp();
 
   const [tab, setTab] = useState<'emergency' | 'visitors'>('emergency');
@@ -33,6 +34,8 @@ export const SafetyPage: React.FC = () => {
   const [note, setNote] = useState('');
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [sendingSos, setSendingSos] = useState(false);
+  const [addingVisitor, setAddingVisitor] = useState(false);
 
   // Visitor log form (strictly KVKK compliant: zero T.C. / sensitive student data)
   const [vName, setVName] = useState('');
@@ -77,8 +80,21 @@ export const SafetyPage: React.FC = () => {
     }
   };
 
+  const fireSos = async () => {
+    if (sendingSos) return;
+    setSendingSos(true);
+    try {
+      await triggerSafetyAlert(selectedLocation, note);
+      setNote('');
+    } catch {
+      // keep note so user can retry if offline/failed
+    } finally {
+      setSendingSos(false);
+    }
+  };
+
   const startHold = () => {
-    if (holding) return;
+    if (holding || sendingSos) return;
     setHolding(true);
     triggeredRef.current = false;
     startRef.current = performance.now();
@@ -89,9 +105,8 @@ export const SafetyPage: React.FC = () => {
       setProgress(pct);
       if (pct >= 100 && !triggeredRef.current) {
         triggeredRef.current = true;
-        triggerSafetyAlert(selectedLocation, note);
-        setNote('');
         cancelHold();
+        void fireSos();
         return;
       }
       rafRef.current = requestAnimationFrame(tick);
@@ -101,10 +116,17 @@ export const SafetyPage: React.FC = () => {
 
   const handleAddVisitor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vName.trim() || !vTarget.trim()) return;
-    await createVisitor({ fullName: vName, visitingPerson: vTarget, reason: vReason });
-    setVName('');
-    setVTarget('');
+    if (!vName.trim() || !vTarget.trim() || addingVisitor) return;
+    setAddingVisitor(true);
+    try {
+      await createVisitor({ fullName: vName, visitingPerson: vTarget, reason: vReason });
+      setVName('');
+      setVTarget('');
+    } catch {
+      // toast handled by AppContext
+    } finally {
+      setAddingVisitor(false);
+    }
   };
 
   return (
@@ -174,12 +196,38 @@ export const SafetyPage: React.FC = () => {
             <div className="flex flex-col items-center">
               <button
                 type="button"
-                onPointerDown={startHold}
+                disabled={sendingSos}
+                role="button"
+                aria-label={`Acil Güvenlik Çağrısı için 2 saniye basılı tutun: ${selectedLocation}`}
+                aria-valuenow={Math.round(progress)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore synthetic pointer events
+                  }
+                  startHold();
+                }}
                 onPointerUp={cancelHold}
-                onPointerLeave={cancelHold}
                 onPointerCancel={cancelHold}
+                onLostPointerCapture={cancelHold}
+                onKeyDown={(e) => {
+                  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                    e.preventDefault();
+                    startHold();
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (e.key === ' ' || e.key === 'Enter') {
+                    e.preventDefault();
+                    cancelHold();
+                  }
+                }}
+                onBlur={cancelHold}
                 onContextMenu={(e) => e.preventDefault()}
-                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#B91C1C] bg-[#FF3B30] hover:bg-[#E02E24] text-white font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer shadow-[0_10px_28px_-6px_rgba(255,59,48,0.55)] active:scale-[0.99] transition-all"
+                className="relative w-full sm:max-w-md h-16 rounded-2xl overflow-hidden border-2 border-[#B91C1C] bg-[#FF3B30] hover:bg-[#E02E24] text-white font-extrabold text-sm tracking-wide uppercase select-none touch-none cursor-pointer shadow-[0_10px_28px_-6px_rgba(255,59,48,0.55)] active:scale-[0.99] transition-all disabled:opacity-60"
               >
                 {/* GPU-accelerated left-to-right crimson progress fill */}
                 <div
@@ -192,7 +240,9 @@ export const SafetyPage: React.FC = () => {
                 <span className="relative z-10 flex items-center justify-center gap-2.5 px-4 text-white drop-shadow-sm">
                   <AlertTriangle className="w-5 h-5 shrink-0" />
                   <span>
-                    {holding
+                    {sendingSos
+                      ? 'Acil Çağrı İletiliyor...'
+                      : holding
                       ? `Acil Çağrı Gönderiliyor... %${Math.round(progress)}`
                       : `2 Saniye Basılı Tut • ${selectedLocation}`}
                   </span>
@@ -229,7 +279,24 @@ export const SafetyPage: React.FC = () => {
                             Müdahale Ediliyor
                           </GlassButton>
                         )}
-                        <GlassButton size="sm" variant="primary" onClick={() => updateSafetyAlert(alert.id, 'Çözüldü', `${currentUser.name} tarafından kapatıldı.`)}>
+                        <GlassButton
+                          size="sm"
+                          variant="primary"
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Acil Çağrıyı Kapat',
+                              message: `"${alert.location}" konumundaki acil güvenlik çağrısı çözüldü olarak kapatılsın mı?`,
+                              confirmLabel: 'Evet, Kapat',
+                              danger: true,
+                            });
+                            if (!ok) return;
+                            await updateSafetyAlert(
+                              alert.id,
+                              'Çözüldü',
+                              `${currentUser.name} tarafından kapatıldı.`
+                            );
+                          }}
+                        >
                           Çözüldü Kapat
                         </GlassButton>
                       </div>
@@ -248,17 +315,34 @@ export const SafetyPage: React.FC = () => {
               <div className="space-y-2.5">
                 {historyAlerts.map((item) => (
                   <div key={item.id} className="p-3.5 rounded-2xl glass-pill flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <CheckCircle2 className="w-3.5 h-3.5 text-[var(--semantic-success)]" />
                         <span className="text-xs font-bold">{item.location}</span>
                         <GlassBadge variant="success">Çözüldü</GlassBadge>
+                        {item.updatedAt && (
+                          <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                            Kapanış: {formatTimeClock(item.updatedAt)}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-[var(--text-secondary)]">
                         Bildiren: {item.triggeredByName} • Müdahale: {item.responderName || 'İdare'}
                       </p>
+                      {item.note && (
+                        <p className="text-[11px] text-[var(--text-secondary)]">
+                          Olay Notu: {item.note}
+                        </p>
+                      )}
+                      {item.resolutionNote && (
+                        <p className="text-[11px] text-[var(--semantic-success)]">
+                          Sonuç: {item.resolutionNote}
+                        </p>
+                      )}
                     </div>
-                    <span className="text-[11px] text-[var(--text-muted)]">{formatRelativeTime(item.createdAt)}</span>
+                    <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                      {formatRelativeTime(item.createdAt)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -267,50 +351,63 @@ export const SafetyPage: React.FC = () => {
         </>
       ) : (
         <div className="space-y-4">
-          <GlassCard>
-            <div className="flex items-center gap-2 mb-1">
-              <DoorOpen className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-sm font-bold">Ana Kapı Ziyaretçi Giriş-Çıkış Kaydı</h3>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] mb-4">
-              KVKK gereği T.C. kimlik numarası veya hassas öğrenci verisi alınmaz; yalnızca ziyaretçi
-              adı, görüşeceği kişi ve saat kaydedilir.
-            </p>
-            <form onSubmit={handleAddVisitor} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                required
-                value={vName}
-                onChange={(e) => setVName(e.target.value)}
-                placeholder="Ziyaretçi Ad Soyad"
-                className={inputClass}
-              />
-              <input
-                type="text"
-                required
-                value={vTarget}
-                onChange={(e) => setVTarget(e.target.value)}
-                placeholder="Kime Geldi? (Örn: Müdür Yrd.)"
-                className={inputClass}
-              />
-              <select
-                value={vReason}
-                onChange={(e) => setVReason(e.target.value)}
-                aria-label="Geliş Nedeni"
-                className={inputClass}
-              >
-                <option value="İdari Görüşme">İdari Görüşme</option>
-                <option value="Veli Görüşmesi">Veli Görüşmesi</option>
-                <option value="Rehberlik Görüşmesi">Rehberlik Görüşmesi</option>
-                <option value="Evrak / Dilekçe Teslimi">Evrak / Dilekçe Teslimi</option>
-                <option value="Teknik Bakım / Kargo">Teknik Bakım / Kargo</option>
-                <option value="Diğer Ziyaret">Diğer Ziyaret</option>
-              </select>
-              <GlassButton type="submit" variant="primary">
-                <Plus className="w-4 h-4" /> Giriş Kaydet
-              </GlassButton>
-            </form>
-          </GlassCard>
+          {canManage ? (
+            <GlassCard>
+              <div className="flex items-center gap-2 mb-1">
+                <DoorOpen className="w-4 h-4 text-[var(--accent-ink)]" />
+                <h3 className="text-sm font-bold">Ana Kapı Ziyaretçi Giriş-Çıkış Kaydı</h3>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mb-4">
+                KVKK gereği T.C. kimlik numarası veya hassas öğrenci verisi alınmaz; yalnızca ziyaretçi
+                adı, görüşeceği kişi ve saat kaydedilir.
+              </p>
+              <form onSubmit={handleAddVisitor} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={vName}
+                  onChange={(e) => setVName(e.target.value)}
+                  placeholder="Ziyaretçi Ad Soyad"
+                  className={inputClass}
+                />
+                <input
+                  type="text"
+                  required
+                  value={vTarget}
+                  onChange={(e) => setVTarget(e.target.value)}
+                  placeholder="Kime Geldi? (Örn: Müdür Yrd.)"
+                  className={inputClass}
+                />
+                <select
+                  value={vReason}
+                  onChange={(e) => setVReason(e.target.value)}
+                  aria-label="Geliş Nedeni"
+                  className={inputClass}
+                >
+                  <option value="İdari Görüşme">İdari Görüşme</option>
+                  <option value="Veli Görüşmesi">Veli Görüşmesi</option>
+                  <option value="Rehberlik Görüşmesi">Rehberlik Görüşmesi</option>
+                  <option value="Evrak / Dilekçe Teslimi">Evrak / Dilekçe Teslimi</option>
+                  <option value="Teknik Bakım / Kargo">Teknik Bakım / Kargo</option>
+                  <option value="Diğer Ziyaret">Diğer Ziyaret</option>
+                </select>
+                <GlassButton type="submit" variant="primary" disabled={addingVisitor}>
+                  <Plus className="w-4 h-4" /> {addingVisitor ? 'Kaydediliyor...' : 'Giriş Kaydet'}
+                </GlassButton>
+              </form>
+            </GlassCard>
+          ) : (
+            <GlassCard>
+              <div className="flex items-center gap-2 mb-1">
+                <DoorOpen className="w-4 h-4 text-[var(--accent-ink)]" />
+                <h3 className="text-sm font-bold">Ziyaretçi Takibi</h3>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Yeni ziyaretçi giriş/çıkış kaydı yalnızca Güvenlik Görevlisi ve İdare tarafından yapılır.
+                Görüşeceğiniz ziyaretçinin QR geçiş kartını aşağıdan okutarak görüşmeyi doğrulayabilirsiniz.
+              </p>
+            </GlassCard>
+          )}
 
           <GlassCard>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -358,7 +455,7 @@ export const SafetyPage: React.FC = () => {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {!v.checkOutAt && (
+                      {!v.checkOutAt && canManage && (
                         <GlassButton
                           size="sm"
                           variant="secondary"
@@ -374,7 +471,7 @@ export const SafetyPage: React.FC = () => {
                           <QrCode className="w-3.5 h-3.5" /> Ziyaretçi QR Kartı
                         </GlassButton>
                       )}
-                      {!v.checkOutAt && (
+                      {!v.checkOutAt && canManage && (
                         <GlassButton size="sm" variant="outline" onClick={() => checkoutVisitor(v.id)}>
                           <LogOut className="w-3.5 h-3.5" /> Çıkış İşaretle
                         </GlassButton>

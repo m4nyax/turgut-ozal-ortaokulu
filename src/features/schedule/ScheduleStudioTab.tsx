@@ -283,7 +283,9 @@ function DroppableTimetableCell({
   );
 }
 
-export const ScheduleStudioTab: React.FC = () => {
+export const ScheduleStudioTab: React.FC<{ onDirtyChange?: (dirty: boolean) => void }> = ({
+  onDirtyChange,
+}) => {
   const { state, saveScheduleStudio, syncExamsFromSchedule, confirmAction, notify } = useApp();
 
   const [step, setStep] = useState<StudioStep>('matrix');
@@ -345,6 +347,18 @@ export const ScheduleStudioTab: React.FC = () => {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  React.useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  // Keep clean (non-dirty) studio synchronized with live SSE updates from other admins
+  React.useEffect(() => {
+    if (dirty) return;
+    setLessonsDraft(state.lessons || []);
+    if (state.bellSchedule.length > 0) setBellsDraft(state.bellSchedule);
+  }, [dirty, state.lessons, state.bellSchedule]);
+
   // Perspective target selectors
   const allClassNames = useMemo(() => {
     const s = new Set<string>();
@@ -382,6 +396,14 @@ export const ScheduleStudioTab: React.FC = () => {
   const [curHours, setCurHours] = useState('4');
   const [curBlock, setCurBlock] = useState<'single' | '2_block'>('2_block');
   const [curRoom, setCurRoom] = useState('');
+
+  // Hydrate default teacher selectors when users finish loading asynchronously
+  React.useEffect(() => {
+    if (teachers.length === 0) return;
+    if (!activeTeacherId) setActiveTeacherId(teachers[0].id);
+    if (!constraintTeacherId) setConstraintTeacherId(teachers[0].id);
+    if (!curTeacher) setCurTeacher(teachers[0].id);
+  }, [teachers, activeTeacherId, constraintTeacherId, curTeacher]);
 
   // Active Drag & Mobile 1-Tap Placement Modal
   const [activeDrag, setActiveDrag] = useState<ActiveDragPayload | null>(null);

@@ -28,7 +28,7 @@ import {
 import { LiquidGlassToggle } from '@/components/ui/LiquidGlassToggle';
 import { useApp } from '@/context/AppContext';
 import { StudentOperationalLogType, StudentRecord } from '@/types';
-import { getTodayTurkishDay } from '@/utils/format';
+import { getTodayTurkishDay, getTurkeyTodayIso } from '@/utils/format';
 import { hasPermission } from '@/utils/rbac';
 import { AttendanceModal, AttendanceModalTarget } from '@/features/students/AttendanceModal';
 import { StudentQuickSlipModal } from '@/features/students/StudentQuickSlipModal';
@@ -114,7 +114,7 @@ export const StudentsPage: React.FC = () => {
       );
   }, [state.students, selectedClass, query]);
 
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayIso = getTurkeyTodayIso();
   const todayAttendance = useMemo(
     () => (state.attendanceRecords || []).filter((a) => a.date === todayIso),
     [state.attendanceRecords, todayIso]
@@ -126,7 +126,7 @@ export const StudentsPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  if (currentUser.role === 'staff') {
+  if (currentUser.role === 'staff' || currentUser.role === 'parent') {
     return (
       <GlassCard>
         <p className="text-sm font-bold">KVKK Korumalı Akademik Alan</p>
@@ -198,7 +198,7 @@ export const StudentsPage: React.FC = () => {
           parentContactNote: stuParentNote.trim() || undefined,
         },
       ]);
-      notify('Öğrenci listeye eklendi', `${stuName.trim()} (${stuClass.toUpperCase()})`, 'normal', 'success');
+      notify('Öğrenci listeye eklendi', `${stuName.trim()} (${stuClass.toLocaleUpperCase('tr-TR')})`, 'normal', 'success');
     }
     setStudentModalOpen(false);
   };
@@ -211,6 +211,7 @@ export const StudentsPage: React.FC = () => {
       .filter(Boolean);
 
     const items: Parameters<typeof upsertStudents>[0] = [];
+    let skippedNoClass = 0;
     lines.forEach((line, idx) => {
       const cols = line
         .split(/[\t;|,]/)
@@ -229,8 +230,12 @@ export const StudentsPage: React.FC = () => {
           fullName: cols[2],
         });
       } else {
-        const maybeCls = cols[2] && /^[5678]/.test(cols[2]) ? cols[2] : bulkDefaultClass;
-        const normCls = maybeCls.trim().replace(/\s+/g, '').replace('/', '-').toLocaleUpperCase('tr-TR');
+        const maybeCls = (cols[2] && /^[5678]/.test(cols[2]) ? cols[2] : bulkDefaultClass).trim();
+        const normCls = maybeCls.replace(/\s+/g, '').replace('/', '-').toLocaleUpperCase('tr-TR');
+        if (!normCls || normCls.length < 2) {
+          skippedNoClass++;
+          return;
+        }
         const clsFormatted = normCls.includes('-') ? normCls : `${normCls[0]}-${normCls.slice(1)}`;
         items.push({
           studentNo: cols[0],
@@ -239,6 +244,16 @@ export const StudentsPage: React.FC = () => {
         });
       }
     });
+
+    if (items.length === 0 && skippedNoClass > 0) {
+      notify(
+        'Varsayılan Şube Belirtin',
+        'Satırlarda şube sütunu yoksa üstteki Varsayılan Şube alanını (örn. 8-A) doldurmalısınız.',
+        'normal',
+        'warning'
+      );
+      return;
+    }
 
     if (items.length === 0) {
       notify(
@@ -420,10 +435,11 @@ export const StudentsPage: React.FC = () => {
                     onClick={() =>
                       setAttendanceTarget({
                         className: selectedClass,
-                        subject: 'Sınıf Yoklaması',
+                        subject: 'Hızlı Sınıf Yoklaması',
                         day: getTodayTurkishDay(),
-                        period: 1,
+                        period: 0,
                         kind: 'lesson',
+                        sourceId: `quick-roster-${selectedClass}`,
                       })
                     }
                   >
@@ -704,7 +720,15 @@ export const StudentsPage: React.FC = () => {
                   {canManageRoster && (
                     <button
                       type="button"
-                      onClick={() => deleteStudentLog(log.id)}
+                      onClick={async () => {
+                        const ok = await confirmAction({
+                          title: 'İşlem Fişini Sil',
+                          message: `${log.studentName} için oluşturulan kayıt silinsin mi?`,
+                          confirmLabel: 'Sil',
+                          danger: true,
+                        });
+                        if (ok) await deleteStudentLog(log.id);
+                      }}
                       className="self-end sm:self-center w-9 h-9 rounded-2xl glass-pill flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--semantic-danger)] cursor-pointer shrink-0"
                       aria-label="Fişi Sil"
                     >

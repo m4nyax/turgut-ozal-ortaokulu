@@ -81,7 +81,17 @@ export const MessagesPage: React.FC = () => {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const isPrincipal = Boolean(
     currentUser &&
@@ -211,8 +221,15 @@ export const MessagesPage: React.FC = () => {
 
   const isReadOnlyChannel = (ch: MessageChannel): boolean => {
     if (ch.type === 'direct') return false;
-    const wr = ch.writeRoles || ['principal', 'admin', 'teacher', 'staff'];
-    return wr.length <= 2 && !wr.includes('teacher') && !wr.includes('staff');
+    const rr =
+      ch.readRoles && ch.readRoles.length > 0
+        ? ch.readRoles
+        : (['principal', 'admin', 'teacher', 'staff'] as UserRole[]);
+    const wr =
+      ch.writeRoles && ch.writeRoles.length > 0
+        ? ch.writeRoles
+        : (['principal', 'admin', 'teacher', 'staff'] as UserRole[]);
+    return !canWriteToChannel(ch) || rr.some((r) => !wr.includes(r));
   };
 
   const handleInputChange = (val: string) => {
@@ -238,24 +255,34 @@ export const MessagesPage: React.FC = () => {
         setText('');
         return;
       }
-      await editMessage(activeChannel.id, editingMsg.id, text.trim());
-      setEditingMsg(null);
-      setText('');
-      notify('Mesaj düzeltildi', undefined, 'normal', 'success');
+      try {
+        await editMessage(activeChannel.id, editingMsg.id, text.trim());
+        setEditingMsg(null);
+        setText('');
+        notify('Mesaj düzeltildi', undefined, 'normal', 'success');
+      } catch {
+        // preserve draft text on error
+      }
       return;
     }
 
     const payloadText = text.trim();
     const payloadReply = replyTo || undefined;
-    setText('');
-    setReplyTo(null);
-    await sendMessage(activeChannel.id, payloadText, payloadReply);
+    try {
+      await sendMessage(activeChannel.id, payloadText, payloadReply);
+      setText('');
+      setReplyTo(null);
+    } catch {
+      // preserve draft & replyTo so user can retry without losing typed message
+    }
   };
 
-  // Long-press touch/mouse handlers
-  const startLongPress = (msg: ChatMessage) => {
+  // Long-press touch/mouse handlers with scroll-movement cancel threshold (>8px)
+  const startLongPress = (msg: ChatMessage, e: React.PointerEvent) => {
     if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+    longPressOriginRef.current = { x: e.clientX, y: e.clientY };
     longPressTimerRef.current = window.setTimeout(() => {
+      longPressOriginRef.current = null;
       setNowTick(Date.now());
       setContextMsg(msg);
       if (navigator.vibrate) {
@@ -265,10 +292,19 @@ export const MessagesPage: React.FC = () => {
           // ignore
         }
       }
-    }, 400);
+    }, 420);
+  };
+
+  const moveLongPress = (e: React.PointerEvent) => {
+    const origin = longPressOriginRef.current;
+    if (!origin) return;
+    if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 8) {
+      cancelLongPress();
+    }
   };
 
   const cancelLongPress = () => {
+    longPressOriginRef.current = null;
     if (longPressTimerRef.current) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
@@ -353,6 +389,7 @@ export const MessagesPage: React.FC = () => {
     await deleteChannel(editingChannel.id);
     setChannelModalOpen(false);
     setMobileShowChat(false);
+    setSearchParams({}, { replace: true });
   };
 
   const activeTyping = activeChannel ? typingUsersByChannel[activeChannel.id] || [] : [];
@@ -542,7 +579,7 @@ export const MessagesPage: React.FC = () => {
         {/* ACTIVE CHAT CONVERSATION PANEL */}
         {activeChannel ? (
           <GlassCard
-            className={`lg:col-span-8 flex flex-col p-0 overflow-hidden h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-[420px] ${
+            className={`lg:col-span-8 flex flex-col p-0 overflow-hidden h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-0 ${
               mobileShowChat ? 'flex' : 'hidden lg:flex'
             }`}
           >
@@ -551,7 +588,10 @@ export const MessagesPage: React.FC = () => {
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setMobileShowChat(false)}
+                  onClick={() => {
+                    setMobileShowChat(false);
+                    setSearchParams({}, { replace: true });
+                  }}
                   className="lg:hidden w-10 h-10 rounded-2xl glass-pill flex items-center justify-center active:scale-[0.95] cursor-pointer shrink-0"
                   aria-label="Kanallara Dön"
                 >
@@ -664,7 +704,8 @@ export const MessagesPage: React.FC = () => {
                         )}
 
                         <div
-                          onPointerDown={() => startLongPress(msg)}
+                          onPointerDown={(e) => startLongPress(msg, e)}
+                          onPointerMove={moveLongPress}
                           onPointerUp={cancelLongPress}
                           onPointerLeave={cancelLongPress}
                           onPointerCancel={cancelLongPress}
@@ -702,7 +743,7 @@ export const MessagesPage: React.FC = () => {
                             </div>
                           )}
 
-                          <p className="leading-relaxed whitespace-pre-wrap break-words select-text">
+                          <p className="leading-relaxed whitespace-pre-wrap break-words sm:select-text">
                             {msg.text}
                           </p>
 
@@ -904,9 +945,13 @@ export const MessagesPage: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(contextMsg.text);
-                    notify('Mesaj kopyalandı', undefined, 'normal', 'success');
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(contextMsg.text);
+                      notify('Mesaj kopyalandı', undefined, 'normal', 'success');
+                    } catch {
+                      notify('Kopyalanamadı', 'Tarayıcı pano izni vermedi.', 'normal', 'warning');
+                    }
                     setContextMsg(null);
                   }}
                   className="w-full min-h-[46px] px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
@@ -945,6 +990,13 @@ export const MessagesPage: React.FC = () => {
                     onClick={async () => {
                       const target = contextMsg;
                       setContextMsg(null);
+                      const ok = await confirmAction({
+                        title: 'Mesajı Sil',
+                        message: 'Bu mesajı kalıcı olarak silmek istediğinize emin misiniz?',
+                        confirmLabel: 'Sil',
+                        danger: true,
+                      });
+                      if (!ok) return;
                       await deleteMessage(activeChannel.id, target.id);
                       notify('Mesaj silindi', undefined, 'normal', 'info');
                     }}
