@@ -504,7 +504,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       },
       {
         path: '/compliance',
-        label: 'Denetim, İSG & Demirbaş',
+        label: 'Denetim, İSG & Taşınır',
         shortLabel: 'Denetim',
         subtitle: 'Kantin EK-1, Servis EK-6, ETAP ve kitaplar',
         group: 'Okul & Operasyon',
@@ -741,7 +741,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
 
           {/* Navigation Groups + Pinned Favorites + External Screens */}
-          <nav className="flex-1 overflow-y-auto px-2.5 py-1.5 space-y-2.5">
+          <nav className="flex-1 overflow-y-auto px-2.5 pt-1.5 pb-6 space-y-2.5">
             {collapsed ? (
               <div className="space-y-1 flex flex-col items-center">
                 {navItems.map((item) => {

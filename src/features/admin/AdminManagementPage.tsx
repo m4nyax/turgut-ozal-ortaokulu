@@ -413,7 +413,7 @@ export const AdminManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col gap-2.5">
         <SegmentedRail
           value={tab}
           onChange={(next) => {
@@ -449,10 +449,12 @@ export const AdminManagementPage: React.FC = () => {
         />
 
         {tab === 'users' && (
-          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
-            <UserPlus className="w-4 h-4" />
-            Yeni Personel Ekle
-          </GlassButton>
+          <div className="flex justify-end">
+            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
+              <UserPlus className="w-4 h-4" />
+              Yeni Personel Ekle
+            </GlassButton>
+          </div>
         )}
       </div>
 

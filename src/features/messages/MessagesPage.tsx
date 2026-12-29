@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -887,9 +888,11 @@ export const MessagesPage: React.FC = () => {
       </div>
 
       {/* TELEGRAM / iOS STYLE FROSTED LONG-PRESS CONTEXT MENU */}
-      <AnimatePresence>
-        {contextMsg && activeChannel && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {contextMsg && activeChannel && (
+              <div className="fixed inset-0 z-[95] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1010,7 +1013,9 @@ export const MessagesPage: React.FC = () => {
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* PRINCIPAL CHANNEL & ROLE PERMISSIONS MODAL */}
       <GlassModal

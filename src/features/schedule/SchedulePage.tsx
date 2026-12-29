@@ -390,8 +390,6 @@ export const SchedulePage: React.FC = () => {
           <SegmentedRail
             value={tab}
             onChange={(v) => void handleTabSwitch(v)}
-            fadeRight={false}
-            className="flex-wrap sm:flex-nowrap"
             items={[
               { id: 'lessons', label: 'Ders Programı', badge: state.lessons.length },
               ...(canSchedule

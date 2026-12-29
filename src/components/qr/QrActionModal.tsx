@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
@@ -789,8 +790,11 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
       </GlassModal>
 
       {/* FULLSCREEN SMARTBOARD / MEETING PROJECTION OVERLAY */}
-      {fullscreenBoard && activeToken && (
-        <div className="fixed inset-0 z-[80] bg-[#000000] text-white flex flex-col justify-between p-6 sm:p-10 safe-top safe-bottom">
+      {fullscreenBoard &&
+        activeToken &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] bg-[#000000] text-white flex flex-col justify-between p-6 sm:p-10 safe-top safe-bottom">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent-color)]">
@@ -866,8 +870,9 @@ export const QrActionModal: React.FC<QrActionModalProps> = ({
           <p className="text-center text-xs text-zinc-400">
             {QR_KIND_INSTRUCTIONS[activeToken.kind]}
           </p>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 };

@@ -370,8 +370,6 @@ export const StudentsPage: React.FC = () => {
           <SegmentedRail
             value={tab}
             onChange={setTab}
-            fadeRight={false}
-            className="flex-wrap sm:flex-nowrap"
             items={[
               { id: 'roster', label: 'Sınıf Listeleri', badge: state.students.length },
               { id: 'attendance', label: 'Yoklama Özeti', badge: todayAttendance.length || undefined },

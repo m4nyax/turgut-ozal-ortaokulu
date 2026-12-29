@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, X } from 'lucide-react';
 import { EmptyIllustration } from '@/components/ui/VisualKit';
@@ -146,7 +147,11 @@ export function SegmentedRail<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={`pill-rail py-0.5 ${fadeRight && items.length > 2 ? 'pill-rail-fade' : ''} ${className}`}>
+    <div
+      className={`pill-rail pill-rail-desktop-wrap py-0.5 ${
+        fadeRight && items.length > 2 ? 'pill-rail-fade' : ''
+      } ${className}`}
+    >
       {items.map((item) => {
         const active = item.id === value;
         return (
@@ -198,7 +203,7 @@ export const GlassModal: React.FC<{
   children,
   maxWidth,
   size = 'md',
-  zIndexClass = 'z-[75]',
+  zIndexClass = 'z-[90]',
 }) => {
   const resolvedMaxWidth = maxWidth || (size === 'lg' ? 'max-w-2xl' : 'max-w-lg');
   const onCloseRef = useRef(onClose);
@@ -231,7 +236,9 @@ export const GlassModal: React.FC<{
     };
   }, [open]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div
@@ -253,10 +260,10 @@ export const GlassModal: React.FC<{
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.985 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className={`relative z-10 w-full ${resolvedMaxWidth} bg-[var(--bg-secondary)] border border-[var(--border-strong)] shadow-[var(--shadow-elevated)] rounded-t-3xl sm:rounded-3xl max-h-[90dvh] flex flex-col overflow-hidden safe-bottom`}
+            className={`relative z-10 w-full ${resolvedMaxWidth} bg-[var(--bg-secondary)] border border-[var(--border-strong)] shadow-[var(--shadow-elevated)] rounded-t-3xl sm:rounded-3xl max-h-[88dvh] flex flex-col overflow-hidden safe-bottom`}
           >
-            <div className="w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto mt-2.5 sm:hidden" />
-            <div className="relative flex items-start justify-between gap-3 pl-5 pr-3.5 py-3.5 sm:py-4 border-b border-[var(--border-glass)]">
+            <div className="w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="relative flex items-start justify-between gap-3 pl-5 pr-3.5 py-3.5 sm:py-4 border-b border-[var(--border-glass)] shrink-0">
               <div className="min-w-0 pr-1">
                 <h3 className="text-base font-bold text-[var(--text-primary)] leading-snug">
                   {title}
@@ -278,7 +285,8 @@ export const GlassModal: React.FC<{
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
 
@@ -306,7 +314,7 @@ export const GlassConfirmModal: React.FC<{
     onClose={onCancel}
     title={title}
     maxWidth="max-w-md"
-    zIndexClass="z-[85]"
+    zIndexClass="z-[100]"
   >
     <div className="space-y-4">
       <div className="flex items-start gap-3">
@@ -390,20 +398,24 @@ export const StatCard: React.FC<{
   };
 
   return (
-    <GlassCard onClick={onClick} className={`!p-4 ${className}`}>
-      <div className="flex items-start justify-between gap-2.5">
+    <GlassCard onClick={onClick} className={`!p-3.5 sm:!p-4 ${className}`}>
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">{label}</p>
-          <p className="text-2xl sm:text-[26px] font-black tracking-tight tabular-nums text-[var(--text-primary)] mt-1 leading-none">
+          <p className="text-[11px] font-semibold text-[var(--text-secondary)] leading-snug line-clamp-2">
+            {label}
+          </p>
+          <p className="text-2xl sm:text-[26px] font-black tracking-tight tabular-nums text-[var(--text-primary)] mt-1.5 leading-none">
             {value}
           </p>
           {hint && (
-            <p className="text-[11px] text-[var(--text-muted)] mt-1.5 truncate">{hint}</p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug line-clamp-2">
+              {hint}
+            </p>
           )}
         </div>
         {icon && (
           <div
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${iconTone[tone]}`}
+            className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 ${iconTone[tone]}`}
           >
             {icon}
           </div>
