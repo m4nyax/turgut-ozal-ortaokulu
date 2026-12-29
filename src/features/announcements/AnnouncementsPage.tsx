@@ -21,6 +21,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -210,22 +211,33 @@ export const AnnouncementsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
-        <SegmentedRail
-          value={section}
-          onChange={setSection}
-          items={[
-            { id: 'announcements', label: 'Duyurular', badge: filtered.length },
-            { id: 'polls', label: 'Hızlı Anket & Oylama', badge: state.polls.filter((p) => !p.closed).length || undefined },
-          ]}
-        />
-        {section === 'announcements' && canCreate && (
-          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
-            <Plus className="w-4 h-4" />
-            Yeni Duyuru Yayınla
-          </GlassButton>
-        )}
-      </div>
+      <PageHeader
+        icon={<Megaphone className="w-5 h-5" />}
+        title="Duyurular & Hızlı Anketler"
+        subtitle="Okul geneli duyurular, dijital imzalı Resmî Tebliğ-Tebellüğ çizelgeleri ve kurum içi oylamalar."
+        badge={
+          <GlassBadge variant="outline">
+            {filtered.length} Duyuru
+          </GlassBadge>
+        }
+        actions={
+          section === 'announcements' && canCreate ? (
+            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              <Plus className="w-4 h-4" />
+              Yeni Duyuru Yayınla
+            </GlassButton>
+          ) : undefined
+        }
+      />
+
+      <SegmentedRail
+        value={section}
+        onChange={setSection}
+        items={[
+          { id: 'announcements', label: 'Duyurular', badge: filtered.length },
+          { id: 'polls', label: 'Hızlı Anket & Oylama', badge: state.polls.filter((p) => !p.closed).length || undefined },
+        ]}
+      />
 
       {section === 'polls' ? (
         <PollsTab />

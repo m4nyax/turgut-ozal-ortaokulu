@@ -21,6 +21,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -413,50 +414,58 @@ export const AdminManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-2.5">
-        <SegmentedRail
-          value={tab}
-          onChange={(next) => {
-            if (next === 'bells') setBellDraft(state.bellConfig);
-            if (next === 'roles' && !hasUnsavedPerms) setRolePermDraft(state.rolePermissions);
-            setTab(next);
-          }}
-          items={[
-            { id: 'users', label: 'Personel', badge: state.users.length },
-            {
-              id: 'roles',
-              label: 'Yetki Matrisi',
-              badge: hasUnsavedPerms ? 'Taslak' : undefined,
-            },
-            {
-              id: 'bells',
-              label: 'Zil & İkili Öğretim',
-              badge: state.bellConfig.shiftMode === 'dual' ? 'İkili' : 'Tekli',
-            },
-            {
-              id: 'calendar',
-              label: '12 Aylık İdare Takvimi',
-              badge: state.adminCalendarTasks.filter((t) => !t.completed).length || undefined,
-            },
-            {
-              id: 'certificates',
-              label: 'Sertifika & ÖBA',
-              badge: state.staffCertificates.length || undefined,
-            },
-            { id: 'audit', label: 'Sistem & İşlem Kayıtları' },
-            { id: 'parent_codes', label: 'Veli Erişim Kodları', badge: state.parentAccessCodes.length },
-          ]}
-        />
-
-        {tab === 'users' && (
-          <div className="flex justify-end">
-            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)} className="shrink-0">
+      <PageHeader
+        icon={<ShieldCheck className="w-5 h-5" />}
+        title="Yetki, Zil & Sistem Denetimi"
+        subtitle="Personel hesapları, rol yetki matrisi, ikili öğretim zil saatleri, 12 aylık mevzuat takvimi ve işlem günlüğü."
+        badge={
+          <GlassBadge variant="outline">
+            {state.users.filter((u) => u.active).length} Aktif Personel
+          </GlassBadge>
+        }
+        actions={
+          tab === 'users' ? (
+            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
               <UserPlus className="w-4 h-4" />
               Yeni Personel Ekle
             </GlassButton>
-          </div>
-        )}
-      </div>
+          ) : undefined
+        }
+      />
+
+      <SegmentedRail
+        value={tab}
+        onChange={(next) => {
+          if (next === 'bells') setBellDraft(state.bellConfig);
+          if (next === 'roles' && !hasUnsavedPerms) setRolePermDraft(state.rolePermissions);
+          setTab(next);
+        }}
+        items={[
+          { id: 'users', label: 'Personel', badge: state.users.length },
+          {
+            id: 'roles',
+            label: 'Yetki Matrisi',
+            badge: hasUnsavedPerms ? 'Taslak' : undefined,
+          },
+          {
+            id: 'bells',
+            label: 'Zil & İkili Öğretim',
+            badge: state.bellConfig.shiftMode === 'dual' ? 'İkili' : 'Tekli',
+          },
+          {
+            id: 'calendar',
+            label: '12 Aylık İdare Takvimi',
+            badge: state.adminCalendarTasks.filter((t) => !t.completed).length || undefined,
+          },
+          {
+            id: 'certificates',
+            label: 'Sertifika & ÖBA',
+            badge: state.staffCertificates.length || undefined,
+          },
+          { id: 'audit', label: 'Sistem & İşlem Kayıtları' },
+          { id: 'parent_codes', label: 'Veli Erişim Kodları', badge: state.parentAccessCodes.length },
+        ]}
+      />
 
       {/* TAB 1: USERS */}
       {tab === 'users' && (

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bus, CalendarClock, CheckCircle2, DoorOpen, LogOut, MapPin, Plus, QrCode, ShieldAlert } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
-import { GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass, labelClass } from '@/components/ui/GlassUI';
+import { GlassBadge, GlassButton, GlassCard, PageHeader, SegmentedRail, inputClass, labelClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
 import { LostAndPhoneTabs } from '@/features/safety/SafetyProTabs';
@@ -135,7 +135,20 @@ export const SafetyPage: React.FC = () => {
   const waitingLostCount = state.lostItems.filter((x) => x.status === 'Güvenlikte Bekliyor').length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <PageHeader
+        icon={<ShieldAlert className="w-5 h-5" />}
+        title="Güvenlik, Kapı & Kayıp Eşya"
+        subtitle="Acil SOS çağrısı, ana kapı ziyaretçi QR kartları, kayıp eşya vitrini ve telefon emanet kutusu."
+        badge={
+          activeAlerts.length > 0 ? (
+            <GlassBadge variant="danger">{activeAlerts.length} Aktif SOS</GlassBadge>
+          ) : (
+            <GlassBadge variant="success">Kampüs Güvenli</GlassBadge>
+          )
+        }
+      />
+
       <SegmentedRail
         value={tab}
         onChange={setTab}

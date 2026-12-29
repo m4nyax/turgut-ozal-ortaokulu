@@ -256,44 +256,75 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap gap-2 shrink-0">
+            <div className="w-full lg:w-[320px] shrink-0 grid grid-cols-2 gap-2">
               {(mgmt || canExamsManage) && (
-                <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
+                <GlassButton
+                  size="sm"
+                  variant="primary"
+                  className={mgmt ? 'w-full' : 'col-span-2 w-full'}
+                  onClick={() => navigate('/exams')}
+                >
                   <ClipboardCheck className="w-3.5 h-3.5" />
                   Sınav Panosu
                 </GlassButton>
               )}
               {mgmt && (
                 <>
-                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
+                  <GlassButton
+                    size="sm"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => navigate('/announcements')}
+                  >
                     <Megaphone className="w-3.5 h-3.5" />
                     Duyuru / Anket
                   </GlassButton>
-                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
+                  <GlassButton
+                    size="sm"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => navigate('/schedule')}
+                  >
                     <UserCheck className="w-3.5 h-3.5" />
                     Ders Programı
                   </GlassButton>
                 </>
               )}
               {canStaffManage && (
-                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
+                <GlassButton
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => navigate('/admin')}
+                >
                   <UserPlus className="w-3.5 h-3.5" />
                   Yetki & Zil
                 </GlassButton>
               )}
               {currentUser.role === 'staff' && (
                 <>
-                  <GlassButton size="sm" variant="primary" onClick={() => setQuickQrOpen(true)}>
-                    <QrCode className="w-3.5 h-3.5" />
+                  <GlassButton
+                    size="md"
+                    variant="primary"
+                    className="col-span-2 w-full"
+                    onClick={() => setQuickQrOpen(true)}
+                  >
+                    <QrCode className="w-4 h-4" />
                     Saha / Kapı QR
                   </GlassButton>
-                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/safety')}>
+                  <GlassButton
+                    size="sm"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => navigate('/safety')}
+                  >
                     <ShieldAlert className="w-3.5 h-3.5" />
                     Güvenlik
                   </GlassButton>
                   <GlassButton
                     size="sm"
                     variant="secondary"
+                    className="w-full"
                     onClick={() => navigate(isSecurity ? '/appointments' : '/campus')}
                   >
                     {isSecurity ? (

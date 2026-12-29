@@ -455,9 +455,26 @@ export const QuickSearchModal: React.FC<{
               )}
             </div>
 
-            <div className="hidden sm:flex items-center justify-between px-4 py-2 border-t border-[var(--border-glass)] bg-[var(--surface-subtle)] text-[10px] text-[var(--text-muted)]">
-              <span>↑↓ Gezin • Enter ile aç</span>
-              <span>Esc Kapat</span>
+            <div className="hidden sm:flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[var(--border-glass)] bg-[var(--surface-subtle)] text-[10px] text-[var(--text-muted)]">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-hover)] font-mono text-[9px] text-[var(--text-primary)]">↑↓</kbd>
+                  Gezin
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-hover)] font-mono text-[9px] text-[var(--text-primary)]">↵</kbd>
+                  Aç
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-hover)] font-mono text-[9px] text-[var(--text-primary)]">G</kbd>
+                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-hover)] font-mono text-[9px] text-[var(--text-primary)]">D/S/P/M</kbd>
+                  Hızlı Geçiş
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1">
+                <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-hover)] font-mono text-[9px] text-[var(--text-primary)]">Esc</kbd>
+                Kapat
+              </span>
             </div>
           </motion.div>
         </div>

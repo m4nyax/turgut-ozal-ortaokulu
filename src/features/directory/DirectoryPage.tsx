@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, MessageSquare, Search, Users } from 'lucide-react';
-import { EmptyState, GlassBadge, GlassButton, GlassCard, SegmentedRail, inputClass } from '@/components/ui/GlassUI';
+import { EmptyState, GlassBadge, GlassButton, GlassCard, PageHeader, SegmentedRail, inputClass } from '@/components/ui/GlassUI';
 import { useApp } from '@/context/AppContext';
 import { UserRole } from '@/types';
 import { getRoleLabel, getUserBranches } from '@/utils/rbac';
@@ -52,6 +52,17 @@ export const DirectoryPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        icon={<Users className="w-5 h-5" />}
+        title="Okul İçi Personel Rehberi"
+        subtitle="İdare, öğretmen ve destek personelini branş veya oda bilgisine göre arayın, tek tıkla mesaj başlatın."
+        badge={
+          <GlassBadge variant="outline">
+            {state.users.filter((u) => u.role !== 'parent' && u.active).length} Personel
+          </GlassBadge>
+        }
+      />
+
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />

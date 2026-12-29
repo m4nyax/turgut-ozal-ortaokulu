@@ -18,6 +18,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
@@ -148,20 +149,38 @@ export const MeetingsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {mgmt && (
-        <div className="flex justify-end">
-          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4" />
-            Yeni Toplantı / ŞÖK Oluştur
-          </GlassButton>
-        </div>
-      )}
+      <PageHeader
+        icon={<Calendar className="w-5 h-5" />}
+        title="Zümre, ŞÖK & Kurul Toplantıları"
+        subtitle="Gündem, karar takibi, QR kodlu katılım yoklaması ve ŞÖK öğrenci değerlendirme notları."
+        badge={
+          <GlassBadge variant="outline">
+            {state.meetings.length} Toplantı
+          </GlassBadge>
+        }
+        actions={
+          mgmt ? (
+            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              <Plus className="w-4 h-4" />
+              Yeni Toplantı / ŞÖK Oluştur
+            </GlassButton>
+          ) : undefined
+        }
+      />
 
       {state.meetings.length === 0 && (
         <EmptyState
-          icon={<Calendar className="w-5 h-5" />}
+          illustration="calendar"
           title="Henüz toplantı oluşturulmadı"
           description="Zümre, ŞÖK veya öğretmenler kurulu toplantısı oluşturarak QR kodlu katılım yoklaması ve öğrenci değerlendirme notları alabilirsiniz."
+          action={
+            mgmt ? (
+              <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+                <Plus className="w-4 h-4" />
+                İlk Toplantıyı Oluştur
+              </GlassButton>
+            ) : undefined
+          }
         />
       )}
 

@@ -106,33 +106,39 @@ export const LoginScreen: React.FC = () => {
             </div>
 
             {error && (
-              <div className="rounded-xl border border-[var(--semantic-danger-border)] bg-[var(--semantic-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--semantic-danger)] font-semibold">
+              <motion.div
+                key={error}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: [0, -5, 5, -3, 3, 0] }}
+                transition={{ duration: 0.32 }}
+                className="rounded-2xl border border-[var(--semantic-danger-border)] bg-[var(--semantic-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--semantic-danger)] font-semibold"
+              >
                 {error}
-              </div>
+              </motion.div>
             )}
 
             <GlassButton
               type="submit"
               variant="primary"
               size="lg"
-              disabled={submitting}
+              loading={submitting}
               className="w-full"
             >
               {submitting ? 'Doğrulanıyor...' : 'Sisteme Giriş Yap'}
-              <ArrowRight className="w-4 h-4" />
+              {!submitting && <ArrowRight className="w-4 h-4" />}
             </GlassButton>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-[var(--border-glass)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="mt-5 pt-4 border-t border-[var(--border-glass)] grid grid-cols-2 gap-2 text-xs">
             <a
               href="/veli"
-              className="px-3 py-1.5 rounded-xl glass-pill font-semibold hover:bg-[var(--surface-hover)] transition-colors"
+              className="elite-btn min-h-[40px] px-3 py-2 rounded-2xl glass-pill font-semibold text-center flex items-center justify-center hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]"
             >
-              Veli Bilgilendirme Portalı
+              Veli Portalı
             </a>
             <a
               href="/pano"
-              className="px-3 py-1.5 rounded-xl glass-pill font-semibold hover:bg-[var(--surface-hover)] transition-colors"
+              className="elite-btn min-h-[40px] px-3 py-2 rounded-2xl glass-pill font-semibold text-center flex items-center justify-center hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]"
             >
               Canlı TV Pano
             </a>

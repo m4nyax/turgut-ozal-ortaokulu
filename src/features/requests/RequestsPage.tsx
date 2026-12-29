@@ -21,6 +21,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -287,40 +288,50 @@ export const RequestsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        icon={<FileText className="w-5 h-5" />}
+        title="Talep, Fotokopi & Resmî Belgeler"
+        subtitle="İzin/rapor bildirimleri, akıllı boş ders ikamesi, yazılı fotokopi kuyruğu ve hazır A4 belgeler."
+        badge={
+          <GlassBadge variant="outline">
+            {visibleRequests.length} Talep
+          </GlassBadge>
+        }
+        actions={
+          pageView === 'requests' ? (
+            <GlassButton size="sm" variant="primary" onClick={openCreateModal}>
+              <Plus className="w-4 h-4" />
+              Yeni Talep Oluştur
+            </GlassButton>
+          ) : undefined
+        }
+      />
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <SegmentedRail
+          value={pageView}
+          onChange={setPageView}
+          items={[
+            { id: 'requests', label: 'Talep & Evrak Akışı', badge: visibleRequests.length },
+            {
+              id: 'print_queue',
+              label: 'Fotokopi Kuyruğu & Stok',
+              badge: state.printJobs.filter((j) => j.status !== 'Teslim Edildi').length || undefined,
+            },
+            { id: 'templates', label: 'Hazır Resmî Belge / PDF' },
+          ]}
+        />
+        {pageView === 'requests' && canReview && (
           <SegmentedRail
-            value={pageView}
-            onChange={setPageView}
+            size="sm"
+            value={filter}
+            onChange={setFilter}
             items={[
-              { id: 'requests', label: 'Talep & Evrak Akışı', badge: visibleRequests.length },
-              {
-                id: 'print_queue',
-                label: 'Fotokopi Kuyruğu & Stok',
-                badge: state.printJobs.filter((j) => j.status !== 'Teslim Edildi').length || undefined,
-              },
-              { id: 'templates', label: 'Hazır Resmî Belge / PDF' },
+              { id: 'all', label: 'Tümü' },
+              { id: 'pending', label: 'Bekleyen' },
+              { id: 'mine', label: 'Benim' },
             ]}
           />
-          {pageView === 'requests' && canReview && (
-            <SegmentedRail
-              size="sm"
-              value={filter}
-              onChange={setFilter}
-              items={[
-                { id: 'all', label: 'Tümü' },
-                { id: 'pending', label: 'Bekleyen' },
-                { id: 'mine', label: 'Benim' },
-              ]}
-            />
-          )}
-        </div>
-
-        {pageView === 'requests' && (
-          <GlassButton size="sm" variant="primary" onClick={openCreateModal} className="shrink-0">
-            <Plus className="w-4 h-4" />
-            Yeni Talep Oluştur
-          </GlassButton>
         )}
       </div>
 

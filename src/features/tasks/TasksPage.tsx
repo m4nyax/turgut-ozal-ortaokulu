@@ -8,6 +8,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -212,47 +213,63 @@ export const TasksPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={statusFilter}
-          onChange={setStatusFilter}
-          items={STATUS_FILTERS.map((st) => ({ id: st, label: st }))}
-        />
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <GlassButton
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              setQrOrder({
-                open: true,
-                mode: 'verify',
-                kind: 'task_close',
-                label: 'Saha İş Emri / Mekan QR Okut',
-              })
-            }
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            Saha QR Okut
-          </GlassButton>
-          {canQr && (
-            <GlassButton size="sm" variant="secondary" onClick={handlePrintLocationLabels}>
-              <Printer className="w-3.5 h-3.5" />
-              Derslik QR Etiketleri
+      <PageHeader
+        icon={<Wrench className="w-5 h-5" />}
+        title="Arıza & Bakım İş Emirleri"
+        subtitle="Derslik, akıllı tahta ve bina arızalarını fotoğrafla bildirin; QR etiketiyle sahada kapatın."
+        badge={
+          <GlassBadge variant={state.workOrders.some((w) => w.status !== 'Çözüldü') ? 'warning' : 'success'}>
+            {state.workOrders.filter((w) => w.status !== 'Çözüldü').length} Açık
+          </GlassBadge>
+        }
+        actions={
+          <>
+            <GlassButton
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                setQrOrder({
+                  open: true,
+                  mode: 'verify',
+                  kind: 'task_close',
+                  label: 'Saha İş Emri / Mekan QR Okut',
+                })
+              }
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              Saha QR Okut
             </GlassButton>
-          )}
-          <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4" />
-            Yeni İş Emri Aç
-          </GlassButton>
-        </div>
-      </div>
+            {canQr && (
+              <GlassButton size="sm" variant="secondary" onClick={handlePrintLocationLabels}>
+                <Printer className="w-3.5 h-3.5" />
+                Derslik QR Etiketleri
+              </GlassButton>
+            )}
+            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              <Plus className="w-4 h-4" />
+              Yeni İş Emri Aç
+            </GlassButton>
+          </>
+        }
+      />
+
+      <SegmentedRail
+        value={statusFilter}
+        onChange={setStatusFilter}
+        items={STATUS_FILTERS.map((st) => ({ id: st, label: st }))}
+      />
 
       {filtered.length === 0 ? (
         <EmptyState
-          icon={<Wrench className="w-5 h-5" />}
+          illustration="campus"
           title="İş emri bulunamadı"
           description="Bu durumda kayıtlı bir arıza veya bakım iş emri bulunmuyor."
+          action={
+            <GlassButton size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              <Plus className="w-4 h-4" />
+              Yeni İş Emri Aç
+            </GlassButton>
+          }
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

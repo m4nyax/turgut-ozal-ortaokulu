@@ -88,16 +88,32 @@ export const RoleSelectScreen: React.FC = () => {
   const { selectAdminRole, cancelAdminRoleSelect } = useApp();
   const [selectingKey, setSelectingKey] = React.useState<string | null>(null);
 
-  const handleSelect = async (role: UserRole, staffType?: StaffType) => {
-    if (selectingKey) return;
-    const key = `${role}-${staffType || 'base'}`;
-    setSelectingKey(key);
-    try {
-      await selectAdminRole(role, staffType);
-    } finally {
-      setSelectingKey(null);
-    }
-  };
+  const handleSelect = React.useCallback(
+    async (role: UserRole, staffType?: StaffType) => {
+      if (selectingKey) return;
+      const key = `${role}-${staffType || 'base'}`;
+      setSelectingKey(key);
+      try {
+        await selectAdminRole(role, staffType);
+      } finally {
+        setSelectingKey(null);
+      }
+    },
+    [selectingKey, selectAdminRole]
+  );
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || selectingKey) return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < ROLE_CARDS.length) {
+        const card = ROLE_CARDS[idx];
+        void handleSelect(card.role, card.staffType);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSelect, selectingKey]);
 
   return (
     <div className="min-h-[100dvh] app-canvas flex flex-col justify-between safe-top safe-bottom px-4 py-6 sm:py-10">
@@ -116,16 +132,16 @@ export const RoleSelectScreen: React.FC = () => {
       </div>
 
       <motion.div
-        initial={{ opacity: 0, y: 16 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         className="w-full max-w-5xl mx-auto my-8 space-y-6"
       >
         <div className="text-center max-w-xl mx-auto">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent-ink)] mb-2">
             SİSTEM YÖNETİCİSİ • GÖREV GÖRÜNÜMÜ SEÇİMİ
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
             Hangi Rol ile Giriş Yapmak İstersiniz?
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
@@ -134,27 +150,39 @@ export const RoleSelectScreen: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {ROLE_CARDS.map((card) => {
+          {ROLE_CARDS.map((card, index) => {
             const Icon = card.icon;
             const key = `${card.role}-${card.staffType || 'base'}`;
             const isBusy = selectingKey === key;
             return (
-              <button
+              <motion.button
                 key={key}
                 type="button"
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  delay: index * 0.04,
+                  duration: 0.26,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
                 disabled={Boolean(selectingKey)}
                 onClick={() => handleSelect(card.role, card.staffType)}
-                className="group glass-panel rounded-3xl p-5 text-left hover:border-[var(--accent-color)] active:scale-[0.98] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 hover:shadow-[0_0_28px_var(--accent-glow)] disabled:opacity-60 disabled:cursor-wait"
+                className="group glass-panel interactive-surface elite-focus rounded-3xl p-5 text-left hover:border-[var(--accent-color)] cursor-pointer flex flex-col justify-between gap-4 disabled:opacity-60 disabled:cursor-wait"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3.5">
-                    <div className="w-11 h-11 rounded-2xl glass-pill group-hover:bg-[var(--accent-color)] group-hover:text-[var(--accent-contrast)] group-hover:border-[var(--accent-color)] flex items-center justify-center transition-colors">
+                    <div className="w-11 h-11 rounded-2xl glass-pill group-hover:bg-[var(--accent-color)] group-hover:text-[var(--accent-contrast)] group-hover:border-[var(--accent-color)] flex items-center justify-center transition-colors duration-200">
                       <Icon className="w-5 h-5" />
                     </div>
-                    <GlassBadge variant="outline">{card.badge}</GlassBadge>
+                    <div className="flex items-center gap-1.5">
+                      <GlassBadge variant="outline">{card.badge}</GlassBadge>
+                      <kbd className="hidden lg:inline-flex items-center justify-center w-6 h-6 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-glass)] font-mono text-[10px] font-bold text-[var(--text-muted)]">
+                        {index + 1}
+                      </kbd>
+                    </div>
                   </div>
 
-                  <h2 className="text-base font-extrabold text-[var(--text-primary)]">
+                  <h2 className="text-base font-extrabold tracking-tight text-[var(--text-primary)]">
                     {card.roleTitle}
                   </h2>
                   <p className="text-xs font-medium text-[var(--text-secondary)] mt-0.5">
@@ -169,7 +197,7 @@ export const RoleSelectScreen: React.FC = () => {
                   <span>{isBusy ? 'Yükleniyor...' : 'Bu Rol ile Gir'}</span>
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </div>
-              </button>
+              </motion.button>
             );
           })}
         </div>
