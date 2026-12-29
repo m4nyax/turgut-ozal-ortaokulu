@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Lock, Plus, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
+import { Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   EmptyState,
   GlassBadge,
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -60,50 +61,44 @@ export const PdrPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] flex items-center justify-center shrink-0">
-            <Lock className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-extrabold flex items-center gap-2">
-              PDR / Rehberlik Servisi — Yüksek KVKK İzolasyonlu Katman
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              {canAccessPdrVault
-                ? 'Yetkili PDR / Okul Müdürü görünümündesiniz. Tüm yönlendirmeleri ve gizli görüşme kayıtlarını yönetebilirsiniz.'
-                : 'Öğretmen görünümündesiniz. Yalnızca kendi açtığınız yönlendirmelerin durumunu görebilirsiniz; görüşme notları tamamen gizlidir.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <GlassButton
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              setRefStudentId(state.students[0]?.id || '');
-              setRefOpen(true);
-            }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Rehberliğe Yönlendir
-          </GlassButton>
-          {canAccessPdrVault && (
+      <PageHeader
+        icon={<Lock className="w-5 h-5" />}
+        title="PDR & Rehberlik Servisi"
+        subtitle={
+          canAccessPdrVault
+            ? 'Yüksek KVKK izolasyonlu yetkili görünümü — tüm yönlendirmeler ve gizli görüşme kasası açık.'
+            : 'Yalnızca kendi açtığınız yönlendirmelerin durumunu görürsünüz; görüşme kayıtları tamamen gizlidir.'
+        }
+        badge={<GlassBadge variant="lime">KVKK Korumalı</GlassBadge>}
+        actions={
+          <>
             <GlassButton
               size="sm"
-              variant="secondary"
+              variant="primary"
               onClick={() => {
-                setSesStudentId(state.students[0]?.id || '');
-                setSesOpen(true);
+                setRefStudentId(state.students[0]?.id || '');
+                setRefOpen(true);
               }}
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-              Gizli Görüşme Kaydı
+              <Plus className="w-3.5 h-3.5" />
+              Rehberliğe Yönlendir
             </GlassButton>
-          )}
-        </div>
-      </GlassCard>
+            {canAccessPdrVault && (
+              <GlassButton
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setSesStudentId(state.students[0]?.id || '');
+                  setSesOpen(true);
+                }}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                Gizli Görüşme Kaydı
+              </GlassButton>
+            )}
+          </>
+        }
+      />
 
       <SegmentedRail
         value={tab}
@@ -120,7 +115,7 @@ export const PdrPage: React.FC = () => {
         <div className="space-y-3">
           {state.pdrReferrals.length === 0 ? (
             <EmptyState
-              icon={<UserCheck className="w-5 h-5" />}
+              illustration="shield"
               title="Rehberlik yönlendirmesi yok"
               description="Devamsızlık, akran ilişkileri veya akademik destek gerektiren bir öğrenciyi yukarıdan güvenle yönlendirebilirsiniz."
             />
@@ -219,7 +214,7 @@ export const PdrPage: React.FC = () => {
         <div className="space-y-3">
           {state.pdrSessions.length === 0 ? (
             <EmptyState
-              icon={<Lock className="w-5 h-5" />}
+              illustration="shield"
               title="Gizli görüşme kaydı bulunmuyor"
               description="Buradaki kayıtlar sunucu düzeyinde izoledir ve diğer öğretmen veya destek personeline kesinlikle gönderilmez."
             />

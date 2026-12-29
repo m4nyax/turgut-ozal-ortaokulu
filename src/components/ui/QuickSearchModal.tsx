@@ -10,8 +10,10 @@ import {
   CalendarDays,
   ClipboardCheck,
   ClipboardList,
+  ExternalLink,
   FileText,
   FolderKanban,
+  Globe,
   GraduationCap,
   HeartHandshake,
   LayoutDashboard,
@@ -30,6 +32,16 @@ import {
 import { useApp } from '@/context/AppContext';
 import { getUserBranches, hasPermission } from '@/utils/rbac';
 
+interface SearchEntry {
+  key: string;
+  title: string;
+  subtitle?: string;
+  to: string;
+  external?: boolean;
+  icon: React.FC<{ className?: string }>;
+  section: 'record' | 'page';
+}
+
 export const QuickSearchModal: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -38,10 +50,12 @@ export const QuickSearchModal: React.FC<{
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
+    setActiveIndex(0);
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 40);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -67,55 +81,65 @@ export const QuickSearchModal: React.FC<{
 
   const pages = useMemo(
     () => [
-      { to: '/', label: 'Genel Bakış', icon: LayoutDashboard },
-      { to: '/announcements', label: 'Duyurular & Anketler', icon: Megaphone },
-      { to: '/pano', label: 'Canlı Dijital TV Pano', icon: Tv },
-      ...(isAcademic
-        ? [{ to: '/exams', label: currentUser?.role === 'teacher' ? 'Sınav Görevlerim' : 'Sınav Panosu', icon: ClipboardCheck }]
-        : []),
-      { to: '/schedule', label: 'Ders Programı & Nöbet', icon: CalendarDays },
+      { to: '/', label: 'Genel Bakış', icon: LayoutDashboard, external: false },
+      { to: '/announcements', label: 'Duyurular & Anketler', icon: Megaphone, external: false },
+      { to: '/messages', label: 'Mesajlar', icon: MessageSquare, external: false },
+      { to: '/directory', label: 'Okul İçi Rehber', icon: Users, external: false },
       ...(isAcademic
         ? [
-            { to: '/students', label: 'Öğrenci, LGS & Servis', icon: GraduationCap },
-            { to: '/pdr', label: 'PDR & Rehberlik', icon: Lock },
-            { to: '/ek-ders', label: 'Ek Ders & KBS Puantaj', icon: Calculator },
+            {
+              to: '/exams',
+              label: currentUser?.role === 'teacher' ? 'Sınav Görevlerim' : 'Sınav Panosu',
+              icon: ClipboardCheck,
+              external: false,
+            },
           ]
         : []),
-      { to: '/campus', label: 'Mekan & Temiz Sınıflar', icon: Building2 },
-      { to: '/library', label: 'Okul Kütüphanesi', icon: BookOpen },
-      { to: '/special-ed', label: 'Anasınıfı & Özel Eğitim', icon: HeartHandshake },
-      { to: '/committees', label: 'Kurul, Kulüp & Projeler', icon: FolderKanban },
-      { to: '/appointments', label: 'Veli Randevu Takvimi', icon: CalendarClock },
-      { to: '/tasks', label: 'Arıza & İş Emirleri', icon: Wrench },
-      { to: '/requests', label: 'Talep, Evrak & Şablon', icon: FileText },
-      { to: '/meetings', label: 'Zümre & Toplantılar', icon: ClipboardList },
-      { to: '/safety', label: 'Güvenlik & Ziyaretçi', icon: ShieldAlert },
-      { to: '/directory', label: 'Okul İçi Rehber', icon: Users },
-      { to: '/messages', label: 'Mesajlar', icon: MessageSquare },
-      ...(canStaffManage
-        ? [{ to: '/admin', label: 'Yetki, Zil & Denetim', icon: ShieldCheck }]
+      { to: '/schedule', label: 'Ders Programı & Nöbet', icon: CalendarDays, external: false },
+      ...(isAcademic
+        ? [
+            { to: '/students', label: 'Öğrenci, LGS & Servis', icon: GraduationCap, external: false },
+            { to: '/pdr', label: 'PDR & Rehberlik', icon: Lock, external: false },
+            { to: '/ek-ders', label: 'Ek Ders & KBS Puantaj', icon: Calculator, external: false },
+          ]
         : []),
-      { to: '/settings', label: 'Ayarlar', icon: Settings },
+      { to: '/campus', label: 'Mekan & Temiz Sınıflar', icon: Building2, external: false },
+      { to: '/library', label: 'Okul Kütüphanesi', icon: BookOpen, external: false },
+      { to: '/special-ed', label: 'Anasınıfı & Özel Eğitim', icon: HeartHandshake, external: false },
+      { to: '/committees', label: 'Kurul, Kulüp & Projeler', icon: FolderKanban, external: false },
+      { to: '/appointments', label: 'Veli Randevu Takvimi', icon: CalendarClock, external: false },
+      { to: '/tasks', label: 'Arıza & İş Emirleri', icon: Wrench, external: false },
+      { to: '/requests', label: 'Talep, Evrak & Şablon', icon: FileText, external: false },
+      { to: '/meetings', label: 'Zümre & Toplantılar', icon: ClipboardList, external: false },
+      { to: '/safety', label: 'Güvenlik & Ziyaretçi', icon: ShieldAlert, external: false },
+      ...(canStaffManage
+        ? [{ to: '/admin', label: 'Yetki, Zil & Denetim', icon: ShieldCheck, external: false }]
+        : []),
+      { to: '/settings', label: 'Ayarlar', icon: Settings, external: false },
+      { to: '/pano', label: 'Canlı Dijital TV Pano', icon: Tv, external: true },
+      { to: '/veli', label: 'Veli Bilgilendirme Portalı', icon: Globe, external: true },
     ],
     [canStaffManage, isAcademic, currentUser?.role]
   );
 
   const q = query.trim().toLocaleLowerCase('tr-TR');
 
-  const matchedPages = useMemo(
-    () => (q ? pages.filter((p) => p.label.toLocaleLowerCase('tr-TR').includes(q)) : pages),
+  const matchedPages = useMemo<SearchEntry[]>(
+    () =>
+      (q ? pages.filter((p) => p.label.toLocaleLowerCase('tr-TR').includes(q)) : pages).map((p) => ({
+        key: `page-${p.to}`,
+        title: p.label,
+        to: p.to,
+        external: p.external,
+        icon: p.icon,
+        section: 'page',
+      })),
     [pages, q]
   );
 
-  const matchedRecords = useMemo(() => {
+  const matchedRecords = useMemo<SearchEntry[]>(() => {
     if (!q || !currentUser) return [];
-    const out: {
-      key: string;
-      title: string;
-      subtitle: string;
-      to: string;
-      kind: 'user' | 'exam' | 'room' | 'announcement' | 'task' | 'student';
-    }[] = [];
+    const out: SearchEntry[] = [];
 
     state.users
       .filter((u) => u.active && u.role !== 'parent')
@@ -131,7 +155,8 @@ export const QuickSearchModal: React.FC<{
             title: u.name,
             subtitle: `${u.title}${branchesText ? ` • ${branchesText}` : ''}`,
             to: '/directory',
-            kind: 'user',
+            icon: Users,
+            section: 'record',
           });
         }
       });
@@ -148,7 +173,8 @@ export const QuickSearchModal: React.FC<{
             title: `${s.fullName} (No: ${s.studentNo})`,
             subtitle: `Öğrenci • ${s.className} Şubesi`,
             to: '/students',
-            kind: 'student',
+            icon: GraduationCap,
+            section: 'record',
           });
         }
       });
@@ -164,7 +190,8 @@ export const QuickSearchModal: React.FC<{
             title: `${c.code ? `${c.code} — ` : ''}${c.name}`,
             subtitle: `${c.grade || 'Sınav Dersi'} • ${c.studentCount} öğrenci`,
             to: '/exams',
-            kind: 'exam',
+            icon: ClipboardCheck,
+            section: 'record',
           });
         }
       });
@@ -177,11 +204,42 @@ export const QuickSearchModal: React.FC<{
             title: r.name,
             subtitle: `${r.floor} • Sınav Kapasitesi: ${cap}`,
             to: '/exams',
-            kind: 'room',
+            icon: Building2,
+            section: 'record',
           });
         }
       });
     }
+
+    state.libraryBooks.forEach((b) => {
+      if (
+        b.title.toLocaleLowerCase('tr-TR').includes(q) ||
+        b.author.toLocaleLowerCase('tr-TR').includes(q) ||
+        b.isbn.toLocaleLowerCase('tr-TR').includes(q)
+      ) {
+        out.push({
+          key: `bk-${b.id}`,
+          title: b.title,
+          subtitle: `Kütüphane • ${b.author} (Raf ${b.shelf})`,
+          to: '/library',
+          icon: BookOpen,
+          section: 'record',
+        });
+      }
+    });
+
+    state.facilities.forEach((f) => {
+      if (f.name.toLocaleLowerCase('tr-TR').includes(q)) {
+        out.push({
+          key: `fac-${f.id}`,
+          title: f.name,
+          subtitle: `Ortak Mekan • ${f.floor} (${f.capacity} Kişilik)`,
+          to: '/campus',
+          icon: Building2,
+          section: 'record',
+        });
+      }
+    });
 
     state.announcements.forEach((a) => {
       if (
@@ -197,7 +255,8 @@ export const QuickSearchModal: React.FC<{
           title: a.title,
           subtitle: `Duyuru • ${a.authorName}`,
           to: '/announcements',
-          kind: 'announcement',
+          icon: Megaphone,
+          section: 'record',
         });
       }
     });
@@ -212,7 +271,8 @@ export const QuickSearchModal: React.FC<{
           title: w.title,
           subtitle: `İş Emri (${w.status}) • ${w.location}`,
           to: '/tasks',
-          kind: 'task',
+          icon: Wrench,
+          section: 'record',
         });
       }
     });
@@ -220,14 +280,22 @@ export const QuickSearchModal: React.FC<{
     return out.slice(0, 12);
   }, [q, state, isAcademic, currentUser]);
 
-  const iconFor = (kind: string) => {
-    if (kind === 'user') return Users;
-    if (kind === 'student') return GraduationCap;
-    if (kind === 'exam') return BookOpen;
-    if (kind === 'room') return Building2;
-    if (kind === 'announcement') return Megaphone;
-    if (kind === 'task') return Wrench;
-    return ClipboardCheck;
+  const flatEntries = useMemo(
+    () => [...matchedRecords, ...matchedPages],
+    [matchedRecords, matchedPages]
+  );
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  const openEntry = (entry: SearchEntry) => {
+    onClose();
+    if (entry.external) {
+      window.open(entry.to, '_blank', 'noopener,noreferrer');
+    } else {
+      navigate(entry.to);
+    }
   };
 
   return (
@@ -259,16 +327,27 @@ export const QuickSearchModal: React.FC<{
                   if (e.key === 'Escape') {
                     e.preventDefault();
                     onClose();
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveIndex((prev) =>
+                      flatEntries.length ? (prev + 1) % flatEntries.length : 0
+                    );
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveIndex((prev) =>
+                      flatEntries.length
+                        ? (prev - 1 + flatEntries.length) % flatEntries.length
+                        : 0
+                    );
                   } else if (e.key === 'Enter') {
-                    const firstTarget = matchedRecords[0]?.to || matchedPages[0]?.to;
-                    if (firstTarget) {
+                    const target = flatEntries[activeIndex] || flatEntries[0];
+                    if (target) {
                       e.preventDefault();
-                      onClose();
-                      navigate(firstTarget);
+                      openEntry(target);
                     }
                   }
                 }}
-                placeholder="Öğretmen, öğrenci, sınav dersi, salon veya sayfa ara..."
+                placeholder="Öğretmen, öğrenci, kitap, mekan, sınav veya sayfa ara..."
                 className="w-full pr-11 bg-transparent text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
               <button
@@ -281,7 +360,7 @@ export const QuickSearchModal: React.FC<{
               </button>
             </div>
 
-            <div className="max-h-[65dvh] overflow-y-auto p-2.5 space-y-3">
+            <div className="max-h-[62dvh] overflow-y-auto p-2.5 space-y-3">
               {q && (
                 <div>
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -293,17 +372,20 @@ export const QuickSearchModal: React.FC<{
                     </p>
                   ) : (
                     <div className="space-y-1">
-                      {matchedRecords.map((item) => {
-                        const Icon = iconFor(item.kind);
+                      {matchedRecords.map((item, idx) => {
+                        const Icon = item.icon;
+                        const isSelected = idx === activeIndex;
                         return (
                           <button
                             key={item.key}
                             type="button"
-                            onClick={() => {
-                              onClose();
-                              navigate(item.to);
-                            }}
-                            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl text-left hover:bg-[var(--surface-hover)] active:scale-[0.99] cursor-pointer transition-all"
+                            onMouseEnter={() => setActiveIndex(idx)}
+                            onClick={() => openEntry(item)}
+                            className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl text-left active:scale-[0.99] cursor-pointer transition-all ${
+                              isSelected
+                                ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)]'
+                                : 'hover:bg-[var(--surface-hover)] border border-transparent'
+                            }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <span className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center shrink-0">
@@ -311,9 +393,11 @@ export const QuickSearchModal: React.FC<{
                               </span>
                               <div className="min-w-0">
                                 <p className="text-xs font-bold truncate">{item.title}</p>
-                                <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                                  {item.subtitle}
-                                </p>
+                                {item.subtitle && (
+                                  <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                                    {item.subtitle}
+                                  </p>
+                                )}
                               </div>
                             </div>
                             <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
@@ -331,31 +415,44 @@ export const QuickSearchModal: React.FC<{
                     Hızlı Sayfa Geçişi
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                    {matchedPages.map((p) => {
+                    {matchedPages.map((p, idx) => {
+                      const flatIdx = matchedRecords.length + idx;
+                      const isSelected = flatIdx === activeIndex;
                       const PageIcon = p.icon;
                       return (
                         <button
-                          key={p.to}
+                          key={p.key}
                           type="button"
-                          onClick={() => {
-                            onClose();
-                            navigate(p.to);
-                          }}
-                          className="min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl text-xs font-medium text-left hover:bg-[var(--surface-hover)] active:scale-[0.98] cursor-pointer transition-all"
+                          onMouseEnter={() => setActiveIndex(flatIdx)}
+                          onClick={() => openEntry(p)}
+                          className={`min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl text-xs font-medium text-left active:scale-[0.98] cursor-pointer transition-all ${
+                            isSelected
+                              ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] font-bold'
+                              : 'hover:bg-[var(--surface-hover)] border border-transparent'
+                          }`}
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
                             <span className="w-7 h-7 rounded-xl glass-pill flex items-center justify-center shrink-0">
                               <PageIcon className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                             </span>
-                            <span className="truncate">{p.label}</span>
+                            <span className="truncate">{p.title}</span>
                           </span>
-                          <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                          {p.external ? (
+                            <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                          ) : (
+                            <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 </div>
               )}
+            </div>
+
+            <div className="hidden sm:flex items-center justify-between px-4 py-2 border-t border-[var(--border-glass)] bg-[var(--surface-subtle)] text-[10px] text-[var(--text-muted)]">
+              <span>↑↓ Gezin • Enter ile aç</span>
+              <span>Esc Kapat</span>
             </div>
           </motion.div>
         </div>

@@ -13,6 +13,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -94,50 +95,55 @@ export const CommitteesPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: 'committees', label: 'Kurul, Kulüp & TÜBİTAK/eTwinning', badge: state.committees.length },
-            { id: 'special_days', label: 'Belirli Gün & Haftalar', badge: state.specialDays.length },
-          ]}
-        />
-
-        <div className="flex flex-wrap items-center gap-2">
-          {tab === 'committees' && (
-            <>
-              <GlassButton
-                size="sm"
-                variant={onlyMine ? 'primary' : 'secondary'}
-                onClick={() => setOnlyMine((v) => !v)}
-              >
-                <Users className="w-3.5 h-3.5" />
-                {onlyMine ? 'Sadece Benim Görevlerim' : 'Tümü'}
-              </GlassButton>
-              {isAcademic && (
-                <GlassButton size="sm" variant="primary" onClick={() => setComOpen(true)}>
-                  <Plus className="w-3.5 h-3.5" />
-                  Kurul / Kulüp / Proje Ekle
+      <PageHeader
+        icon={<FolderKanban className="w-5 h-5" />}
+        title="Kurul, Kulüp & Projeler"
+        subtitle="TÜBİTAK 4006, eTwinning, okul kulüpleri, komisyon teslimatları ve Belirli Gün & Haftalar tören takvimi."
+        actions={
+          <>
+            {tab === 'committees' && (
+              <>
+                <GlassButton
+                  size="sm"
+                  variant={onlyMine ? 'primary' : 'secondary'}
+                  onClick={() => setOnlyMine((v) => !v)}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  {onlyMine ? 'Sadece Benim Görevlerim' : 'Tümü'}
                 </GlassButton>
-              )}
-            </>
-          )}
-          {tab === 'special_days' && isAcademic && (
-            <GlassButton size="sm" variant="primary" onClick={() => setSdOpen(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              Belirli Gün / Tören Ekle
-            </GlassButton>
-          )}
-        </div>
-      </div>
+                {isAcademic && (
+                  <GlassButton size="sm" variant="primary" onClick={() => setComOpen(true)}>
+                    <Plus className="w-3.5 h-3.5" />
+                    Kurul / Kulüp / Proje Ekle
+                  </GlassButton>
+                )}
+              </>
+            )}
+            {tab === 'special_days' && isAcademic && (
+              <GlassButton size="sm" variant="primary" onClick={() => setSdOpen(true)}>
+                <Plus className="w-3.5 h-3.5" />
+                Belirli Gün / Tören Ekle
+              </GlassButton>
+            )}
+          </>
+        }
+      />
+
+      <SegmentedRail
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'committees', label: 'Kurul, Kulüp & TÜBİTAK/eTwinning', badge: state.committees.length },
+          { id: 'special_days', label: 'Belirli Gün & Haftalar', badge: state.specialDays.length },
+        ]}
+      />
 
       {/* TAB 1: COMMITTEES, CLUBS & PROJECTS */}
       {tab === 'committees' && (
         <div className="space-y-3">
           {visibleCommittees.length === 0 ? (
             <EmptyState
-              icon={<FolderKanban className="w-5 h-5" />}
+              illustration="sparkles"
               title="Kayıtlı kurul, kulüp veya proje yok"
               description="TÜBİTAK 4006 Bilim Fuarı, eTwinning, Spor Kulüpleri (Basketbol, Voleybol, Dart, Futbol) ve sene başı komisyonlarını buradan yönetebilirsiniz."
             />

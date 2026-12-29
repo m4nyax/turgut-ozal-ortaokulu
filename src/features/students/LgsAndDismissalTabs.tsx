@@ -18,6 +18,7 @@ import {
   labelClass,
 } from '@/components/ui/GlassUI';
 import { TurkishDateInput } from '@/components/ui/TurkishDateTimeInputs';
+import { LgsSubjectBarChart } from '@/components/ui/VisualKit';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
 import { LgsStudentResult, ShiftKind } from '@/types';
@@ -75,6 +76,21 @@ export const LgsAnalysisTab: React.FC = () => {
       .sort((a, b) => b.avgScore - a.avgScore);
   }, [activeTrial]);
 
+  const subjectChartData = useMemo(() => {
+    if (!activeTrial || activeTrial.results.length === 0) return [];
+    const n = activeTrial.results.length;
+    const avg = (fn: (r: LgsStudentResult) => number) =>
+      activeTrial.results.reduce((s, r) => s + fn(r), 0) / n;
+    return [
+      { code: 'TR', label: 'Türkçe', avgNet: avg((r) => r.turkce), maxNet: 20 },
+      { code: 'MAT', label: 'Matematik', avgNet: avg((r) => r.mat), maxNet: 20 },
+      { code: 'FEN', label: 'Fen Bilimleri', avgNet: avg((r) => r.fen), maxNet: 20 },
+      { code: 'İNK', label: 'T.C. İnkılap Tarihi', avgNet: avg((r) => r.inkilap), maxNet: 10 },
+      { code: 'DİN', label: 'Din Kültürü', avgNet: avg((r) => r.din), maxNet: 10 },
+      { code: 'İNG', label: 'Yabancı Dil (İng.)', avgNet: avg((r) => r.ing), maxNet: 10 },
+    ];
+  }, [activeTrial]);
+
   const dykRecommendations = useMemo(() => {
     if (!activeTrial || activeTrial.results.length === 0) return [];
     const avgMat =
@@ -129,6 +145,11 @@ export const LgsAnalysisTab: React.FC = () => {
     setCreateOpen(false);
   };
 
+  const sortedResults = useMemo(
+    () => (activeTrial ? [...activeTrial.results].sort((a, b) => b.score - a.score) : []),
+    [activeTrial]
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -152,12 +173,26 @@ export const LgsAnalysisTab: React.FC = () => {
 
       {!activeTrial ? (
         <EmptyState
-          icon={<BarChart3 className="w-5 h-5" />}
+          illustration="exams"
           title="Henüz LGS / Deneme analizi yüklenmedi"
           description="8. sınıf LGS veya tarama deneme sonuçlarını Excel/CSV yapıştırarak yükleyin; şube ortalamaları ve DYK hedef öğrenci grupları otomatik oluşsun."
         />
       ) : (
         <div className="space-y-4">
+          {/* Visual 6-Subject Average Net Comparison Chart */}
+          {subjectChartData.length > 0 && (
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-extrabold flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-[var(--accent-ink)]" />
+                  Ders Bazlı Okul Net Ortalamaları
+                </h4>
+                <GlassBadge variant="outline">{activeTrial.results.length} Öğrenci</GlassBadge>
+              </div>
+              <LgsSubjectBarChart subjects={subjectChartData} />
+            </GlassCard>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {classStats.map((cs) => (
               <GlassCard key={cs.className} className="space-y-2">
@@ -171,15 +206,15 @@ export const LgsAnalysisTab: React.FC = () => {
                 <div className="grid grid-cols-3 gap-1.5 text-[11px] pt-1">
                   <div className="p-2 rounded-xl glass-pill text-center">
                     <span className="text-[var(--text-muted)] block">Türkçe</span>
-                    <strong>{cs.avgTur}</strong>
+                    <strong className="tabular-nums">{cs.avgTur}</strong>
                   </div>
                   <div className="p-2 rounded-xl glass-pill text-center">
                     <span className="text-[var(--text-muted)] block">Matematik</span>
-                    <strong>{cs.avgMat}</strong>
+                    <strong className="tabular-nums">{cs.avgMat}</strong>
                   </div>
                   <div className="p-2 rounded-xl glass-pill text-center">
                     <span className="text-[var(--text-muted)] block">Fen Bil.</span>
-                    <strong>{cs.avgFen}</strong>
+                    <strong className="tabular-nums">{cs.avgFen}</strong>
                   </div>
                 </div>
               </GlassCard>
@@ -199,7 +234,7 @@ export const LgsAnalysisTab: React.FC = () => {
             </GlassCard>
           )}
 
-          <GlassCard className="space-y-2.5">
+          <GlassCard className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm font-bold">
                 {activeTrial.title} — Öğrenci Sıralaması ({activeTrial.results.length})
@@ -225,45 +260,87 @@ export const LgsAnalysisTab: React.FC = () => {
                 Sil
               </GlassButton>
             </div>
-            <div className="overflow-x-auto">
+
+            {/* Mobile Card Ranking (< md) */}
+            <div className="space-y-2 md:hidden">
+              {sortedResults.map((r, i) => (
+                <div
+                  key={`m-${r.studentNo}-${i}`}
+                  className="p-3 rounded-2xl glass-pill border border-[var(--border-glass)] space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-[var(--surface-hover)] text-[11px] font-black flex items-center justify-center shrink-0">
+                        {i + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold truncate">{r.studentName}</p>
+                        <p className="text-[10px] text-[var(--text-secondary)]">
+                          {r.className} • Toplam Net: <strong>{r.totalNet}</strong>
+                        </p>
+                      </div>
+                    </div>
+                    <GlassBadge variant={r.score >= 400 ? 'success' : r.score >= 300 ? 'lime' : 'outline'}>
+                      {r.score} Puan
+                    </GlassBadge>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1 text-center text-[10px]">
+                    {[
+                      ['TR', r.turkce],
+                      ['MAT', r.mat],
+                      ['FEN', r.fen],
+                      ['İNK', r.inkilap],
+                      ['DİN', r.din],
+                      ['İNG', r.ing],
+                    ].map(([lbl, val]) => (
+                      <div key={String(lbl)} className="py-1 rounded-lg bg-[var(--bg-secondary)]/70">
+                        <span className="block text-[9px] text-[var(--text-muted)]">{lbl}</span>
+                        <strong className="tabular-nums">{val}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-[var(--border-glass)] text-left text-[var(--text-secondary)]">
                     <th className="py-2 pr-2">#</th>
                     <th className="py-2 pr-3">Öğrenci</th>
                     <th className="py-2 px-2">Şube</th>
-                    <th className="py-2 px-2 text-center">TR</th>
-                    <th className="py-2 px-2 text-center">MAT</th>
-                    <th className="py-2 px-2 text-center">FEN</th>
-                    <th className="py-2 px-2 text-center">İNK</th>
-                    <th className="py-2 px-2 text-center">DİN</th>
-                    <th className="py-2 px-2 text-center">İNG</th>
+                    <th className="py-2 px-2 text-center" title="Türkçe (20 Soru)">TR</th>
+                    <th className="py-2 px-2 text-center" title="Matematik (20 Soru)">MAT</th>
+                    <th className="py-2 px-2 text-center" title="Fen Bilimleri (20 Soru)">FEN</th>
+                    <th className="py-2 px-2 text-center" title="T.C. İnkılap Tarihi (10 Soru)">İNK</th>
+                    <th className="py-2 px-2 text-center" title="Din Kültürü ve Ahlak Bilgisi (10 Soru)">DİN</th>
+                    <th className="py-2 px-2 text-center" title="Yabancı Dil / İngilizce (10 Soru)">İNG</th>
                     <th className="py-2 px-2 text-center">Net</th>
                     <th className="py-2 pl-2 text-right">LGS Puanı</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-glass)]">
-                  {[...activeTrial.results]
-                    .sort((a, b) => b.score - a.score)
-                    .map((r, i) => (
-                      <tr key={`${r.studentNo}-${i}`}>
-                        <td className="py-2 pr-2 text-[var(--text-muted)]">{i + 1}</td>
-                        <td className="py-2 pr-3 font-semibold whitespace-nowrap">{r.studentName}</td>
-                        <td className="py-2 px-2">{r.className}</td>
-                        <td className="py-2 px-2 text-center tabular-nums">{r.turkce}</td>
-                        <td className="py-2 px-2 text-center tabular-nums">{r.mat}</td>
-                        <td className="py-2 px-2 text-center tabular-nums">{r.fen}</td>
-                        <td className="py-2 px-2 text-center tabular-nums">{r.inkilap}</td>
-                        <td className="py-2 px-2 text-center tabular-nums">{r.din}</td>
-                        <td className="py-2 px-2 text-center tabular-nums">{r.ing}</td>
-                        <td className="py-2 px-2 text-center font-bold tabular-nums">{r.totalNet}</td>
-                        <td className="py-2 pl-2 text-right">
-                          <GlassBadge variant={r.score >= 400 ? 'success' : r.score >= 300 ? 'lime' : 'outline'}>
-                            {r.score}
-                          </GlassBadge>
-                        </td>
-                      </tr>
-                    ))}
+                  {sortedResults.map((r, i) => (
+                    <tr key={`${r.studentNo}-${i}`} className="hover:bg-[var(--surface-hover)]">
+                      <td className="py-2 pr-2 text-[var(--text-muted)]">{i + 1}</td>
+                      <td className="py-2 pr-3 font-semibold whitespace-nowrap">{r.studentName}</td>
+                      <td className="py-2 px-2">{r.className}</td>
+                      <td className="py-2 px-2 text-center tabular-nums">{r.turkce}</td>
+                      <td className="py-2 px-2 text-center tabular-nums">{r.mat}</td>
+                      <td className="py-2 px-2 text-center tabular-nums">{r.fen}</td>
+                      <td className="py-2 px-2 text-center tabular-nums">{r.inkilap}</td>
+                      <td className="py-2 px-2 text-center tabular-nums">{r.din}</td>
+                      <td className="py-2 px-2 text-center tabular-nums">{r.ing}</td>
+                      <td className="py-2 px-2 text-center font-bold tabular-nums">{r.totalNet}</td>
+                      <td className="py-2 pl-2 text-right">
+                        <GlassBadge variant={r.score >= 400 ? 'success' : r.score >= 300 ? 'lime' : 'outline'}>
+                          {r.score}
+                        </GlassBadge>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

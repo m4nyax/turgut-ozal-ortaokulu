@@ -112,9 +112,21 @@ export const PublicTvBoardPage: React.FC = () => {
   const lgsRemaining = data ? daysUntilIso(data.lgsDate) : 0;
 
   return (
-    <div className="min-h-[100dvh] bg-[#000000] text-white p-4 sm:p-6 flex flex-col gap-4 select-none">
+    <div className="relative min-h-[100dvh] bg-[#000000] text-white p-4 sm:p-6 flex flex-col gap-4 select-none overflow-hidden">
+      {/* OLED Keynote Ambient Backdrop */}
+      <img
+        src="/visuals/tv-board-backdrop.jpg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 w-full h-full object-cover opacity-55"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-black/45 via-black/30 to-black/75"
+      />
+
       {/* TOP BROADCAST HEADER */}
-      <header className="rounded-3xl bg-[#0D0E10] border border-white/10 px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+      <header className="relative z-10 rounded-3xl bg-[#0D0E10]/85 backdrop-blur-xl border border-white/12 px-5 py-4 flex flex-wrap items-center justify-between gap-4 shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
         <div className="flex items-center gap-3.5">
           <BrandLogo variant="tile" size="md" />
           <div>
@@ -171,10 +183,10 @@ export const PublicTvBoardPage: React.FC = () => {
       )}
 
       {/* MAIN TV GRID */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* LEFT 7 COLS: LIVE LESSONS MATRIX + ANNOUNCEMENTS */}
         <div className="lg:col-span-7 flex flex-col gap-4">
-          <section className="rounded-3xl bg-[#0D0E10] border border-white/10 p-5 flex-1">
+          <section className="rounded-3xl bg-[#0D0E10]/85 backdrop-blur-xl border border-white/12 p-5 flex-1">
             <div className="flex items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-extrabold flex items-center gap-2">
                 <Tv className="w-5 h-5 text-[#C8FF00]" />

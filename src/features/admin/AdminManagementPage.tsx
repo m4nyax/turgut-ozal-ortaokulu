@@ -430,7 +430,7 @@ export const AdminManagementPage: React.FC = () => {
               label: 'Zil & İkili Öğretim',
               badge: state.bellConfig.shiftMode === 'dual' ? 'İkili' : 'Tekli',
             },
-            { id: 'audit', label: 'SQLite & Denetim Logu' },
+            { id: 'audit', label: 'Sistem & İşlem Kayıtları' },
             { id: 'parent_codes', label: 'Veli Erişim Kodları', badge: state.parentAccessCodes.length },
           ]}
         />
@@ -808,7 +808,7 @@ export const AdminManagementPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <History className="w-4 h-4 text-[var(--accent-ink)]" />
-                Kurumsal Denetim Kaydı (Audit Trail)
+                Kurumsal İşlem ve Denetim Kayıtları
               </h3>
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -821,14 +821,14 @@ export const AdminManagementPage: React.FC = () => {
                 <select
                   value={auditActionFilter}
                   onChange={(e) => setAuditActionFilter(e.target.value)}
-                  className={`${inputClass} !w-36 !py-2`}
+                  className={`${inputClass} !w-40 !py-2`}
                 >
                   <option value="all">Tüm İşlemler</option>
-                  <option value="CREATE">Oluşturma</option>
-                  <option value="UPDATE">Güncelleme</option>
-                  <option value="DELETE">Silme</option>
-                  <option value="QR_VERIFY">QR Doğrulama</option>
-                  <option value="MIGRATE">Veritabanı Geçişi</option>
+                  <option value="CREATE">Oluşturuldu</option>
+                  <option value="UPDATE">Güncellendi</option>
+                  <option value="DELETE">Silindi</option>
+                  <option value="QR_VERIFY">QR Onayı</option>
+                  <option value="MIGRATE">Veri Geçişi</option>
                 </select>
                 <GlassButton size="sm" variant="secondary" onClick={loadAuditLogs}>
                   <RefreshCw className={`w-3.5 h-3.5 ${auditLoading ? 'animate-spin' : ''}`} />
@@ -837,59 +837,140 @@ export const AdminManagementPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border-glass)] text-left text-[var(--text-secondary)]">
-                    <th className="py-2 pr-3">Tarih / Saat</th>
-                    <th className="py-2 pr-3">Kullanıcı</th>
-                    <th className="py-2 pr-3">İşlem</th>
-                    <th className="py-2 pr-3">Modül</th>
-                    <th className="py-2">Açıklama</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-glass)]">
-                  {auditLogs.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-[var(--text-secondary)]">
-                        Henüz denetim kaydı bulunmuyor.
-                      </td>
-                    </tr>
-                  ) : (
-                    auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-[var(--surface-hover)]">
-                        <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-[var(--text-secondary)]">
-                          {new Date(log.timestamp).toLocaleString('tr-TR', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            hour12: false,
-                          })}
-                        </td>
-                        <td className="py-2 pr-3 font-semibold whitespace-nowrap">{log.actorName}</td>
-                        <td className="py-2 pr-3">
-                          <GlassBadge
-                            variant={
-                              log.action === 'DELETE'
-                                ? 'danger'
-                                : log.action === 'CREATE'
-                                ? 'success'
-                                : 'info'
-                            }
-                          >
-                            {log.action}
-                          </GlassBadge>
-                        </td>
-                        <td className="py-2 pr-3 text-[var(--text-secondary)] whitespace-nowrap">{log.entityType}</td>
-                        <td className="py-2">{log.summary}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {(() => {
+              const ACTION_TR: Record<string, string> = {
+                CREATE: 'Oluşturuldu',
+                UPDATE: 'Güncellendi',
+                DELETE: 'Silindi',
+                QR_VERIFY: 'QR Onayı',
+                MIGRATE: 'Veri Geçişi',
+                LOGIN: 'Giriş',
+              };
+              const ENTITY_TR: Record<string, string> = {
+                user: 'Personel',
+                student: 'Öğrenci',
+                announcement: 'Duyuru',
+                poll: 'Anket',
+                work_order: 'İş Emri',
+                request: 'Talep',
+                meeting: 'Toplantı',
+                reservation: 'Rezervasyon',
+                facility: 'Mekan',
+                cleanliness: 'Temiz Sınıflar',
+                library_book: 'Kütüphane Kitap',
+                library_loan: 'Kitap Ödünç',
+                pdr_referral: 'PDR Yönlendirme',
+                pdr_session: 'PDR Görüşme',
+                appointment: 'Veli Randevu',
+                bep_plan: 'BEP Planı',
+                committee: 'Kurul / Kulüp',
+                ek_ders: 'Ek Ders',
+                lgs_trial: 'LGS Deneme',
+                bell_config: 'Zil Saatleri',
+                system: 'Sistem',
+              };
+              const fmtAction = (a: string) => ACTION_TR[a] || a;
+              const fmtEntity = (e: string) => ENTITY_TR[e] || e;
+              const fmtDate = (ts: string) =>
+                new Date(ts).toLocaleString('tr-TR', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: false,
+                });
+
+              if (auditLogs.length === 0) {
+                return (
+                  <p className="py-8 text-center text-xs text-[var(--text-secondary)]">
+                    Henüz denetim kaydı bulunmuyor.
+                  </p>
+                );
+              }
+
+              return (
+                <>
+                  {/* Mobile Cards (< md) */}
+                  <div className="space-y-2 md:hidden">
+                    {auditLogs.map((log) => (
+                      <div
+                        key={`m-${log.id}`}
+                        className="p-3 rounded-2xl glass-pill border border-[var(--border-glass)] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <GlassBadge
+                              variant={
+                                log.action === 'DELETE'
+                                  ? 'danger'
+                                  : log.action === 'CREATE'
+                                  ? 'success'
+                                  : log.action === 'QR_VERIFY'
+                                  ? 'lime'
+                                  : 'info'
+                              }
+                            >
+                              {fmtAction(log.action)}
+                            </GlassBadge>
+                            <GlassBadge variant="outline">{fmtEntity(log.entityType)}</GlassBadge>
+                          </div>
+                          <span className="text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
+                            {fmtDate(log.timestamp)}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-[var(--text-primary)]">{log.summary}</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">İşlemi yapan: {log.actorName}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table (md+) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[var(--border-glass)] text-left text-[var(--text-secondary)]">
+                          <th className="py-2 pr-3">Tarih / Saat</th>
+                          <th className="py-2 pr-3">Kullanıcı</th>
+                          <th className="py-2 pr-3">İşlem</th>
+                          <th className="py-2 pr-3">Modül</th>
+                          <th className="py-2">Açıklama</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-glass)]">
+                        {auditLogs.map((log) => (
+                          <tr key={log.id} className="hover:bg-[var(--surface-hover)]">
+                            <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-[var(--text-secondary)]">
+                              {fmtDate(log.timestamp)}
+                            </td>
+                            <td className="py-2 pr-3 font-semibold whitespace-nowrap">{log.actorName}</td>
+                            <td className="py-2 pr-3">
+                              <GlassBadge
+                                variant={
+                                  log.action === 'DELETE'
+                                    ? 'danger'
+                                    : log.action === 'CREATE'
+                                    ? 'success'
+                                    : log.action === 'QR_VERIFY'
+                                    ? 'lime'
+                                    : 'info'
+                                }
+                              >
+                                {fmtAction(log.action)}
+                              </GlassBadge>
+                            </td>
+                            <td className="py-2 pr-3 text-[var(--text-secondary)] whitespace-nowrap">
+                              {fmtEntity(log.entityType)}
+                            </td>
+                            <td className="py-2">{log.summary}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              );
+            })()}
           </GlassCard>
         </div>
       )}

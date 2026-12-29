@@ -18,10 +18,13 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
+  StatCard,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
+import { ProgressRing } from '@/components/ui/VisualKit';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
 import { LibraryBook } from '@/types';
@@ -115,6 +118,9 @@ export const LibraryPage: React.FC = () => {
 
   const totalCopies = state.libraryBooks.reduce((s, b) => s + b.copiesTotal, 0);
   const availableCopies = state.libraryBooks.reduce((s, b) => s + b.copiesAvailable, 0);
+  const availabilityPct = totalCopies > 0 ? (availableCopies / totalCopies) * 100 : 100;
+  const onTimePct =
+    activeLoans.length > 0 ? ((activeLoans.length - overdueLoans.length) / activeLoans.length) * 100 : 100;
 
   const handleBulkImport = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,52 +155,67 @@ export const LibraryPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        icon={<BookOpen className="w-5 h-5" />}
+        title="Okul Kütüphanesi"
+        subtitle="ISBN ve QR destekli kitap kataloğu, 14 günlük ödünç-iade takibi ve sınıf okuma sıralaması."
+        badge={<GlassBadge variant="lime">{totalCopies} Kopya</GlassBadge>}
+        actions={
+          canManage ? (
+            <>
+              <GlassButton size="sm" variant="secondary" onClick={() => setBulkOpen(true)}>
+                <Upload className="w-3.5 h-3.5" />
+                Toplu Excel/CSV
+              </GlassButton>
+              <GlassButton size="sm" variant="primary" onClick={() => setAddOpen(true)}>
+                <Plus className="w-3.5 h-3.5" />
+                Kitap Ekle
+              </GlassButton>
+            </>
+          ) : undefined
+        }
+      />
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Katalog Kitap / Kopya</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums">
-            {state.libraryBooks.length} <span className="text-xs font-semibold text-[var(--text-muted)]">({totalCopies} adet)</span>
-          </p>
-        </GlassCard>
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Rafta Müsait</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums text-[var(--semantic-success)]">{availableCopies}</p>
-        </GlassCard>
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Öğrencide (Aktif Ödünç)</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums text-[var(--accent-ink)]">{activeLoans.length}</p>
-        </GlassCard>
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Süresi Geçen İade</p>
-          <p className={`text-xl font-extrabold mt-1 tabular-nums ${overdueLoans.length > 0 ? 'text-[var(--semantic-danger)]' : ''}`}>
-            {overdueLoans.length}
-          </p>
-        </GlassCard>
+        <StatCard
+          label="Katalog / Kopya"
+          value={state.libraryBooks.length}
+          hint={`Toplam ${totalCopies} adet kitap`}
+          icon={<BookOpen className="w-4 h-4" />}
+          tone="default"
+        />
+        <StatCard
+          label="Rafta Müsait"
+          value={availableCopies}
+          hint={`%${Math.round(availabilityPct)} erişilebilir`}
+          icon={<CheckCircle2 className="w-4 h-4" />}
+          tone="success"
+        />
+        <StatCard
+          label="Aktif Ödünç"
+          value={activeLoans.length}
+          hint="Öğrencide okunan kitap"
+          icon={<Award className="w-4 h-4" />}
+          tone="accent"
+        />
+        <StatCard
+          label="Süresi Geçen İade"
+          value={overdueLoans.length}
+          hint={overdueLoans.length > 0 ? 'Hatırlatma gerekiyor' : 'Tüm iadeler zamanında'}
+          icon={<AlertTriangle className="w-4 h-4" />}
+          tone={overdueLoans.length > 0 ? 'danger' : 'info'}
+        />
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: 'catalog', label: 'Kitap Kataloğu (ISBN/QR)', badge: state.libraryBooks.length },
-            { id: 'loans', label: 'Ödünç & İade Takibi', badge: activeLoans.length },
-            { id: 'stats', label: 'En Çok Okuyanlar' },
-          ]}
-        />
-        {canManage && tab === 'catalog' && (
-          <div className="flex flex-wrap gap-2">
-            <GlassButton size="sm" variant="secondary" onClick={() => setBulkOpen(true)}>
-              <Upload className="w-3.5 h-3.5" />
-              Toplu Excel/CSV
-            </GlassButton>
-            <GlassButton size="sm" variant="primary" onClick={() => setAddOpen(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              Kitap Ekle
-            </GlassButton>
-          </div>
-        )}
-      </div>
+      <SegmentedRail
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'catalog', label: 'Kitap Kataloğu (ISBN/QR)', badge: state.libraryBooks.length },
+          { id: 'loans', label: 'Ödünç & İade Takibi', badge: activeLoans.length },
+          { id: 'stats', label: 'En Çok Okuyanlar' },
+        ]}
+      />
 
       {tab === 'catalog' && (
         <div className="space-y-3">
@@ -211,7 +232,7 @@ export const LibraryPage: React.FC = () => {
 
           {filteredBooks.length === 0 ? (
             <EmptyState
-              icon={<BookOpen className="w-5 h-5" />}
+              illustration="books"
               title="Kütüphane kataloğunda kitap yok"
               description="Turgut Özal Ortaokulu 3.501 kitaplık kütüphane envanterini tek tek veya CSV/Excel ile toplu olarak ekleyebilirsiniz."
             />
@@ -290,7 +311,7 @@ export const LibraryPage: React.FC = () => {
           <h3 className="text-sm font-bold">Ödünç Verilen Kitaplar (14 Günlük Süre Takibi)</h3>
           {state.libraryLoans.length === 0 ? (
             <EmptyState
-              icon={<BookOpen className="w-5 h-5" />}
+              illustration="books"
               title="Henüz ödünç kaydı yok"
               description="Kitap kataloğundan bir kitabı seçip öğrenciye 14 günlük ödünç verebilirsiniz."
             />
@@ -348,50 +369,107 @@ export const LibraryPage: React.FC = () => {
       )}
 
       {tab === 'stats' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <GlassCard className="space-y-3">
-            <h3 className="text-sm font-extrabold flex items-center gap-2">
-              <Award className="w-4 h-4 text-amber-400" />
-              En Çok Kitap Okuyan Sınıflar
-            </h3>
-            {topReaders.classes.length === 0 ? (
-              <p className="text-xs text-[var(--text-secondary)]">Henüz okuma verisi oluşmadı.</p>
-            ) : (
-              <div className="space-y-2">
-                {topReaders.classes.map((c, idx) => (
-                  <div key={c.className} className="p-2.5 rounded-xl glass-pill flex items-center justify-between text-xs">
-                    <span className="font-bold">
-                      {idx + 1}. {c.className}
-                    </span>
-                    <GlassBadge variant="lime">{c.count} Kitap</GlassBadge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </GlassCard>
-          <GlassCard className="space-y-3">
-            <h3 className="text-sm font-extrabold flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[var(--accent-ink)]" />
-              En Çok Kitap Okuyan Öğrenciler
-            </h3>
-            {topReaders.students.length === 0 ? (
-              <p className="text-xs text-[var(--text-secondary)]">Henüz okuma verisi oluşmadı.</p>
-            ) : (
-              <div className="space-y-2">
-                {topReaders.students.map((s, idx) => (
-                  <div key={`${s.name}-${idx}`} className="p-2.5 rounded-xl glass-pill flex items-center justify-between text-xs">
-                    <span>
-                      <strong>
-                        {idx + 1}. {s.name}
-                      </strong>{' '}
-                      <span className="text-[var(--text-muted)]">({s.className})</span>
-                    </span>
-                    <GlassBadge variant="info">{s.count} Kitap</GlassBadge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </GlassCard>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <GlassCard>
+              <ProgressRing
+                value={availabilityPct}
+                label="Kütüphane Raf Doluluk Oranı"
+                sublabel={`${availableCopies} / ${totalCopies} kopya şu an ödünç verilmeye hazır.`}
+              />
+            </GlassCard>
+            <GlassCard>
+              <ProgressRing
+                value={onTimePct}
+                label="Zamanında İade Disiplini"
+                sublabel={
+                  overdueLoans.length === 0
+                    ? 'Süresi geçmiş hiçbir kitap bulunmuyor.'
+                    : `${overdueLoans.length} kitabın iade süresi doldu.`
+                }
+              />
+            </GlassCard>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <GlassCard className="space-y-3">
+              <h3 className="text-sm font-extrabold flex items-center gap-2">
+                <Award className="w-4 h-4 text-amber-400" />
+                En Çok Kitap Okuyan Sınıflar
+              </h3>
+              {topReaders.classes.length === 0 ? (
+                <EmptyState
+                  illustration="books"
+                  title="Henüz okuma verisi oluşmadı"
+                  description="Kitap ödünç verildikçe şube okuma sıralaması otomatik grafikle görünür."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {topReaders.classes.map((c, idx) => {
+                    const maxCount = Math.max(1, topReaders.classes[0]?.count || 1);
+                    const pct = Math.max(12, Math.round((c.count / maxCount) * 100));
+                    return (
+                      <div key={c.className} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold">
+                            {idx + 1}. {c.className}
+                          </span>
+                          <GlassBadge variant={idx === 0 ? 'lime' : 'outline'}>
+                            {c.count} Kitap
+                          </GlassBadge>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className="h-full rounded-full bg-[var(--accent-color)]"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </GlassCard>
+            <GlassCard className="space-y-3">
+              <h3 className="text-sm font-extrabold flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[var(--accent-ink)]" />
+                En Çok Kitap Okuyan Öğrenciler
+              </h3>
+              {topReaders.students.length === 0 ? (
+                <EmptyState
+                  illustration="students"
+                  title="Henüz öğrenci verisi yok"
+                  description="Öğrenciler kitap ödünç aldıkça en çok okuyanlar listesi burada sıralanır."
+                />
+              ) : (
+                <div className="space-y-2">
+                  {topReaders.students.map((s, idx) => (
+                    <div
+                      key={`${s.name}-${idx}`}
+                      className="p-2.5 rounded-xl glass-pill flex items-center justify-between text-xs"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
+                            idx === 0
+                              ? 'bg-amber-400 text-black'
+                              : 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="truncate">
+                          <strong>{s.name}</strong>{' '}
+                          <span className="text-[var(--text-muted)]">({s.className})</span>
+                        </span>
+                      </span>
+                      <GlassBadge variant="info">{s.count} Kitap</GlassBadge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
         </div>
       )}
 

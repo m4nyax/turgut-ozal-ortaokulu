@@ -6,6 +6,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -75,33 +76,44 @@ export const AppointmentsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: 'list', label: 'Veli Randevuları', badge: state.parentAppointments.length },
-            { id: 'office_hours', label: 'Haftalık Görüşme Saatlerim' },
-          ]}
-        />
-        <GlassButton
-          size="sm"
-          variant="primary"
-          onClick={() => {
-            setATeacherId(currentUser.id);
-            setCreateOpen(true);
-          }}
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Yeni Veli Randevusu
-        </GlassButton>
-      </div>
+      <PageHeader
+        icon={<CalendarClock className="w-5 h-5" />}
+        title="Veli Randevu Takvimi"
+        subtitle="MEB uyumlu veli görüşme saatleri, tek tık onay ve Ana Kapı Güvenlik ekranıyla anlık ziyaretçi senkronizasyonu."
+        badge={
+          <GlassBadge variant="lime">
+            {state.parentAppointments.filter((a) => a.date === today).length} Bugün
+          </GlassBadge>
+        }
+        actions={
+          <GlassButton
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              setATeacherId(currentUser.id);
+              setCreateOpen(true);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Yeni Veli Randevusu
+          </GlassButton>
+        }
+      />
+
+      <SegmentedRail
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'list', label: 'Veli Randevuları', badge: state.parentAppointments.length },
+          { id: 'office_hours', label: 'Haftalık Görüşme Saatlerim' },
+        ]}
+      />
 
       {tab === 'list' && (
         <div className="space-y-3">
           {state.parentAppointments.length === 0 ? (
             <EmptyState
-              icon={<CalendarClock className="w-5 h-5" />}
+              illustration="calendar"
               title="Henüz veli randevusu yok"
               description="Oluşturulan randevular gününde Ana Kapı Güvenlik ekranında 'Bugün Beklenen Veliler' olarak otomatik görünür."
             />

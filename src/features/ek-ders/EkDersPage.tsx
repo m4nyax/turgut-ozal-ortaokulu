@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Calculator, FileSpreadsheet, Pencil, Printer, RefreshCw } from 'lucide-react';
+import { Calculator, Clock, FileSpreadsheet, Pencil, Printer, RefreshCw, Sparkles, Users } from 'lucide-react';
 import {
   EmptyState,
   GlassBadge,
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
+  StatCard,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
+import { EkDersBreakdownBar, TurkishMonthPicker } from '@/components/ui/VisualKit';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
 import { EkDersTeacherRow } from '@/types';
@@ -61,6 +64,8 @@ export const EkDersPage: React.FC = () => {
     hasPermission(currentUser, 'ek_ders_manage', state.rolePermissions);
 
   const totalHoursAll = rows.reduce((s, r) => s + r.totalPayableHours, 0);
+  const totalGunduzAll = rows.reduce((s, r) => s + r.monthlyLessonExtra, 0);
+  const totalNobetAll = rows.reduce((s, r) => s + r.dutyExtraHours, 0);
   const totalDykAll = rows.reduce((s, r) => s + r.dykExtraHours, 0);
   const totalSubAll = rows.reduce((s, r) => s + r.substitutionHours, 0);
 
@@ -119,44 +124,14 @@ export const EkDersPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Raporlanan Öğretmen</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums">{rows.length}</p>
-        </GlassCard>
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Toplam Ek Ders (Saat)</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums text-[var(--accent-ink)]">{totalHoursAll}</p>
-        </GlassCard>
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">DYK (%100 Artırımlı)</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums text-[var(--semantic-info)]">{totalDykAll} saat</p>
-        </GlassCard>
-        <GlassCard>
-          <p className="text-[11px] font-semibold text-[var(--text-secondary)]">İkame (Boş Ders)</p>
-          <p className="text-xl font-extrabold mt-1 tabular-nums text-[var(--semantic-success)]">{totalSubAll} saat</p>
-        </GlassCard>
-      </div>
-
-      <GlassCard className="space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-extrabold flex items-center gap-2">
-              <Calculator className="w-4 h-4 text-[var(--accent-ink)]" />
-              Otomatik Aylık Ek Ders Puantaj & KBS Ön Hazırlık
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Ders Programı, Nöbet, DYK, Boş Ders İkamesi, Sınav Gözetmenliği ve Onaylı İzinler otomatik toplanır.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-              className={`${inputClass} !w-40 !py-2`}
-            />
-            <GlassButton size="sm" variant="secondary" onClick={loadReport}>
+      <PageHeader
+        icon={<Calculator className="w-5 h-5" />}
+        title="Ek Ders & KBS Puantaj"
+        subtitle="Ders programı, nöbet, DYK, boş ders ikamesi, sınav görevi ve onaylı izinler otomatik hesaplanır."
+        actions={
+          <>
+            <TurkishMonthPicker value={month} onChange={setMonth} />
+            <GlassButton size="sm" variant="secondary" onClick={loadReport} aria-label="Yenile">
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Yenile
             </GlassButton>
@@ -166,87 +141,209 @@ export const EkDersPage: React.FC = () => {
             </GlassButton>
             <GlassButton size="sm" variant="primary" onClick={exportKbsExcel}>
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              KBS Excel İndir
+              KBS Excel
             </GlassButton>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard
+          label="Raporlanan Öğretmen"
+          value={rows.length}
+          hint="Aktif kadro puantajı"
+          icon={<Users className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Toplam Ödenecek Saat"
+          value={totalHoursAll}
+          hint="Tüm kalemler toplamı"
+          icon={<Clock className="w-4 h-4" />}
+          tone="accent"
+        />
+        <StatCard
+          label="DYK (%100 Artırımlı)"
+          value={`${totalDykAll} sa`}
+          hint="Destekleme ve Yetiştirme"
+          icon={<Sparkles className="w-4 h-4" />}
+          tone="info"
+        />
+        <StatCard
+          label="İkame (Boş Ders)"
+          value={`${totalSubAll} sa`}
+          hint="Nöbet & ikame telafisi"
+          icon={<Calculator className="w-4 h-4" />}
+          tone="success"
+        />
+      </div>
+
+      {rows.length > 0 && (
+        <GlassCard className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
+              Aylık Saat Dağılım Grafiği
+            </h3>
+            <span className="text-xs font-bold tabular-nums text-[var(--accent-ink)]">
+              Toplam {totalHoursAll} Saat
+            </span>
           </div>
+          <EkDersBreakdownBar
+            gunduz={totalGunduzAll}
+            nobet={totalNobetAll}
+            dyk={totalDykAll}
+            ikame={totalSubAll}
+          />
+        </GlassCard>
+      )}
+
+      <GlassCard className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold">Öğretmen Bazlı Puantaj Çizelgesi</h3>
+          <span className="text-[11px] text-[var(--text-muted)]">{rows.length} kayıt</span>
         </div>
 
         {rows.length === 0 ? (
           <EmptyState
-            icon={<Calculator className="w-5 h-5" />}
+            illustration="documents"
             title="Ek ders satırı bulunamadı"
             description="Personel ve ders programı verileri girildikçe aylık puantaj otomatik hesaplanır."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-[var(--border-glass)] text-left text-[var(--text-secondary)]">
-                  <th className="py-2 pr-3">Öğretmen</th>
-                  <th className="py-2 px-2 text-center">Haft. Ders</th>
-                  <th className="py-2 px-2 text-center">Gündüz</th>
-                  <th className="py-2 px-2 text-center">Nöbet</th>
-                  <th className="py-2 px-2 text-center">DYK</th>
-                  <th className="py-2 px-2 text-center">İkame</th>
-                  <th className="py-2 px-2 text-center">Sınav</th>
-                  <th className="py-2 px-2 text-center">Kesinti</th>
-                  <th className="py-2 px-2 text-center">Manuel</th>
-                  <th className="py-2 px-2 text-right">TOPLAM</th>
-                  {canManage && <th className="py-2 pl-2 text-right no-print">Düzenle</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-glass)]">
-                {rows.map((r) => (
-                  <tr key={r.teacherId} className="hover:bg-[var(--surface-hover)]">
-                    <td className="py-2.5 pr-3">
-                      <p className="font-bold whitespace-nowrap">{r.teacherName}</p>
-                      <p className="text-[10px] text-[var(--text-muted)] truncate max-w-[180px]">
-                        {r.branch}
-                        {r.manualNote ? ` • ${r.manualNote}` : ''}
-                      </p>
-                    </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums">{r.weeklyLessonHours}</td>
-                    <td className="py-2.5 px-2 text-center tabular-nums">{r.monthlyLessonExtra}</td>
-                    <td className="py-2.5 px-2 text-center tabular-nums">{r.dutyExtraHours}</td>
-                    <td className="py-2.5 px-2 text-center tabular-nums text-[var(--semantic-info)] font-semibold">
-                      {r.dykExtraHours}
-                    </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums text-[var(--semantic-success)] font-semibold">
-                      {r.substitutionHours}
-                    </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums">{r.examDutyHours}</td>
-                    <td className="py-2.5 px-2 text-center tabular-nums text-[var(--semantic-danger)]">
-                      {r.approvedLeaveDeduction > 0 ? `-${r.approvedLeaveDeduction}` : '0'}
-                    </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums">
-                      {r.manualExtraHours > 0 ? `+${r.manualExtraHours}` : ''}
-                      {r.manualDeductionHours > 0 ? ` -${r.manualDeductionHours}` : ''}
-                      {r.manualExtraHours === 0 && r.manualDeductionHours === 0 ? '—' : ''}
-                    </td>
-                    <td className="py-2.5 px-2 text-right">
+          <>
+            {/* Mobile Zero-Horizontal-Scroll Card View (< md) */}
+            <div className="space-y-2.5 md:hidden">
+              {rows.map((r) => (
+                <div
+                  key={`mob-${r.teacherId}`}
+                  className="p-3.5 rounded-2xl glass-pill border border-[var(--border-glass)] space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold truncate">{r.teacherName}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)] truncate">{r.branch}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <GlassBadge variant="lime">{r.totalPayableHours} Saat</GlassBadge>
-                    </td>
-                    {canManage && (
-                      <td className="py-2.5 pl-2 text-right no-print">
+                      {canManage && (
                         <button
                           type="button"
+                          aria-label="Manuel Düzeltme"
                           onClick={() => {
                             setEditRow(r);
                             setAdjExtra(String(r.manualExtraHours));
                             setAdjDeduct(String(r.manualDeductionHours));
                             setAdjNote(r.manualNote || '');
                           }}
-                          className="w-8 h-8 rounded-xl glass-pill inline-flex items-center justify-center cursor-pointer hover:bg-[var(--surface-hover)]"
+                          className="w-8 h-8 rounded-xl glass-pill inline-flex items-center justify-center cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                      </td>
-                    )}
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 text-center text-[10px]">
+                    <div className="p-1.5 rounded-xl bg-[var(--bg-secondary)]/70">
+                      <span className="block text-[var(--text-muted)]">Gündüz</span>
+                      <strong className="text-xs tabular-nums">{r.monthlyLessonExtra}</strong>
+                    </div>
+                    <div className="p-1.5 rounded-xl bg-[var(--bg-secondary)]/70">
+                      <span className="block text-[var(--text-muted)]">Nöbet</span>
+                      <strong className="text-xs tabular-nums">{r.dutyExtraHours}</strong>
+                    </div>
+                    <div className="p-1.5 rounded-xl bg-[var(--bg-secondary)]/70">
+                      <span className="block text-[var(--text-muted)]">DYK</span>
+                      <strong className="text-xs tabular-nums text-[var(--semantic-info)]">{r.dykExtraHours}</strong>
+                    </div>
+                    <div className="p-1.5 rounded-xl bg-[var(--bg-secondary)]/70">
+                      <span className="block text-[var(--text-muted)]">İkame</span>
+                      <strong className="text-xs tabular-nums text-[var(--semantic-success)]">{r.substitutionHours}</strong>
+                    </div>
+                  </div>
+                  {(r.approvedLeaveDeduction > 0 || r.manualNote) && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {r.approvedLeaveDeduction > 0 && (
+                        <span className="text-[var(--semantic-danger)] font-semibold mr-2">
+                          İzin Kesintisi: -{r.approvedLeaveDeduction} sa
+                        </span>
+                      )}
+                      {r.manualNote}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Full Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-glass)] text-left text-[var(--text-secondary)]">
+                    <th className="py-2 pr-3">Öğretmen</th>
+                    <th className="py-2 px-2 text-center">Haft. Ders</th>
+                    <th className="py-2 px-2 text-center">Gündüz</th>
+                    <th className="py-2 px-2 text-center">Nöbet</th>
+                    <th className="py-2 px-2 text-center">DYK</th>
+                    <th className="py-2 px-2 text-center">İkame</th>
+                    <th className="py-2 px-2 text-center">Sınav</th>
+                    <th className="py-2 px-2 text-center">Kesinti</th>
+                    <th className="py-2 px-2 text-center">Manuel</th>
+                    <th className="py-2 px-2 text-right">TOPLAM</th>
+                    {canManage && <th className="py-2 pl-2 text-right no-print">Düzenle</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-glass)]">
+                  {rows.map((r) => (
+                    <tr key={r.teacherId} className="hover:bg-[var(--surface-hover)]">
+                      <td className="py-2.5 pr-3">
+                        <p className="font-bold whitespace-nowrap">{r.teacherName}</p>
+                        <p className="text-[10px] text-[var(--text-muted)] truncate max-w-[180px]">
+                          {r.branch}
+                          {r.manualNote ? ` • ${r.manualNote}` : ''}
+                        </p>
+                      </td>
+                      <td className="py-2.5 px-2 text-center tabular-nums">{r.weeklyLessonHours}</td>
+                      <td className="py-2.5 px-2 text-center tabular-nums">{r.monthlyLessonExtra}</td>
+                      <td className="py-2.5 px-2 text-center tabular-nums">{r.dutyExtraHours}</td>
+                      <td className="py-2.5 px-2 text-center tabular-nums text-[var(--semantic-info)] font-semibold">
+                        {r.dykExtraHours}
+                      </td>
+                      <td className="py-2.5 px-2 text-center tabular-nums text-[var(--semantic-success)] font-semibold">
+                        {r.substitutionHours}
+                      </td>
+                      <td className="py-2.5 px-2 text-center tabular-nums">{r.examDutyHours}</td>
+                      <td className="py-2.5 px-2 text-center tabular-nums text-[var(--semantic-danger)]">
+                        {r.approvedLeaveDeduction > 0 ? `-${r.approvedLeaveDeduction}` : '0'}
+                      </td>
+                      <td className="py-2.5 px-2 text-center tabular-nums">
+                        {r.manualExtraHours > 0 ? `+${r.manualExtraHours}` : ''}
+                        {r.manualDeductionHours > 0 ? ` -${r.manualDeductionHours}` : ''}
+                        {r.manualExtraHours === 0 && r.manualDeductionHours === 0 ? '—' : ''}
+                      </td>
+                      <td className="py-2.5 px-2 text-right">
+                        <GlassBadge variant="lime">{r.totalPayableHours} Saat</GlassBadge>
+                      </td>
+                      {canManage && (
+                        <td className="py-2.5 pl-2 text-right no-print">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditRow(r);
+                              setAdjExtra(String(r.manualExtraHours));
+                              setAdjDeduct(String(r.manualDeductionHours));
+                              setAdjNote(r.manualNote || '');
+                            }}
+                            className="w-8 h-8 rounded-xl glass-pill inline-flex items-center justify-center cursor-pointer hover:bg-[var(--surface-hover)]"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </GlassCard>
 

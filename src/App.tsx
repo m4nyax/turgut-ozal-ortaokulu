@@ -5,6 +5,7 @@ import { OnboardingModal } from '@/components/onboarding/OnboardingModal';
 import { NotificationPromptModal } from '@/components/pwa/NotificationPromptModal';
 import { PwaInstallModal } from '@/components/pwa/PwaInstallModal';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { PageSkeleton } from '@/components/ui/GlassUI';
 import { SplashScreen } from '@/components/ui/SplashScreen';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { LoginScreen } from '@/features/auth/LoginScreen';
@@ -132,12 +133,7 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-const PageFallback: React.FC = () => (
-  <div className="py-16 flex flex-col items-center justify-center gap-3">
-    <BrandLogo variant="tile" size="md" />
-    <p className="text-xs font-semibold text-[var(--text-secondary)]">Yükleniyor...</p>
-  </div>
-);
+const PageFallback: React.FC = () => <PageSkeleton />;
 
 const AppRoutes: React.FC = () => {
   const { currentUser, authLoading, pendingAdminRoleSelect, preferences, state } = useApp();
@@ -210,45 +206,47 @@ const AppRoutes: React.FC = () => {
         <>
           <AppShell>
             <Suspense fallback={<PageFallback />}>
-              <Routes>
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/qr/:code" element={<QrDeepLinkPage />} />
-                <Route
-                  path="/exams"
-                  element={isAcademic ? <ExamsPage /> : <Navigate to="/" replace />}
-                />
-                <Route path="/announcements" element={<AnnouncementsPage />} />
-                <Route path="/schedule" element={<SchedulePage />} />
-                <Route
-                  path="/students"
-                  element={isAcademic ? <StudentsPage /> : <Navigate to="/" replace />}
-                />
-                <Route path="/campus" element={<CampusPage />} />
-                <Route path="/library" element={<LibraryPage />} />
-                <Route path="/special-ed" element={<SpecialEdPage />} />
-                <Route
-                  path="/pdr"
-                  element={isAcademic ? <PdrPage /> : <Navigate to="/" replace />}
-                />
-                <Route path="/committees" element={<CommitteesPage />} />
-                <Route path="/appointments" element={<AppointmentsPage />} />
-                <Route
-                  path="/ek-ders"
-                  element={isAcademic ? <EkDersPage /> : <Navigate to="/" replace />}
-                />
-                <Route path="/tasks" element={<TasksPage />} />
-                <Route path="/requests" element={<RequestsPage />} />
-                <Route path="/meetings" element={<MeetingsPage />} />
-                <Route path="/safety" element={<SafetyPage />} />
-                <Route path="/directory" element={<DirectoryPage />} />
-                <Route path="/messages" element={<MessagesPage />} />
-                <Route
-                  path="/admin"
-                  element={canStaffManage ? <AdminManagementPage /> : <Navigate to="/" replace />}
-                />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <div key={location.pathname} className="page-enter">
+                <Routes>
+                  <Route path="/" element={<DashboardPage />} />
+                  <Route path="/qr/:code" element={<QrDeepLinkPage />} />
+                  <Route
+                    path="/exams"
+                    element={isAcademic ? <ExamsPage /> : <Navigate to="/" replace />}
+                  />
+                  <Route path="/announcements" element={<AnnouncementsPage />} />
+                  <Route path="/schedule" element={<SchedulePage />} />
+                  <Route
+                    path="/students"
+                    element={isAcademic ? <StudentsPage /> : <Navigate to="/" replace />}
+                  />
+                  <Route path="/campus" element={<CampusPage />} />
+                  <Route path="/library" element={<LibraryPage />} />
+                  <Route path="/special-ed" element={<SpecialEdPage />} />
+                  <Route
+                    path="/pdr"
+                    element={isAcademic ? <PdrPage /> : <Navigate to="/" replace />}
+                  />
+                  <Route path="/committees" element={<CommitteesPage />} />
+                  <Route path="/appointments" element={<AppointmentsPage />} />
+                  <Route
+                    path="/ek-ders"
+                    element={isAcademic ? <EkDersPage /> : <Navigate to="/" replace />}
+                  />
+                  <Route path="/tasks" element={<TasksPage />} />
+                  <Route path="/requests" element={<RequestsPage />} />
+                  <Route path="/meetings" element={<MeetingsPage />} />
+                  <Route path="/safety" element={<SafetyPage />} />
+                  <Route path="/directory" element={<DirectoryPage />} />
+                  <Route path="/messages" element={<MessagesPage />} />
+                  <Route
+                    path="/admin"
+                    element={canStaffManage ? <AdminManagementPage /> : <Navigate to="/" replace />}
+                  />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </div>
             </Suspense>
           </AppShell>
           <OnboardingModal />

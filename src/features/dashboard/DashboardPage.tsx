@@ -2,21 +2,29 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  Award,
+  BarChart2,
+  CalendarClock,
   CalendarDays,
+  CalendarHeart,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  DoorOpen,
   FileText,
   Megaphone,
   QrCode,
   ShieldAlert,
+  Sparkles,
   UserCheck,
   UserPlus,
   Wrench,
 } from 'lucide-react';
 import { QrActionModal } from '@/components/qr/QrActionModal';
-import { GlassBadge, GlassButton, GlassCard } from '@/components/ui/GlassUI';
+import { EmptyState, GlassBadge, GlassButton, GlassCard, StatCard } from '@/components/ui/GlassUI';
+import { DualShiftTimelineBar } from '@/components/ui/VisualKit';
 import { useApp } from '@/context/AppContext';
+import { apiClient } from '@/services/apiClient';
 import {
   formatTrShortDate,
   getActiveExamTerm,
@@ -30,10 +38,25 @@ import {
   getTurkeyTodayIso,
   isWeekendNow,
 } from '@/utils/format';
-import { getRoleLabel, getUserBranches, hasPermission, isAnnouncementVisibleToUser, isManagement } from '@/utils/rbac';
+import {
+  getRoleLabel,
+  getUserBranches,
+  hasPermission,
+  isAnnouncementVisibleToUser,
+  isManagement,
+} from '@/utils/rbac';
+
+function daysUntilIso(dateIso: string): number {
+  const [y, m, d] = (dateIso || '').split('-').map(Number);
+  if (!y || !m || !d) return 999;
+  const target = Date.UTC(y, m - 1, d);
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target - todayUtc) / 86400000);
+}
 
 export const DashboardPage: React.FC = () => {
-  const { state, currentUser, updateWorkOrder, confirmAction } = useApp();
+  const { state, currentUser, updateWorkOrder, confirmAction, runEcosystemAction } = useApp();
   const navigate = useNavigate();
   const [quickQrOpen, setQuickQrOpen] = useState(false);
 
@@ -64,6 +87,31 @@ export const DashboardPage: React.FC = () => {
     [mgmt, state.examPanel, activeTerm, state.users, state.lessons, state.duties, state.bellSchedule]
   );
 
+  const cleanestLeaders = useMemo(() => {
+    const pickTop = (shift: 'morning' | 'afternoon') => {
+      const map = new Map<string, { sum: number; count: number }>();
+      for (const sc of state.cleanlinessScores) {
+        if (sc.shift !== shift) continue;
+        const cur = map.get(sc.className) || { sum: 0, count: 0 };
+        cur.sum += sc.averageScore;
+        cur.count += 1;
+        map.set(sc.className, cur);
+      }
+      const list = Array.from(map.entries())
+        .map(([className, v]) => ({ className, avg: v.sum / v.count }))
+        .sort((a, b) => b.avg - a.avg);
+      return list[0] || null;
+    };
+    return { morning: pickTop('morning'), afternoon: pickTop('afternoon') };
+  }, [state.cleanlinessScores]);
+
+  const nextSpecialDay = useMemo(() => {
+    return [...state.specialDays]
+      .map((sd) => ({ ...sd, daysLeft: daysUntilIso(sd.date) }))
+      .filter((sd) => sd.daysLeft >= 0)
+      .sort((a, b) => a.daysLeft - b.daysLeft)[0] || null;
+  }, [state.specialDays]);
+
   if (!currentUser) return null;
 
   const actualDay = getActualTurkishDayName();
@@ -72,6 +120,7 @@ export const DashboardPage: React.FC = () => {
   const todayIso = getTurkeyTodayIso();
   const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
   const canExamsManage = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
+  const isSecurity = currentUser.role === 'staff' && currentUser.staffType === 'guvenlik';
   const userBranches = getUserBranches(currentUser);
 
   const visibleAnnouncements = state.announcements.filter((a) =>
@@ -80,6 +129,16 @@ export const DashboardPage: React.FC = () => {
   const totalUrgent = visibleAnnouncements.filter((a) => a.priority === 'urgent');
   const unreadUrgent = totalUrgent.filter((a) => !a.readBy.includes(currentUser.id));
   const unreadAll = visibleAnnouncements.filter((a) => !a.readBy.includes(currentUser.id));
+
+  const activePoll = state.polls.find(
+    (p) => !p.closed && isAnnouncementVisibleToUser(p.audience, currentUser)
+  );
+
+  const todayAppointments = state.parentAppointments.filter((a) => {
+    if (a.date !== todayIso || a.status === 'İptal') return false;
+    if (currentUser.role === 'teacher') return a.teacherId === currentUser.id;
+    return true;
+  });
 
   const openOrders = state.workOrders.filter((w) => w.status !== 'Çözüldü');
   const myOrders = state.workOrders.filter(
@@ -125,281 +184,342 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Welcome Banner */}
-      <GlassCard className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-            <GlassBadge variant="lime">
-              {getRoleLabel(currentUser.role, currentUser.staffType)}
-            </GlassBadge>
-            <GlassBadge variant="outline" className="capitalize">
-              {actualDay}{weekend ? ' • Hafta Sonu' : ''}
-            </GlassBadge>
-            {userBranches.map((br) => (
-              <GlassBadge key={br} variant="info">
-                {br}
+      {/* HERO BENTO COMMAND CARD */}
+      <GlassCard className="relative overflow-hidden !p-4 sm:!p-5 space-y-4">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full bg-[var(--accent-soft)] blur-3xl opacity-80"
+        />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5 mb-2">
+              <GlassBadge variant="lime">
+                {getRoleLabel(currentUser.role, currentUser.staffType)}
               </GlassBadge>
-            ))}
-            {currentUser.shift && <GlassBadge variant="default">Vardiya: {currentUser.shift}</GlassBadge>}
+              <GlassBadge variant="outline" className="capitalize">
+                {actualDay}
+                {weekend ? ' • Hafta Sonu' : ''}
+              </GlassBadge>
+              {userBranches.map((br) => (
+                <GlassBadge key={br} variant="info">
+                  {br}
+                </GlassBadge>
+              ))}
+              {currentUser.shift && <GlassBadge variant="default">Vardiya: {currentUser.shift}</GlassBadge>}
+            </div>
+            <h2 className="text-lg sm:text-2xl font-black tracking-tight text-[var(--text-primary)] leading-tight">
+              Hoş geldiniz, {currentUser.name}
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
+              {mgmt
+                ? `${fullTrDate} • Turgut Özal Ortaokulu canlı operasyon, sınav ve yönetim özeti.`
+                : currentUser.role === 'teacher'
+                ? `${fullTrDate} • Bugünkü dersleriniz, sınav görevleriniz, nöbet ve veli randevularınız.`
+                : isSecurity
+                ? `${fullTrDate} • Kapı kontrolü, beklenen veli randevuları ve anlık güvenlik çağrıları.`
+                : `${fullTrDate} • Size atanan bakım görevleri, günlük temizlik ve hızlı bildirimler.`}
+            </p>
           </div>
-          <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--text-primary)]">
-            Hoş geldiniz, {currentUser.name}
-          </h2>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-            {mgmt
-              ? `${fullTrDate} • Turgut Özal Ortaokulu günlük işleyiş, sınav koordinasyon ve yönetim özeti.`
-              : currentUser.role === 'teacher'
-              ? `${fullTrDate} • Dersleriniz, sınav görevleriniz, nöbet yeriniz ve duyurularınız.`
-              : `${fullTrDate} • Size atanan görevler, vardiya bilgileriniz ve hızlı bildirim araçları.`}
-          </p>
+
+          {/* Role-Specific Primary Actions */}
+          {currentUser.role === 'teacher' ? (
+            <div className="w-full lg:w-72 shrink-0 flex flex-col gap-2">
+              <GlassButton
+                size="md"
+                variant="primary"
+                className="w-full"
+                onClick={() => navigate('/exams')}
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                Sınav Görevlerim ({myExamDuties.length})
+              </GlassButton>
+              <div className="grid grid-cols-2 gap-2">
+                <GlassButton
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => navigate('/tasks')}
+                >
+                  <Wrench className="w-3.5 h-3.5" />
+                  Arıza Bildir
+                </GlassButton>
+                <GlassButton
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => navigate('/requests')}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Yeni Talep
+                </GlassButton>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {(mgmt || canExamsManage) && (
+                <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  Sınav Panosu
+                </GlassButton>
+              )}
+              {mgmt && (
+                <>
+                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
+                    <Megaphone className="w-3.5 h-3.5" />
+                    Duyuru / Anket
+                  </GlassButton>
+                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
+                    <UserCheck className="w-3.5 h-3.5" />
+                    Ders Programı
+                  </GlassButton>
+                </>
+              )}
+              {canStaffManage && (
+                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Yetki & Zil
+                </GlassButton>
+              )}
+              {currentUser.role === 'staff' && (
+                <>
+                  <GlassButton size="sm" variant="primary" onClick={() => setQuickQrOpen(true)}>
+                    <QrCode className="w-3.5 h-3.5" />
+                    Saha / Kapı QR
+                  </GlassButton>
+                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/safety')}>
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    Güvenlik
+                  </GlassButton>
+                  <GlassButton
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => navigate(isSecurity ? '/appointments' : '/campus')}
+                  >
+                    {isSecurity ? (
+                      <>
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        Randevular
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Temizlik
+                      </>
+                    )}
+                  </GlassButton>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Role-specific Quick Actions */}
-        {currentUser.role === 'teacher' ? (
-          <div className="w-full sm:w-72 shrink-0 flex flex-col gap-2">
-            <GlassButton
-              size="md"
-              variant="primary"
-              className="w-full"
-              onClick={() => navigate('/exams')}
-            >
-              <ClipboardCheck className="w-4 h-4" />
-              Sınav Görevlerim ({myExamDuties.length})
-            </GlassButton>
-            <div className="grid grid-cols-2 gap-2">
-              <GlassButton
-                size="sm"
-                variant="secondary"
-                className="w-full"
-                onClick={() => navigate('/tasks')}
-              >
-                <Wrench className="w-3.5 h-3.5" />
-                Arıza Bildir
-              </GlassButton>
-              <GlassButton
-                size="sm"
-                variant="secondary"
-                className="w-full"
-                onClick={() => navigate('/requests')}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                Yeni Talep
-              </GlassButton>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2 shrink-0">
-            {(mgmt || canExamsManage) && (
-              <GlassButton size="sm" variant="primary" onClick={() => navigate('/exams')}>
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                Sınav Panosu
-              </GlassButton>
-            )}
-            {canStaffManage && (
-              <GlassButton size="sm" variant="secondary" onClick={() => navigate('/admin')}>
-                <UserPlus className="w-3.5 h-3.5" />
-                Yetki & Personel
-              </GlassButton>
-            )}
-            {mgmt && (
-              <>
-                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/announcements')}>
-                  <Megaphone className="w-3.5 h-3.5" />
-                  Duyuru
-                </GlassButton>
-                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
-                  <UserCheck className="w-3.5 h-3.5" />
-                  Ders Programı
-                </GlassButton>
-              </>
-            )}
-            {currentUser.role === 'staff' && (
-              <>
-                <GlassButton size="sm" variant="primary" onClick={() => setQuickQrOpen(true)}>
-                  <QrCode className="w-3.5 h-3.5" />
-                  Saha / Kapı QR Okut
-                </GlassButton>
-                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/safety')}>
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  Güvenlik
-                </GlassButton>
-                <GlassButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>
-                  <Wrench className="w-3.5 h-3.5" />
-                  Görevler
-                </GlassButton>
-              </>
-            )}
-          </div>
-        )}
+        {/* Live Dual-Shift Visual Timeline Bar */}
+        <div className="relative z-10">
+          <DualShiftTimelineBar bellConfig={state.bellConfig} compact />
+        </div>
       </GlassCard>
 
-      {/* KPI GRID */}
+      {/* UNIFIED KPI STRIP */}
       {mgmt ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap tabular-nums">
-          <GlassCard onClick={() => navigate('/exams')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Sınav Panosu</span>
-              <ClipboardCheck className="w-4 h-4 text-[var(--accent-ink)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{termSlots.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {termSlots.length === 0
-                ? 'Sınav henüz planlanmadı'
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap">
+          <StatCard
+            onClick={() => navigate('/exams')}
+            label="Sınav Panosu"
+            value={termSlots.length}
+            hint={
+              termSlots.length === 0
+                ? 'Henüz planlanmadı'
                 : examReport.criticalCount > 0
                 ? `${examReport.criticalCount} çakışma var`
-                : `Kalite: ${examReport.qualityScore}/100`}
-            </p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadUrgent.length > 0}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
-                Okunmamış Acil Duyuru
-              </span>
-              <Megaphone className="w-4 h-4 text-[var(--semantic-danger)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{unreadUrgent.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Toplam acil: {totalUrgent.length} • Okunmamış: {unreadAll.length}
-            </p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/tasks')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Açık İş Emri</span>
-              <Wrench className="w-4 h-4 text-[var(--semantic-warning)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{openOrders.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {openOrders.filter((w) => w.priority === 'Acil').length} acil öncelikli
-            </p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/requests')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Bekleyen Talep</span>
-              <FileText className="w-4 h-4 text-[var(--semantic-info)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{pendingRequests.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Aktif ikame: {todaySubstitutions.length}
-            </p>
-          </GlassCard>
+                : `Kalite: ${examReport.qualityScore}/100`
+            }
+            icon={<ClipboardCheck className="w-4 h-4" />}
+            tone="accent"
+          />
+          <StatCard
+            onClick={() => navigate('/announcements')}
+            label="Okunmamış Acil Duyuru"
+            value={unreadUrgent.length}
+            hint={`Toplam acil: ${totalUrgent.length} • Okunmamış: ${unreadAll.length}`}
+            icon={<Megaphone className="w-4 h-4" />}
+            tone={unreadUrgent.length > 0 ? 'danger' : 'info'}
+          />
+          <StatCard
+            onClick={() => navigate('/tasks')}
+            label="Açık İş Emri"
+            value={openOrders.length}
+            hint={`${openOrders.filter((w) => w.priority === 'Acil').length} acil öncelikli`}
+            icon={<Wrench className="w-4 h-4" />}
+            tone="warning"
+          />
+          <StatCard
+            onClick={() => navigate('/requests')}
+            label="Bekleyen Talep"
+            value={pendingRequests.length}
+            hint={`Aktif ikame: ${todaySubstitutions.length}`}
+            icon={<FileText className="w-4 h-4" />}
+            tone="info"
+          />
         </div>
       ) : currentUser.role === 'teacher' ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap tabular-nums">
-          <GlassCard onClick={() => navigate('/schedule')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Bugünkü Dersim</span>
-              <CalendarDays className="w-4 h-4 text-[var(--accent-ink)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{myTodayLessons.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {weekend ? `${actualDay} (Hafta Sonu)` : `${actualDay} programı`}
-            </p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/exams')} highlighted={myExamDuties.length > 0}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Sınav Görevim</span>
-              <ClipboardCheck className="w-4 h-4 text-[var(--semantic-info)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{myExamDuties.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">Gözetmenlik & yazılı</p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/schedule')}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Bugün Nöbetim</span>
-              <Clock className="w-4 h-4 text-[var(--semantic-success)]" />
-            </div>
-            <p
-              className={`${
-                myTodayDuty ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
-              } font-extrabold truncate`}
-            >
-              {myTodayDuty ? myTodayDuty.location : 'Yok'}
-            </p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {myTodayDuty
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 density-gap">
+          <StatCard
+            onClick={() => navigate('/schedule')}
+            label="Bugünkü Dersim"
+            value={myTodayLessons.length}
+            hint={weekend ? `${actualDay} (Hafta Sonu)` : `${actualDay} programı`}
+            icon={<CalendarDays className="w-4 h-4" />}
+            tone="accent"
+          />
+          <StatCard
+            onClick={() => navigate('/exams')}
+            label="Sınav Görevim"
+            value={myExamDuties.length}
+            hint="Gözetmenlik & yazılı"
+            icon={<ClipboardCheck className="w-4 h-4" />}
+            tone="info"
+          />
+          <StatCard
+            onClick={() => navigate('/schedule')}
+            label="Bugün Nöbetim"
+            value={myTodayDuty ? myTodayDuty.location : 'Yok'}
+            hint={
+              myTodayDuty
                 ? myTodayDuty.timeRange
                 : weekend
-                ? 'Hafta sonu nöbet görevi yok'
-                : 'Bugün nöbet göreviniz yok'}
-            </p>
-          </GlassCard>
-
-          <GlassCard onClick={() => navigate('/announcements')} highlighted={unreadAll.length > 0}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Okunmamış</span>
-              <Megaphone className="w-4 h-4 text-[var(--semantic-warning)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{unreadAll.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">Onay bekleyen duyuru</p>
-          </GlassCard>
+                ? 'Hafta sonu nöbet yok'
+                : 'Bugün nöbet göreviniz yok'
+            }
+            icon={<Clock className="w-4 h-4" />}
+            tone="success"
+          />
+          <StatCard
+            onClick={() => navigate('/announcements')}
+            label="Okunmamış"
+            value={unreadAll.length}
+            hint="Onay bekleyen duyuru"
+            icon={<Megaphone className="w-4 h-4" />}
+            tone="warning"
+          />
         </div>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 density-gap tabular-nums">
-          <GlassCard onClick={() => navigate('/tasks')} highlighted={myOrders.length > 0}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Bana Atanan</span>
-              <Wrench className="w-4 h-4 text-[var(--semantic-warning)]" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-extrabold">{myOrders.length}</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">Açık / süren iş emri</p>
-          </GlassCard>
-
-          <GlassCard>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Görev & Vardiya</span>
-              <Clock className="w-4 h-4 text-[var(--text-primary)]" />
-            </div>
-            <p className="text-sm sm:text-base font-extrabold truncate">
-              {currentUser.shift || '08:00 - 17:00'}
-            </p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">
-              {currentUser.room || 'Okul Kampüsü'}
-            </p>
-          </GlassCard>
-
-          <GlassCard
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 density-gap">
+          <StatCard
+            onClick={() => navigate('/tasks')}
+            label="Bana Atanan"
+            value={myOrders.length}
+            hint="Açık / süren iş emri"
+            icon={<Wrench className="w-4 h-4" />}
+            tone="warning"
+          />
+          <StatCard
+            label="Görev & Vardiya"
+            value={currentUser.shift || '08:00–17:00'}
+            hint={currentUser.room || 'Okul Kampüsü'}
+            icon={<Clock className="w-4 h-4" />}
+            tone="info"
+          />
+          <StatCard
             onClick={() => navigate('/safety')}
+            label="Acil Güvenlik (SOS)"
+            value="Hazır"
+            hint="2 sn basılı tutarak çağrı gönderin"
+            icon={<ShieldAlert className="w-4 h-4" />}
+            tone="danger"
             className="col-span-2 lg:col-span-1 border-[var(--semantic-danger-border)]"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-[var(--text-primary)]">Acil Güvenlik</span>
-              <ShieldAlert className="w-4 h-4 text-[var(--semantic-danger)]" />
-            </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              2 sn basılı tutarak idare ve güvenliğe anlık konum çağrısı gönderin.
-            </p>
-          </GlassCard>
+          />
         </div>
       )}
 
-      {/* MAIN TWO-COLUMN CONTENT */}
+      {/* BENTO MAIN TWO-COLUMN GRID */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         <div className="lg:col-span-7 space-y-4">
+          {/* Today's Expected Parent Appointments (Teacher & Security & Management) */}
+          {todayAppointments.length > 0 && (
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-[var(--accent-ink)]" />
+                  Bugün Beklenen Veli Randevuları ({todayAppointments.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('/appointments')}
+                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  Tümü <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="space-y-2">
+                {todayAppointments.slice(0, 4).map((apt) => (
+                  <div
+                    key={apt.id}
+                    className="p-3 rounded-2xl glass-pill flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                        {apt.parentName}{' '}
+                        <span className="font-normal text-[var(--text-secondary)]">
+                          ({apt.studentName})
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                        Saat <strong>{apt.time}</strong> • {apt.teacherName} • {apt.topic}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <GlassBadge variant={apt.status === 'Kapıda' ? 'lime' : 'info'}>
+                        {apt.status}
+                      </GlassBadge>
+                      {(isSecurity || mgmt) &&
+                        (apt.status === 'Onaylandı' || apt.status === 'Bekliyor') && (
+                          <GlassButton
+                            size="sm"
+                            variant="primary"
+                            onClick={() =>
+                              runEcosystemAction(
+                                () =>
+                                  apiClient.updateParentAppointment(apt.id, {
+                                    status: 'Kapıda',
+                                    createVisitor: true,
+                                  }),
+                                { title: 'Veli Kapı Girişi İşlendi' }
+                              )
+                            }
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            İçeri Al
+                          </GlassButton>
+                        )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
+
           {mgmt && (
             <GlassCard>
-                  <div className="flex items-center justify-between mb-3.5">
-                    <h3 className="text-sm font-bold">
-                      Bugünkü Nöbetçiler ({actualDay}{weekend ? ' • Hafta Sonu' : ''})
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/schedule')}
-                      className="min-h-[36px] px-2 -mr-2 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      Tüm Çizelge <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+              <div className="flex items-center justify-between mb-3.5">
+                <h3 className="text-sm font-bold">
+                  Bugünkü Nöbetçiler ({actualDay}
+                  {weekend ? ' • Hafta Sonu' : ''})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('/schedule')}
+                  className="min-h-[36px] px-2 -mr-2 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  Tüm Çizelge <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
               {weekend ? (
-                <p className="text-xs text-[var(--text-secondary)] py-4">
+                <p className="text-xs text-[var(--text-secondary)] py-3 leading-relaxed">
                   Bugün hafta sonu ({actualDay}) olduğu için günlük nöbetçi çizelgesi uygulanmamaktadır. Haftalık çizelgeye “Tüm Çizelge” üzerinden ulaşabilirsiniz.
                 </p>
               ) : todayDuties.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)] py-4">
+                <p className="text-xs text-[var(--text-secondary)] py-3">
                   {actualDay} günü için tanımlı nöbetçi kaydı bulunmuyor.
                 </p>
               ) : (
@@ -585,11 +705,127 @@ export const DashboardPage: React.FC = () => {
               )}
             </GlassCard>
           )}
+
+          {/* Temiz Sınıflar & Yaklaşan Belirli Gün Mini-Spotlight */}
+          {(cleanestLeaders.morning || cleanestLeaders.afternoon || nextSpecialDay) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {(cleanestLeaders.morning || cleanestLeaders.afternoon) && (
+                <GlassCard onClick={() => navigate('/campus')} className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold flex items-center gap-1.5">
+                      <Award className="w-4 h-4 text-amber-400" />
+                      Haftanın Temiz Sınıfları
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {cleanestLeaders.morning && (
+                      <div className="flex-1 min-w-[110px] p-2.5 rounded-xl glass-pill">
+                        <p className="text-[10px] text-[var(--text-muted)] font-semibold">Sabahçı 1.</p>
+                        <p className="text-sm font-black text-[var(--text-primary)]">
+                          {cleanestLeaders.morning.className}{' '}
+                          <span className="text-xs text-[var(--accent-ink)]">
+                            ★ {cleanestLeaders.morning.avg.toFixed(1)}
+                          </span>
+                        </p>
+                      </div>
+                    )}
+                    {cleanestLeaders.afternoon && (
+                      <div className="flex-1 min-w-[110px] p-2.5 rounded-xl glass-pill">
+                        <p className="text-[10px] text-[var(--text-muted)] font-semibold">Öğleci 1.</p>
+                        <p className="text-sm font-black text-[var(--text-primary)]">
+                          {cleanestLeaders.afternoon.className}{' '}
+                          <span className="text-xs text-[var(--accent-ink)]">
+                            ★ {cleanestLeaders.afternoon.avg.toFixed(1)}
+                          </span>
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </GlassCard>
+              )}
+
+              {nextSpecialDay && (
+                <GlassCard onClick={() => navigate('/committees')} className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold flex items-center gap-1.5">
+                      <CalendarHeart className="w-4 h-4 text-[var(--accent-ink)]" />
+                      Yaklaşan Etkinlik
+                    </span>
+                    <GlassBadge variant="lime">
+                      {nextSpecialDay.daysLeft === 0 ? 'BUGÜN' : `${nextSpecialDay.daysLeft} gün`}
+                    </GlassBadge>
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-[var(--text-primary)] line-clamp-1">
+                      {nextSpecialDay.title}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                      {nextSpecialDay.date} • {nextSpecialDay.category}
+                    </p>
+                  </div>
+                </GlassCard>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Right Column: Latest Announcements */}
-        <div className="lg:col-span-5">
-          <GlassCard className="h-full">
+        {/* RIGHT COLUMN: QUICK POLL + LATEST ANNOUNCEMENTS */}
+        <div className="lg:col-span-5 space-y-4">
+          {activePoll && (
+            <GlassCard highlighted className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold flex items-center gap-1.5">
+                  <BarChart2 className="w-4 h-4 text-[var(--accent-ink)]" />
+                  Hızlı Anket
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('/announcements')}
+                  className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  Tüm Anketler <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+              <p className="text-xs font-bold text-[var(--text-primary)]">{activePoll.title}</p>
+              <div className="space-y-2">
+                {(() => {
+                  const totalVotes = activePoll.options.reduce((s, o) => s + o.voterIds.length, 0);
+                  return activePoll.options.map((opt) => {
+                    const voted = opt.voterIds.includes(currentUser.id);
+                    const pct = totalVotes > 0 ? Math.round((opt.voterIds.length / totalVotes) * 100) : 0;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          runEcosystemAction(() => apiClient.votePoll(activePoll.id, opt.id), {
+                            title: 'Oyunuz Kaydedildi',
+                          })
+                        }
+                        className={`relative w-full overflow-hidden rounded-xl border p-2.5 text-left transition-all active:scale-[0.98] cursor-pointer ${
+                          voted
+                            ? 'border-[var(--accent-color)] bg-[var(--accent-soft)]'
+                            : 'glass-pill hover:bg-[var(--surface-hover)]'
+                        }`}
+                      >
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className="absolute inset-y-0 left-0 bg-[var(--accent-color)]/20 transition-all duration-300 pointer-events-none"
+                        />
+                        <div className="relative z-10 flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold truncate">{opt.text}</span>
+                          <span className="font-extrabold tabular-nums shrink-0">%{pct}</span>
+                        </div>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+            </GlassCard>
+          )}
+
+          <GlassCard>
             <div className="flex items-center justify-between mb-3.5">
               <h3 className="text-sm font-bold">Son Duyurular</h3>
               <button
@@ -601,9 +837,11 @@ export const DashboardPage: React.FC = () => {
               </button>
             </div>
             {visibleAnnouncements.length === 0 ? (
-              <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
-                Henüz yayınlanmış duyuru bulunmuyor.
-              </p>
+              <EmptyState
+                illustration="messages"
+                title="Henüz duyuru bulunmuyor"
+                description="Okul idaresi yeni duyuru yayınladığında anlık olarak burada görünür."
+              />
             ) : (
               <div className="space-y-2.5">
                 {visibleAnnouncements.slice(0, 4).map((ann) => {

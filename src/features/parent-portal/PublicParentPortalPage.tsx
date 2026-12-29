@@ -80,25 +80,39 @@ export const PublicParentPortalPage: React.FC = () => {
   return (
     <div className="min-h-[100dvh] app-canvas text-[var(--text-primary)] p-4 sm:p-6">
       <div className="max-w-4xl mx-auto space-y-5">
-        <header className="glass-panel-strong rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <BrandLogo variant="tile" size="md" />
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-ink)]">
-                Pursaklar Turgut Özal Ortaokulu • 725531
-              </p>
-              <h1 className="text-lg sm:text-xl font-extrabold">
-                Salt-Okunur Veli Bilgilendirme Portalı
-              </h1>
+        <header className="relative rounded-3xl overflow-hidden border border-[var(--border-glass)] shadow-[var(--shadow-elevated)] min-h-[168px] sm:min-h-[196px] flex flex-col justify-end">
+          <img
+            src="/visuals/parent-portal-cover.jpg"
+            alt="Pursaklar Turgut Özal Ortaokulu Kampüsü"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/25"
+          />
+          <div className="relative z-10 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <BrandLogo variant="tile" size="md" />
+              <div className="text-white">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#CCFF00]">
+                  T.C. PURSAKLAR • KURUM KODU: 725531
+                </p>
+                <h1 className="text-lg sm:text-2xl font-black tracking-tight leading-snug">
+                  Turgut Özal Ortaokulu Veli Portalı
+                </h1>
+                <p className="text-xs text-white/80 mt-0.5">
+                  Şifresiz, KVKK korumalı öğrenci sınav, devamsızlık, servis ve randevu takibi
+                </p>
+              </div>
             </div>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-black/55 backdrop-blur-md border border-white/20 text-white text-xs font-bold hover:bg-black/75 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Personel Girişi
+            </Link>
           </div>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl glass-pill text-xs font-bold hover:bg-[var(--surface-hover)]"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Personel Girişi
-          </Link>
         </header>
 
         {!portal ? (

@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   BellRing,
+  Building2,
+  CalendarClock,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   LayoutDashboard,
-  MessageSquare,
   Palette,
   QrCode,
   ShieldAlert,
@@ -27,73 +28,85 @@ interface TutorialStep {
 
 const TUTORIAL_STEPS: TutorialStep[] = [
   {
-    title: 'Genel Bakış & Canlı Ders Sayacı',
+    title: 'Genel Bakış & Canlı Çift Devre Takibi',
     badge: 'Ana Ekran',
     description:
-      'Güne başlarken o günkü derslerinizi, nöbet yerinizi, yaklaşan sınav görevlerinizi ve okunmamış duyuruları tek ekranda görürsünüz.',
+      'Sabahçı (07:50–13:30) ve Öğleci (13:40–19:20) devre akışını, günün nöbetlerini, beklenen veli randevularını ve hızlı anketleri tek ekranda görürsünüz.',
     highlights: [
-      'Üst bilgi çubuğunda kaçıncı derste olunduğu ve teneffüse kalan dakika canlı akar.',
-      'Tek dokunuşla Sınav Görevlerinize geçebilir, Arıza veya Evrak Talebi açabilirsiniz.',
+      'Canlı Çift Devre zaman çizelgesinde kaçıncı derste olunduğu anlık ilerler.',
+      'Sol menüde en sık kullandığınız ekranları yıldızlayarak “Sık Kullanılanlar”a sabitleyebilirsiniz.',
     ],
     icon: LayoutDashboard,
     accentClass: 'bg-[var(--accent-color)] text-[var(--accent-contrast)]',
   },
   {
-    title: 'Sınav Panosu & Kelebek Oturma Düzeni',
-    badge: 'Sınav Sistemi',
+    title: 'Sınav Panosu, Kelebek & LGS Analizi',
+    badge: 'Akademik & Sınav',
     description:
-      'Ortak yazılı ve deneme sınavlarında gözetmenlik görevlerinizi, salon dağılımlarını ve sınav evrak durumunu takip edebilirsiniz.',
+      'Ortak yazılı gözetmenlik görevlerinizi, A4 Kelebek oturma düzenlerini ve 8. sınıf LGS deneme net grafiklerini tek merkezden yönetin.',
     highlights: [
-      '“Takvime Ekle” butonuyla tüm sınav görevlerinizi telefon takviminize 30 dk hatırlatmalı kaydedebilirsiniz.',
-      'İdareciler sürükle-bırak takvimle çakışmasız sınav planlayıp A4 Kelebek salon listesi yazdırabilir.',
+      '“Takvime Ekle” ile tüm sınav görevlerinizi telefon takviminize 30 dk hatırlatmalı kaydedebilirsiniz.',
+      'LGS Deneme sekmesinde 6 dersin şube ortalamaları ve DYK destek önerileri otomatik hesaplanır.',
     ],
     icon: ClipboardCheck,
     accentClass: 'bg-sky-500 text-white',
   },
   {
     title: 'Ders Programı, Nöbet & 10 Saniyede Yoklama',
-    badge: 'Akademik Akış',
+    badge: 'Ders & Nöbet',
     description:
-      'Haftalık ders programınızı, nöbet çizelgesini ve hafta sonu kurslarını anlık görüntüleyin.',
+      'Haftalık ders programınızı, nöbet defterinizi, DYK kurslarınızı ve aylık Ek Ders / KBS puantajınızı anlık takip edin.',
     highlights: [
-      'Ders kartındaki “Hızlı Yoklama” ile herkes varsayılan “Var” gelir; sadece gelmeyen öğrenciye dokunup 10 saniyede kaydedersiniz.',
-      'İdareciler Sürükle-Bırak Ders Programı Stüdyosu ile tüm okul programını çakışmasız kurabilir.',
+      'Hızlı Yoklama açıldığında tüm sınıf “Var” gelir; sadece gelmeyen öğrenciye dokunup 10 saniyede kaydedersiniz.',
+      'Ek Ders ekranından aylık Gündüz, Nöbet, DYK ve İkame dağılımını grafikle görüp KBS Excel indirebilirsiniz.',
     ],
     icon: CalendarDays,
     accentClass: 'bg-emerald-500 text-white',
   },
   {
-    title: 'QR Kod ile Tek Saniyede Saha Onayı',
-    badge: 'Hızlı Doğrulama',
+    title: 'Mekan, Temiz Sınıflar & Okul Kütüphanesi',
+    badge: 'Okul Yaşamı',
     description:
-      'Üst bardaki QR butonu veya telefonunuzun normal kamerasıyla kağıt imzaya gerek kalmadan işlemlerinizi onaylayın.',
+      'Fen Lab, Bilişim Sınıfı ve Çok Amaçlı Salon rezervasyonları; haftalık Temiz Sınıflar podyumu ve QR destekli kütüphane ödünç takibi elinizin altında.',
     highlights: [
-      'Nöbet yeri kontrolü, kurul/zümre toplantı yoklaması, sınav zarfı teslimi ve ziyaretçi çıkışı tek okutmayla tamamlanır.',
-      'Kamera açılamazsa 6 haneli doğrulama kodunu kopyalayıp elle de girebilirsiniz.',
+      'Sabahçı ve Öğleci devreleri için 10 saniyede yıldız verip haftanın temiz sınıf sertifikasını yazdırabilirsiniz.',
+      'Okul Kütüphanesi 14 günlük ödünç süresini ve en çok okuyan sınıfları otomatik izler.',
+    ],
+    icon: Building2,
+    accentClass: 'bg-teal-500 text-white',
+  },
+  {
+    title: 'Veli Randevu, Veli Portalı & Canlı TV Pano',
+    badge: 'Harici Ekranlar',
+    description:
+      'Veli görüşme saatlerinizi paylaşın; onaylanan randevular gününde Ana Kapı Güvenlik ekranında otomatik görünsün.',
+    highlights: [
+      'Şifresiz Veli Portalı (/veli) ve Koridor Dijital TV Panosu (/pano) menü altından yeni sekmede açılır.',
+      'PDR & Rehberlik yönlendirmeleri sunucu düzeyinde yüksek KVKK gizliliği ile korunur.',
+    ],
+    icon: CalendarClock,
+    accentClass: 'bg-indigo-500 text-white',
+  },
+  {
+    title: 'QR Kod Saha Onayı & Yeni Nesil Mesajlaşma',
+    badge: 'QR & İletişim',
+    description:
+      'Üst bardaki QR butonuyla nöbet, toplantı, sınav zarfı ve ziyaretçi işlemlerini saniyede onaylayın; okul kanallarında hızlıca yazışın.',
+    highlights: [
+      'Mesajlara basılı tutarak Yanıtla, Kopyala veya ilk 30 saniye içinde “Düzelt / Sil” yapabilirsiniz.',
+      'Kamera açılamayan durumlarda 6 haneli doğrulama kodunu tek tıkla kopyalayıp elle girebilirsiniz.',
     ],
     icon: QrCode,
     accentClass: 'bg-violet-500 text-white',
   },
   {
-    title: 'Yeni Nesil Okul İçi Mesajlaşma',
-    badge: 'İletişim',
-    description:
-      'Okul kanallarında veya öğretmen arkadaşınızla doğrudan, hızlı ve düzenli biçimde yazışın.',
-    highlights: [
-      'Herhangi bir mesajın üzerine basılı tutarak Yanıtla veya Kopyala seçebilirsiniz.',
-      'Kendi gönderdiğiniz mesajı ilk 30 saniye içinde basılı tutup “Düzelt” ile düzenleyebilir veya silebilirsiniz.',
-    ],
-    icon: MessageSquare,
-    accentClass: 'bg-amber-500 text-black',
-  },
-  {
-    title: 'Acil Güvenlik (SOS) & Kişisel Görünüm',
+    title: 'Acil Güvenlik (SOS) & 8 Renk OLED Tema',
     badge: 'Güvenlik & Tema',
     description:
-      'Acil bir durumda Güvenlik ekranındaki kırmızı SOS butonuna 2 saniye basılı tutarak tüm idare ve güvenliğe sesli uyarı gönderebilirsiniz.',
+      'Acil bir durumda Güvenlik ekranındaki kırmızı SOS butonuna 2 saniye basılı tutarak tüm idare ve güvenliğe anlık sesli çağrı gönderin.',
     highlights: [
-      'Ayarlar > Görünüm bölümünden OLED Koyu / Açık temayı ve 8 farklı vurgu renginden dilediğinizi seçebilirsiniz.',
-      'Bu rehberi istediğiniz zaman Ayarlar ekranından tekrar açabilirsiniz.',
+      'Ayarlar > Görünüm bölümünden gerçek OLED Siyah / Açık temayı ve 8 vurgu renginden dilediğinizi seçebilirsiniz.',
+      'Bu rehbere istediğiniz zaman Ayarlar veya mobil Menü çekmecesinden yeniden ulaşabilirsiniz.',
     ],
     icon: ShieldAlert,
     accentClass: 'bg-[#FF3B30] text-white',
@@ -166,8 +179,7 @@ export const OnboardingModal: React.FC = () => {
               Uygulamayı hızlıca tanımak ister misiniz?
             </h4>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
-              Sınav görevleri, 10 saniyede ders yoklaması, QR onay, mesajlaşma ve acil güvenlik
-              özelliklerini 6 kısa kartla hemen keşfedin.
+              Çift devre takibi, sınav görevleri, 10 saniyede yoklama, kütüphane, veli randevusu, QR onay ve acil güvenlik özelliklerini 7 kısa kartla hemen keşfedin.
             </p>
           </div>
 

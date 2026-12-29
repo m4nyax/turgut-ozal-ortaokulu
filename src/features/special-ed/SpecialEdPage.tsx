@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Baby,
   CheckCircle2,
   HeartHandshake,
   Plus,
@@ -14,6 +13,7 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
@@ -96,46 +96,53 @@ export const SpecialEdPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            ...(isAcademic
-              ? [{ id: 'bep' as const, label: 'Özel Eğitim & BEP / Destek Odası', badge: state.bepPlans.length }]
-              : []),
-            { id: 'preschool_pickup', label: 'Anasınıfı Veli Teslim (3 Şube)', badge: state.preschoolPickups.length },
-            { id: 'menu', label: 'Yemekhane Menüsü' },
-          ]}
-        />
+      <PageHeader
+        icon={<HeartHandshake className="w-5 h-5" />}
+        title="Anasınıfı & Özel Eğitim"
+        subtitle="BEP / Destek Eğitim Odası takibi, 3 şubeli Anasınıfı güvenli veli teslim listesi ve haftalık beslenme menüsü."
+        actions={
+          <>
+            {tab === 'bep' && isAcademic && (
+              <GlassButton
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setBepStudentId(state.students[0]?.id || '');
+                  setBepOpen(true);
+                }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Yeni BEP / Destek Planı
+              </GlassButton>
+            )}
+            {tab === 'preschool_pickup' && isAcademic && (
+              <GlassButton size="sm" variant="primary" onClick={() => setPickupOpen(true)}>
+                <Plus className="w-3.5 h-3.5" />
+                Anasınıfı Öğrencisi Ekle
+              </GlassButton>
+            )}
+          </>
+        }
+      />
 
-        {tab === 'bep' && isAcademic && (
-          <GlassButton
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              setBepStudentId(state.students[0]?.id || '');
-              setBepOpen(true);
-            }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Yeni BEP / Destek Planı
-          </GlassButton>
-        )}
-        {tab === 'preschool_pickup' && isAcademic && (
-          <GlassButton size="sm" variant="primary" onClick={() => setPickupOpen(true)}>
-            <Plus className="w-3.5 h-3.5" />
-            Anasınıfı Öğrencisi Ekle
-          </GlassButton>
-        )}
-      </div>
+      <SegmentedRail
+        value={tab}
+        onChange={setTab}
+        items={[
+          ...(isAcademic
+            ? [{ id: 'bep' as const, label: 'Özel Eğitim & BEP / Destek Odası', badge: state.bepPlans.length }]
+            : []),
+          { id: 'preschool_pickup', label: 'Anasınıfı Veli Teslim (3 Şube)', badge: state.preschoolPickups.length },
+          { id: 'menu', label: 'Yemekhane Menüsü' },
+        ]}
+      />
 
       {/* TAB 1: BEP & DESTEK EĞİTİM ODASI */}
       {tab === 'bep' && isAcademic && (
         <div className="space-y-3">
           {state.bepPlans.length === 0 ? (
             <EmptyState
-              icon={<HeartHandshake className="w-5 h-5" />}
+              illustration="students"
               title="Henüz BEP / Destek Eğitim planı yok"
               description="Özel eğitim ve kaynaştırma öğrencileri için BEP toplantı tarihlerini ve Destek Eğitim Odası haftalık ders saatlerini buradan takip edebilirsiniz."
             />
@@ -233,7 +240,7 @@ export const SpecialEdPage: React.FC = () => {
         <div className="space-y-3">
           {state.preschoolPickups.length === 0 ? (
             <EmptyState
-              icon={<Baby className="w-5 h-5" />}
+              illustration="students"
               title="Anasınıfı teslim listesi boş"
               description="Anasınıfı-A, B ve C şubelerindeki öğrencilerin yetkili veli listesini ekleyip günlük teslim takibini Güvenlik ile ortak yürütebilirsiniz."
             />

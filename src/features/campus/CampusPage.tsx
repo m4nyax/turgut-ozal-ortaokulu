@@ -19,11 +19,13 @@ import {
   GlassButton,
   GlassCard,
   GlassModal,
+  PageHeader,
   SegmentedRail,
   inputClass,
   labelClass,
 } from '@/components/ui/GlassUI';
 import { TurkishDateInput } from '@/components/ui/TurkishDateTimeInputs';
+import { CleanClassPodium } from '@/components/ui/VisualKit';
 import { useApp } from '@/context/AppContext';
 import { apiClient } from '@/services/apiClient';
 import { FacilityKind, ShiftKind } from '@/types';
@@ -233,32 +235,43 @@ export const CampusPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <SegmentedRail
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: 'reservations', label: 'Mekan & Lab Rezervasyon', badge: dayReservations.length },
-            { id: 'cleanliness', label: 'Temiz Sınıflar Projesi', badge: state.cleanlinessScores.length },
-            { id: 'cleaning', label: 'Günlük Temizlik Kontrolü' },
-          ]}
-        />
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-40">
-            <TurkishDateInput value={selectedDate} onChange={setSelectedDate} />
+      <PageHeader
+        icon={<Building2 className="w-5 h-5" />}
+        title="Mekan & Temiz Sınıflar"
+        subtitle="Ortak alanların çakışmasız saatlik rezervasyonu, haftalık temiz sınıf podyumu ve günlük hijyen takibi."
+        badge={
+          <GlassBadge variant="lime">
+            {selectedShift === 'afternoon' ? 'Öğleci Devre' : 'Sabahçı Devre'}
+          </GlassBadge>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-40">
+              <TurkishDateInput value={selectedDate} onChange={setSelectedDate} />
+            </div>
+            <SegmentedRail
+              size="sm"
+              fadeRight={false}
+              value={selectedShift}
+              onChange={setSelectedShift}
+              items={[
+                { id: 'morning', label: 'Sabahçı' },
+                { id: 'afternoon', label: 'Öğleci' },
+              ]}
+            />
           </div>
-          <SegmentedRail
-            size="sm"
-            value={selectedShift}
-            onChange={setSelectedShift}
-            items={[
-              { id: 'morning', label: 'Sabahçı' },
-              { id: 'afternoon', label: 'Öğleci' },
-            ]}
-          />
-        </div>
-      </div>
+        }
+      />
+
+      <SegmentedRail
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'reservations', label: 'Mekan & Lab Rezervasyon', badge: dayReservations.length },
+          { id: 'cleanliness', label: 'Temiz Sınıflar Projesi', badge: state.cleanlinessScores.length },
+          { id: 'cleaning', label: 'Günlük Temizlik Kontrolü' },
+        ]}
+      />
 
       {/* TAB 1: MODÜL 2 — ORTAK MEKAN & LABORATUVAR REZERVASYONU */}
       {tab === 'reservations' && (
@@ -502,6 +515,28 @@ export const CampusPage: React.FC = () => {
           )}
 
           <div className={`${isAcademic ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
+            {/* Visual 1st / 2nd / 3rd Place Podiums */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <CleanClassPodium
+                title="Sabahçı Podyumu (6-8)"
+                shift="sabahci"
+                entries={cleanlinessLeaderboard.morning.map((r) => ({
+                  className: r.className,
+                  avgScore: r.avg,
+                  count: r.count,
+                }))}
+              />
+              <CleanClassPodium
+                title="Öğleci Podyumu (5-7)"
+                shift="ogleci"
+                entries={cleanlinessLeaderboard.afternoon.map((r) => ({
+                  className: r.className,
+                  avgScore: r.avg,
+                  count: r.count,
+                }))}
+              />
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {(
                 [
@@ -575,7 +610,7 @@ export const CampusPage: React.FC = () => {
               <h4 className="text-sm font-bold">Son Değerlendirmeler</h4>
               {state.cleanlinessScores.length === 0 ? (
                 <EmptyState
-                  icon={<Sparkles className="w-5 h-5" />}
+                  illustration="campus"
                   title="Henüz değerlendirme yok"
                   description="İlk sınıf puanlamasını soldaki karttan 10 saniyede girebilirsiniz."
                 />

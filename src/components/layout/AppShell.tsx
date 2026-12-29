@@ -9,12 +9,15 @@ import {
   Calculator,
   CalendarClock,
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
+  ExternalLink,
   FileText,
   FolderKanban,
+  Globe,
   GraduationCap,
   HeartHandshake,
   LayoutDashboard,
@@ -31,6 +34,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Star,
   Tv,
   Users,
   UsersRound,
@@ -45,21 +49,45 @@ import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
 import { useApp } from '@/context/AppContext';
 import { getRoleLabel, hasPermission, isAnnouncementVisibleToUser } from '@/utils/rbac';
 
+type NavGroupId =
+  | 'Günlük Akış'
+  | 'Eğitim & Öğrenci'
+  | 'Okul & Operasyon'
+  | 'Yönetim & Kurullar';
+
 interface NavItem {
   path: string;
   label: string;
   shortLabel: string;
-  group:
-    | 'Günlük Akış'
-    | 'Akademik & Sınav'
-    | 'Okul Yaşamı & Tesis'
-    | 'Operasyon & Evrak'
-    | 'İletişim'
-    | 'Yönetim';
+  subtitle: string;
+  group: NavGroupId;
   icon: React.FC<{ className?: string }>;
   badge?: number;
   badgeTone?: 'lime' | 'danger' | 'warning';
+  tintClass?: string;
 }
+
+const NAV_GROUP_ORDER: NavGroupId[] = [
+  'Günlük Akış',
+  'Eğitim & Öğrenci',
+  'Okul & Operasyon',
+  'Yönetim & Kurullar',
+];
+
+const EXTERNAL_SCREENS = [
+  {
+    href: '/pano',
+    label: 'Canlı TV Pano',
+    subtitle: 'Koridor & akıllı tahta ekranı',
+    icon: Tv,
+  },
+  {
+    href: '/veli',
+    label: 'Veli Portalı',
+    subtitle: 'Şifresiz veli bilgilendirme',
+    icon: Globe,
+  },
+];
 
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Genel Bakış',
@@ -136,10 +164,74 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const [collapsed, setCollapsed] = useState<boolean>(preferences.sidebarDefaultCollapsed);
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
+  const [mobileMenuQuery, setMobileMenuQuery] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
   const [qrVerifyOpen, setQrVerifyOpen] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const sheetDragControls = useDragControls();
+
+  // Smart collapsible sidebar group states (role-aware defaults, persisted)
+  const [openGroups, setOpenGroups] = useState<Record<NavGroupId, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('turgutozal_nav_groups_v2');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      'Günlük Akış': true,
+      'Eğitim & Öğrenci': true,
+      'Okul & Operasyon': true,
+      'Yönetim & Kurullar': false,
+    };
+  });
+
+  // User-pinned favorite shortcuts (max 4, persisted per user)
+  const pinKey = currentUser ? `turgutozal_pinned_nav_${currentUser.id}` : 'turgutozal_pinned_nav';
+  const [pinnedPaths, setPinnedPaths] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(pinKey);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(pinKey);
+      setPinnedPaths(saved ? JSON.parse(saved) : []);
+    } catch {
+      setPinnedPaths([]);
+    }
+  }, [pinKey]);
+
+  const togglePinPath = (path: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPinnedPaths((prev) => {
+      const exists = prev.includes(path);
+      const next = exists ? prev.filter((p) => p !== path) : [...prev, path].slice(0, 4);
+      try {
+        localStorage.setItem(pinKey, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleGroup = (group: NavGroupId) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [group]: !prev[group] };
+      try {
+        localStorage.setItem('turgutozal_nav_groups_v2', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const isStandalonePwa = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -169,6 +261,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     setMoreDrawerOpen(false);
+    setMobileMenuQuery('');
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [location.pathname]);
 
@@ -240,212 +333,287 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }).length;
   }, [state.examPanel, currentUser]);
 
+  const pendingPdrCount = useMemo(
+    () => state.pdrReferrals.filter((r) => r.status === 'Bekliyor').length,
+    [state.pdrReferrals]
+  );
+
+  const pendingAppointmentsCount = useMemo(
+    () => state.parentAppointments.filter((a) => a.status === 'Bekliyor').length,
+    [state.parentAppointments]
+  );
+
+  const canExamsManage = currentUser
+    ? hasPermission(currentUser, 'exams_manage', state.rolePermissions)
+    : false;
+  const showExamsNav = Boolean(currentUser && (canExamsManage || currentUser.role === 'teacher'));
+  const showStudentsNav = Boolean(
+    currentUser &&
+      (currentUser.role === 'principal' ||
+        currentUser.role === 'admin' ||
+        currentUser.role === 'teacher')
+  );
+  const canStaffManage = currentUser
+    ? hasPermission(currentUser, 'staff_manage', state.rolePermissions)
+    : false;
+  const canSafetyManage = Boolean(
+    currentUser &&
+      (hasPermission(currentUser, 'safety_manage', state.rolePermissions) ||
+        (currentUser.role === 'staff' && currentUser.staffType === 'guvenlik'))
+  );
+
+  const navItems: NavItem[] = useMemo(() => {
+    if (!currentUser) return [];
+    return [
+      {
+        path: '/',
+        label: 'Genel Bakış',
+        shortLabel: 'Özet',
+        subtitle: 'Günlük okul özeti ve hızlı aksiyonlar',
+        group: 'Günlük Akış',
+        icon: LayoutDashboard,
+        tintClass: 'bg-[var(--accent-soft)] text-[var(--accent-ink)]',
+      },
+      {
+        path: '/announcements',
+        label: 'Duyurular & Anketler',
+        shortLabel: 'Duyuru',
+        subtitle: 'Resmi duyurular ve hızlı oylamalar',
+        group: 'Günlük Akış',
+        icon: Megaphone,
+        badge: unreadAnnouncementsCount || undefined,
+        badgeTone: 'lime',
+        tintClass: 'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)]',
+      },
+      {
+        path: '/messages',
+        label: 'Mesajlar',
+        shortLabel: 'Mesaj',
+        subtitle: 'Okul içi kanallar ve anlık sohbet',
+        group: 'Günlük Akış',
+        icon: MessageSquare,
+        badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+        badgeTone: 'lime',
+        tintClass: 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)]',
+      },
+      {
+        path: '/directory',
+        label: 'Okul İçi Rehber',
+        shortLabel: 'Rehber',
+        subtitle: 'Öğretmen, idare ve personel listesi',
+        group: 'Günlük Akış',
+        icon: Users,
+        tintClass: 'bg-[var(--surface-hover)] text-[var(--text-primary)]',
+      },
+      ...(showExamsNav
+        ? [
+            {
+              path: '/exams',
+              label: canExamsManage ? 'Sınav Panosu' : 'Sınav Görevlerim',
+              shortLabel: 'Sınav',
+              subtitle: 'Ortak sınav, kelebek ve gözetmenlik',
+              group: 'Eğitim & Öğrenci' as const,
+              icon: ClipboardCheck,
+              badge: !canExamsManage && myExamDutiesCount > 0 ? myExamDutiesCount : undefined,
+              badgeTone: 'lime' as const,
+              tintClass: 'bg-[var(--accent-soft)] text-[var(--accent-ink)]',
+            },
+          ]
+        : []),
+      {
+        path: '/schedule',
+        label: 'Ders Programı & Nöbet',
+        shortLabel: 'Program',
+        subtitle: 'Haftalık ders, nöbet defteri ve DYK',
+        group: 'Eğitim & Öğrenci',
+        icon: CalendarDays,
+        tintClass: 'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)]',
+      },
+      ...(showStudentsNav
+        ? [
+            {
+              path: '/students',
+              label: 'Öğrenci, LGS & Servis',
+              shortLabel: 'Öğrenciler',
+              subtitle: 'Şubeler, LGS netleri ve çıkış izni',
+              group: 'Eğitim & Öğrenci' as const,
+              icon: GraduationCap,
+              tintClass: 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)]',
+            },
+            {
+              path: '/pdr',
+              label: 'PDR & Rehberlik',
+              shortLabel: 'PDR',
+              subtitle: 'KVKK gizli rehberlik ve yönlendirme',
+              group: 'Eğitim & Öğrenci' as const,
+              icon: Lock,
+              badge: pendingPdrCount || undefined,
+              badgeTone: 'warning' as const,
+              tintClass: 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)]',
+            },
+          ]
+        : []),
+      {
+        path: '/special-ed',
+        label: 'Anasınıfı & Özel Eğitim',
+        shortLabel: 'Özel Eğt.',
+        subtitle: 'BEP, kaynaştırma ve destek odası',
+        group: 'Eğitim & Öğrenci',
+        icon: HeartHandshake,
+        tintClass: 'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)]',
+      },
+      {
+        path: '/library',
+        label: 'Okul Kütüphanesi',
+        shortLabel: 'Kütüphane',
+        subtitle: 'Kitap ödünç, iade ve okuma sıralaması',
+        group: 'Eğitim & Öğrenci',
+        icon: BookOpen,
+        tintClass: 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)]',
+      },
+      {
+        path: '/appointments',
+        label: 'Veli Randevu Takvimi',
+        shortLabel: 'Randevu',
+        subtitle: 'Veli görüşmeleri ve kapı entegrasyonu',
+        group: 'Okul & Operasyon',
+        icon: CalendarClock,
+        badge: pendingAppointmentsCount || undefined,
+        badgeTone: 'lime',
+        tintClass: 'bg-[var(--accent-soft)] text-[var(--accent-ink)]',
+      },
+      {
+        path: '/campus',
+        label: 'Mekan & Temiz Sınıflar',
+        shortLabel: 'Kampüs',
+        subtitle: 'Alan rezervasyonu ve temizlik podyumu',
+        group: 'Okul & Operasyon',
+        icon: Building2,
+        tintClass: 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)]',
+      },
+      {
+        path: '/tasks',
+        label: 'Arıza & İş Emirleri',
+        shortLabel: 'İş Emri',
+        subtitle: 'Bakım, onarım ve görev takibi',
+        group: 'Okul & Operasyon',
+        icon: Wrench,
+        badge: openTasksCount || undefined,
+        badgeTone: 'warning',
+        tintClass: 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)]',
+      },
+      {
+        path: '/safety',
+        label: 'Güvenlik & Ziyaretçi',
+        shortLabel: 'Güvenlik',
+        subtitle: 'Kapı kayıtları ve acil SOS çağrısı',
+        group: 'Okul & Operasyon',
+        icon: ShieldAlert,
+        badge: activeSafetyAlerts.length || undefined,
+        badgeTone: 'danger',
+        tintClass: 'bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)]',
+      },
+      {
+        path: '/requests',
+        label: 'Talep, Evrak & Şablon',
+        shortLabel: 'Talep',
+        subtitle: 'İzin, fotokopi ve hazır belgeler',
+        group: 'Yönetim & Kurullar',
+        icon: FileText,
+        badge: pendingRequestsCount || undefined,
+        badgeTone: 'warning',
+        tintClass: 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)]',
+      },
+      {
+        path: '/meetings',
+        label: 'Zümre & Toplantılar',
+        shortLabel: 'Toplantı',
+        subtitle: 'Zümre, ŞÖK ve kurul tutanakları',
+        group: 'Yönetim & Kurullar',
+        icon: ClipboardList,
+        tintClass: 'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)]',
+      },
+      {
+        path: '/committees',
+        label: 'Kurul, Kulüp & Projeler',
+        shortLabel: 'Projeler',
+        subtitle: 'Belirli günler, kulüpler ve TÜBİTAK',
+        group: 'Yönetim & Kurullar',
+        icon: FolderKanban,
+        tintClass: 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)]',
+      },
+      ...(showStudentsNav
+        ? [
+            {
+              path: '/ek-ders',
+              label: 'Ek Ders & KBS',
+              shortLabel: 'Ek Ders',
+              subtitle: 'Aylık puantaj ve Excel aktarımı',
+              group: 'Yönetim & Kurullar' as const,
+              icon: Calculator,
+              tintClass: 'bg-[var(--accent-soft)] text-[var(--accent-ink)]',
+            },
+          ]
+        : []),
+      ...(canStaffManage
+        ? [
+            {
+              path: '/admin',
+              label: 'Yetki, Zil & Denetim',
+              shortLabel: 'Yetki',
+              subtitle: 'Personel, çift devre zil ve kayıtlar',
+              group: 'Yönetim & Kurullar' as const,
+              icon: ShieldCheck,
+              tintClass: 'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)]',
+            },
+          ]
+        : []),
+      {
+        path: '/settings',
+        label: 'Ayarlar',
+        shortLabel: 'Ayarlar',
+        subtitle: 'Tema, vurgu rengi ve bildirimler',
+        group: 'Yönetim & Kurullar',
+        icon: Settings,
+        tintClass: 'bg-[var(--surface-hover)] text-[var(--text-primary)]',
+      },
+    ];
+  }, [
+    currentUser,
+    unreadAnnouncementsCount,
+    unreadMessagesCount,
+    showExamsNav,
+    canExamsManage,
+    myExamDutiesCount,
+    showStudentsNav,
+    pendingPdrCount,
+    pendingAppointmentsCount,
+    openTasksCount,
+    activeSafetyAlerts.length,
+    pendingRequestsCount,
+    canStaffManage,
+  ]);
+
+  // Automatically expand the group containing the current route
+  useEffect(() => {
+    const activeItem = navItems.find((i) => i.path === location.pathname);
+    if (activeItem) {
+      setOpenGroups((prev) => (prev[activeItem.group] ? prev : { ...prev, [activeItem.group]: true }));
+    }
+  }, [location.pathname, navItems]);
+
   if (!currentUser) return null;
 
-  const canExamsManage = hasPermission(currentUser, 'exams_manage', state.rolePermissions);
-  const showExamsNav = canExamsManage || currentUser.role === 'teacher';
-  const showStudentsNav =
-    currentUser.role === 'principal' ||
-    currentUser.role === 'admin' ||
-    currentUser.role === 'teacher';
-  const canStaffManage = hasPermission(currentUser, 'staff_manage', state.rolePermissions);
-  const canSafetyManage =
-    hasPermission(currentUser, 'safety_manage', state.rolePermissions) ||
-    (currentUser.role === 'staff' && currentUser.staffType === 'guvenlik');
+  const groupedNav = NAV_GROUP_ORDER.map((group) => {
+    const items = navItems.filter((i) => i.group === group);
+    const totalBadge = items.reduce((acc, i) => acc + (i.badge || 0), 0);
+    const hasDanger = items.some((i) => i.badge && i.badgeTone === 'danger');
+    return { group, items, totalBadge, hasDanger };
+  }).filter((g) => g.items.length > 0);
 
-  const navItems: NavItem[] = [
-    {
-      path: '/',
-      label: 'Genel Bakış',
-      shortLabel: 'Özet',
-      group: 'Günlük Akış',
-      icon: LayoutDashboard,
-    },
-    {
-      path: '/announcements',
-      label: 'Duyurular & Anketler',
-      shortLabel: 'Duyuru',
-      group: 'Günlük Akış',
-      icon: Megaphone,
-      badge: unreadAnnouncementsCount,
-      badgeTone: 'lime',
-    },
-    {
-      path: '/pano',
-      label: 'Canlı TV Pano',
-      shortLabel: 'TV Pano',
-      group: 'Günlük Akış',
-      icon: Tv,
-    },
-    ...(showExamsNav
-      ? [
-          {
-            path: '/exams',
-            label: canExamsManage ? 'Sınav Panosu' : 'Sınav Görevlerim',
-            shortLabel: 'Sınav',
-            group: 'Akademik & Sınav' as const,
-            icon: ClipboardCheck,
-            badge: !canExamsManage && myExamDutiesCount > 0 ? myExamDutiesCount : undefined,
-            badgeTone: 'lime' as const,
-          },
-        ]
-      : []),
-    {
-      path: '/schedule',
-      label: 'Ders Programı & Nöbet',
-      shortLabel: 'Program',
-      group: 'Akademik & Sınav',
-      icon: CalendarDays,
-    },
-    ...(showStudentsNav
-      ? [
-          {
-            path: '/students',
-            label: 'Öğrenci, LGS & Servis',
-            shortLabel: 'Öğrenciler',
-            group: 'Akademik & Sınav' as const,
-            icon: GraduationCap,
-          },
-          {
-            path: '/pdr',
-            label: 'PDR & Rehberlik',
-            shortLabel: 'PDR',
-            group: 'Akademik & Sınav' as const,
-            icon: Lock,
-            badge: state.pdrReferrals.filter((r) => r.status === 'Bekliyor').length || undefined,
-            badgeTone: 'warning' as const,
-          },
-          {
-            path: '/ek-ders',
-            label: 'Ek Ders & KBS',
-            shortLabel: 'Ek Ders',
-            group: 'Operasyon & Evrak' as const,
-            icon: Calculator,
-          },
-        ]
-      : []),
-    {
-      path: '/campus',
-      label: 'Mekan & Temiz Sınıflar',
-      shortLabel: 'Kampüs',
-      group: 'Okul Yaşamı & Tesis',
-      icon: Building2,
-    },
-    {
-      path: '/library',
-      label: 'Okul Kütüphanesi',
-      shortLabel: 'Kütüphane',
-      group: 'Okul Yaşamı & Tesis',
-      icon: BookOpen,
-    },
-    {
-      path: '/special-ed',
-      label: 'Anasınıfı & Özel Eğitim',
-      shortLabel: 'Özel Eğt.',
-      group: 'Okul Yaşamı & Tesis',
-      icon: HeartHandshake,
-    },
-    {
-      path: '/committees',
-      label: 'Kurul, Kulüp & Projeler',
-      shortLabel: 'Projeler',
-      group: 'Okul Yaşamı & Tesis',
-      icon: FolderKanban,
-    },
-    {
-      path: '/appointments',
-      label: 'Veli Randevu Takvimi',
-      shortLabel: 'Randevu',
-      group: 'Okul Yaşamı & Tesis',
-      icon: CalendarClock,
-      badge: state.parentAppointments.filter((a) => a.status === 'Bekliyor').length || undefined,
-      badgeTone: 'lime',
-    },
-    {
-      path: '/tasks',
-      label: 'Arıza & İş Emirleri',
-      shortLabel: 'İş Emri',
-      group: 'Operasyon & Evrak',
-      icon: Wrench,
-      badge: openTasksCount,
-      badgeTone: 'warning',
-    },
-    {
-      path: '/requests',
-      label: 'Talep, Evrak & Şablon',
-      shortLabel: 'Talep',
-      group: 'Operasyon & Evrak',
-      icon: FileText,
-      badge: pendingRequestsCount,
-      badgeTone: 'warning',
-    },
-    {
-      path: '/meetings',
-      label: 'Zümre & Toplantılar',
-      shortLabel: 'Toplantı',
-      group: 'Operasyon & Evrak',
-      icon: ClipboardList,
-    },
-    {
-      path: '/safety',
-      label: 'Güvenlik & Ziyaretçi',
-      shortLabel: 'Güvenlik',
-      group: 'Operasyon & Evrak',
-      icon: ShieldAlert,
-      badge: activeSafetyAlerts.length,
-      badgeTone: 'danger',
-    },
-    {
-      path: '/directory',
-      label: 'Okul İçi Rehber',
-      shortLabel: 'Rehber',
-      group: 'İletişim',
-      icon: Users,
-    },
-    {
-      path: '/messages',
-      label: 'Mesajlar',
-      shortLabel: 'Mesaj',
-      group: 'İletişim',
-      icon: MessageSquare,
-      badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
-      badgeTone: 'lime',
-    },
-    ...(canStaffManage
-      ? [
-          {
-            path: '/admin',
-            label: 'Yetki, Zil & Denetim',
-            shortLabel: 'Yetki',
-            group: 'Yönetim' as const,
-            icon: ShieldCheck,
-          },
-        ]
-      : []),
-    {
-      path: '/settings',
-      label: 'Ayarlar',
-      shortLabel: 'Ayarlar',
-      group: 'Yönetim',
-      icon: Settings,
-    },
-  ];
-
-  const groupedNav = (
-    [
-      'Günlük Akış',
-      'Akademik & Sınav',
-      'Okul Yaşamı & Tesis',
-      'Operasyon & Evrak',
-      'İletişim',
-      'Yönetim',
-    ] as const
-  )
-    .map((group) => ({
-      group,
-      items: navItems.filter((i) => i.group === group),
-    }))
-    .filter((g) => g.items.length > 0);
+  const pinnedItems = pinnedPaths
+    .map((p) => navItems.find((i) => i.path === p))
+    .filter((i): i is NavItem => Boolean(i));
 
   // Ergonomic 4 Primary Mobile Tabs + "Menü" Drawer
   const primaryMobileTabs = [
@@ -455,12 +623,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     navItems.find((i) => i.path === '/messages') || navItems.find((i) => i.path === '/announcements')!,
   ].filter(Boolean);
 
-  const secondaryMobileItems = navItems.filter(
-    (item) => !primaryMobileTabs.some((p) => p.path === item.path)
-  );
-  const nonSettingsMobileItems = secondaryMobileItems.filter((item) => item.path !== '/settings');
-  const settingsMobileItem = secondaryMobileItems.find((item) => item.path === '/settings');
-  const needsSymmetryPairTile = nonSettingsMobileItems.length % 2 === 1;
+  const normalizedMenuQuery = mobileMenuQuery.trim().toLocaleLowerCase('tr-TR');
+  const mobileGroupedSections = NAV_GROUP_ORDER.map((group) => ({
+    group,
+    items: navItems.filter((item) => {
+      if (item.group !== group || item.path === '/settings') return false;
+      if (!normalizedMenuQuery) return true;
+      return (
+        item.label.toLocaleLowerCase('tr-TR').includes(normalizedMenuQuery) ||
+        item.subtitle.toLocaleLowerCase('tr-TR').includes(normalizedMenuQuery)
+      );
+    }),
+  })).filter((section) => section.items.length > 0);
 
   const pageTitle =
     location.pathname.startsWith('/qr/')
@@ -475,7 +649,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* DESKTOP iOS LIQUID GLASS SIDEBAR */}
       <motion.aside
         initial={false}
-        animate={{ width: collapsed ? 88 : 272 }}
+        animate={{ width: collapsed ? 88 : 276 }}
         transition={{ type: 'spring', stiffness: 380, damping: 34 }}
         className="no-print hidden lg:flex flex-col shrink-0 sticky top-0 h-[100dvh] p-3 z-30"
       >
@@ -508,7 +682,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     TURGUT ÖZAL
                   </p>
                   <p className="text-[10px] tracking-[0.14em] uppercase text-[var(--text-secondary)] truncate">
-                    ORTAOKULU • 2008
+                    ORTAOKULU • 725531
                   </p>
                 </div>
               )}
@@ -533,7 +707,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <button
                 type="button"
                 onClick={() => setQuickSearchOpen(true)}
-                className="w-full min-h-[42px] px-3.5 rounded-2xl glass-pill flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-[0.98] cursor-pointer transition-all"
+                className="w-full min-h-[40px] px-3.5 rounded-2xl glass-pill flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-[0.98] cursor-pointer transition-all"
               >
                 <span className="inline-flex items-center gap-2 truncate">
                   <Search className="w-3.5 h-3.5 shrink-0" />
@@ -546,8 +720,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             )}
           </div>
 
-          {/* Navigation Groups */}
-          <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
+          {/* Navigation Groups + Pinned Favorites + External Screens */}
+          <nav className="flex-1 overflow-y-auto px-2.5 py-1.5 space-y-2.5">
             {collapsed ? (
               <div className="space-y-1 flex flex-col items-center">
                 {navItems.map((item) => {
@@ -579,49 +753,179 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     </RailTooltip>
                   );
                 })}
+                <div className="w-8 h-px bg-[var(--border-glass)] my-1.5" />
+                {EXTERNAL_SCREENS.map((ext) => {
+                  const ExtIcon = ext.icon;
+                  return (
+                    <RailTooltip key={ext.href} label={`${ext.label} (Yeni Sekme)`}>
+                      <a
+                        href={ext.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={ext.label}
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-all active:scale-[0.97]"
+                      >
+                        <ExtIcon className="w-[18px] h-[18px]" />
+                      </a>
+                    </RailTooltip>
+                  );
+                })}
               </div>
             ) : (
-              groupedNav.map(({ group, items }) => (
-                <div key={group} className="space-y-0.5">
-                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    {group}
-                  </p>
-                  {items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = location.pathname === item.path;
-                    const badgeStyle =
-                      item.badgeTone === 'danger'
-                        ? 'bg-[var(--semantic-danger)] text-white'
-                        : item.badgeTone === 'warning'
-                        ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
-                        : isActive
-                        ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
-                        : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
-
-                    return (
-                      <NavLink
-                        key={item.path}
-                        to={item.path}
-                        className={`relative min-h-[42px] flex items-center gap-2.5 px-3 py-2 rounded-2xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] ${
-                          isActive
-                            ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-semibold shadow-[0_6px_18px_-4px_var(--accent-glow)]'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                        }`}
-                      >
-                        <Icon className="w-[17px] h-[17px] relative z-10 shrink-0" />
-                        <span className="relative z-10 truncate flex-1">{item.label}</span>
-                        {item.badge ? (
-                          <span
-                            className={`relative z-10 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full min-w-[20px] text-center ${badgeStyle}`}
+              <>
+                {/* Pinned Favorites Strip */}
+                {pinnedItems.length > 0 && (
+                  <div className="space-y-0.5 pb-1.5 border-b border-[var(--border-glass)]">
+                    <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-ink)] flex items-center gap-1.5">
+                      <Star className="w-3 h-3 fill-current" />
+                      Sık Kullanılanlar
+                    </p>
+                    {pinnedItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = location.pathname === item.path;
+                      return (
+                        <NavLink
+                          key={`pin-${item.path}`}
+                          to={item.path}
+                          className={`group relative min-h-[38px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[12.5px] font-medium transition-all duration-150 active:scale-[0.98] ${
+                            isActive
+                              ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-semibold shadow-[0_6px_18px_-4px_var(--accent-glow)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate flex-1">{item.label}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => togglePinPath(item.path, e)}
+                            title="Sık kullanılanlardan kaldır"
+                            className="opacity-60 hover:opacity-100 p-1 rounded-lg cursor-pointer"
                           >
-                            {item.badge}
+                            <Star className="w-3 h-3 fill-current" />
+                          </button>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 4 Smart Collapsible Groups */}
+                {groupedNav.map(({ group, items, totalBadge, hasDanger }) => {
+                  const isOpen = openGroups[group] ?? true;
+                  return (
+                    <div key={group} className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group)}
+                        className="w-full px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+                      >
+                        <span className="truncate">{group}</span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {!isOpen && totalBadge > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
+                                hasDanger
+                                  ? 'bg-[var(--semantic-danger)] text-white'
+                                  : 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                              }`}
+                            >
+                              {totalBadge}
+                            </span>
+                          )}
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                              isOpen ? 'rotate-0' : '-rotate-90'
+                            }`}
+                          />
+                        </span>
+                      </button>
+
+                      {isOpen && (
+                        <div className="space-y-0.5 pt-0.5">
+                          {items.map((item) => {
+                            const Icon = item.icon;
+                            const isActive = location.pathname === item.path;
+                            const isPinned = pinnedPaths.includes(item.path);
+                            const badgeStyle =
+                              item.badgeTone === 'danger'
+                                ? 'bg-[var(--semantic-danger)] text-white'
+                                : item.badgeTone === 'warning'
+                                ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
+                                : isActive
+                                ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                                : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
+
+                            return (
+                              <NavLink
+                                key={item.path}
+                                to={item.path}
+                                className={`group relative min-h-[40px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] ${
+                                  isActive
+                                    ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-semibold shadow-[0_6px_18px_-4px_var(--accent-glow)]'
+                                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                                }`}
+                              >
+                                <Icon className="w-[17px] h-[17px] relative z-10 shrink-0" />
+                                <span className="relative z-10 truncate flex-1">{item.label}</span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => togglePinPath(item.path, e)}
+                                  title={isPinned ? 'Sabitlemeyi kaldır' : 'Sık kullanılanlara ekle'}
+                                  aria-label={isPinned ? 'Sabitlemeyi kaldır' : 'Sık kullanılanlara ekle'}
+                                  className={`relative z-10 p-1 rounded-lg transition-opacity cursor-pointer ${
+                                    isPinned
+                                      ? 'opacity-85 hover:opacity-100'
+                                      : 'opacity-0 group-hover:opacity-65 hover:!opacity-100'
+                                  }`}
+                                >
+                                  <Star
+                                    className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`}
+                                  />
+                                </button>
+                                {item.badge ? (
+                                  <span
+                                    className={`relative z-10 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full min-w-[20px] text-center ${badgeStyle}`}
+                                  >
+                                    {item.badge}
+                                  </span>
+                                ) : null}
+                              </NavLink>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Dedicated External Screens (Open cleanly in a new tab) */}
+                <div className="pt-2 border-t border-[var(--border-glass)] space-y-1">
+                  <p className="px-3 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Harici Ekranlar
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 px-1">
+                    {EXTERNAL_SCREENS.map((ext) => {
+                      const ExtIcon = ext.icon;
+                      return (
+                        <a
+                          key={ext.href}
+                          href={ext.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={ext.subtitle}
+                          className="flex items-center justify-between gap-1 px-2.5 py-2 rounded-xl glass-pill text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] active:scale-[0.97] transition-all"
+                        >
+                          <span className="inline-flex items-center gap-1.5 truncate">
+                            <ExtIcon className="w-3.5 h-3.5 shrink-0 text-[var(--accent-ink)]" />
+                            <span className="truncate">{ext.label.replace('Canlı ', '')}</span>
                           </span>
-                        ) : null}
-                      </NavLink>
-                    );
-                  })}
+                          <ExternalLink className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                        </a>
+                      );
+                    })}
+                  </div>
                 </div>
-              ))
+              </>
             )}
           </nav>
 
@@ -1008,74 +1312,174 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
               </div>
 
-              <div className="px-5 pb-8 pt-2 overflow-y-auto overscroll-contain touch-pan-y">
-                <div className="grid grid-cols-2 gap-2.5 mb-5">
-                  {nonSettingsMobileItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = location.pathname === item.path;
-                    return (
-                      <button
-                        key={item.path}
-                        type="button"
-                        onClick={() => {
-                          navigate(item.path);
-                          setMoreDrawerOpen(false);
-                        }}
-                        className={`min-h-[48px] flex items-center justify-between gap-2 p-3 rounded-2xl border text-left active:scale-[0.97] cursor-pointer transition-transform ${
-                          active
-                            ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 font-bold'
-                            : 'glass-pill text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <Icon className="w-4 h-4 shrink-0" />
-                          <span className="text-xs font-semibold truncate">{item.label}</span>
-                        </span>
-                        {item.badge ? (
-                          <span className="px-1.5 py-0.5 rounded-full bg-[var(--surface-hover)] text-[10px] font-bold tabular-nums">
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-
-                  {needsSymmetryPairTile && (
+              <div className="px-5 pb-8 pt-2 overflow-y-auto overscroll-contain touch-pan-y space-y-5">
+                {/* Instant In-Sheet Module Filter */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={mobileMenuQuery}
+                    onChange={(e) => setMobileMenuQuery(e.target.value)}
+                    placeholder="Modül veya ekran ara..."
+                    className="w-full min-h-[42px] pl-10 pr-9 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)]"
+                  />
+                  {mobileMenuQuery && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setMoreDrawerOpen(false);
-                        setOnboardingOpen(true);
-                      }}
-                      className="min-h-[48px] flex items-center gap-2.5 p-3 rounded-2xl border glass-pill text-[var(--text-primary)] text-left active:scale-[0.97] cursor-pointer transition-transform"
+                      onClick={() => setMobileMenuQuery('')}
+                      aria-label="Aramayı Temizle"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Categorized iOS App Library Sections */}
+                {mobileGroupedSections.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                    “{mobileMenuQuery}” ile eşleşen bir ekran bulunamadı.
+                  </div>
+                ) : (
+                  mobileGroupedSections.map(({ group, items }) => (
+                    <div key={group} className="space-y-2">
+                      <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        {group}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {items.map((item) => {
+                          const Icon = item.icon;
+                          const active = location.pathname === item.path;
+                          return (
+                            <button
+                              key={item.path}
+                              type="button"
+                              onClick={() => {
+                                navigate(item.path);
+                                setMoreDrawerOpen(false);
+                              }}
+                              className={`min-h-[64px] flex items-start gap-2.5 p-3 rounded-2xl border text-left active:scale-[0.97] cursor-pointer transition-transform ${
+                                active
+                                  ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10'
+                                  : 'glass-pill text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <span
+                                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                                  active
+                                    ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                                    : item.tintClass || 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
+                                }`}
+                              >
+                                <Icon className="w-4 h-4" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center justify-between gap-1">
+                                  <span className="text-xs font-bold truncate">{item.shortLabel}</span>
+                                  {item.badge ? (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums shrink-0 ${
+                                        item.badgeTone === 'danger'
+                                          ? 'bg-[var(--semantic-danger)] text-white'
+                                          : active
+                                          ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                                          : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
+                                      }`}
+                                    >
+                                      {item.badge}
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span
+                                  className={`block text-[10px] leading-snug line-clamp-1 mt-0.5 ${
+                                    active ? 'opacity-80' : 'text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {item.subtitle}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )}
+
+                {/* External Screens Launch Strip */}
+                {!normalizedMenuQuery && (
+                  <div className="space-y-2">
+                    <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Harici Ekranlar (Yeni Sekme)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {EXTERNAL_SCREENS.map((ext) => {
+                        const ExtIcon = ext.icon;
+                        return (
+                          <a
+                            key={ext.href}
+                            href={ext.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => setMoreDrawerOpen(false)}
+                            className="min-h-[56px] flex items-center justify-between gap-2 p-3 rounded-2xl border glass-pill text-[var(--text-primary)] active:scale-[0.97] transition-transform"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
+                                <ExtIcon className="w-4 h-4" />
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block text-xs font-bold truncate">{ext.label}</span>
+                                <span className="block text-[10px] text-[var(--text-secondary)] truncate">
+                                  {ext.subtitle}
+                                </span>
+                              </span>
+                            </span>
+                            <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Settings + Guide */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreDrawerOpen(false);
+                      setOnboardingOpen(true);
+                    }}
+                    className="col-span-2 min-h-[46px] flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border glass-pill text-[var(--text-primary)] text-left active:scale-[0.98] cursor-pointer transition-transform"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
                       <Sparkles className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
-                      <span className="text-xs font-semibold truncate">Kullanım Rehberi</span>
-                    </button>
-                  )}
+                      <span className="text-xs font-semibold">Uygulama Kullanım Rehberi</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
+                  </button>
 
-                  {settingsMobileItem && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigate('/settings');
-                        setMoreDrawerOpen(false);
-                      }}
-                      className={`col-span-2 min-h-[48px] flex items-center justify-between gap-2 p-3.5 rounded-2xl border text-left active:scale-[0.98] cursor-pointer transition-transform ${
-                        location.pathname === '/settings'
-                          ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 font-bold'
-                          : 'glass-pill text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Settings className="w-4 h-4 shrink-0" />
-                        <span className="text-xs font-semibold">
-                          Ayarlar, Görünüm & Bildirim Tercihleri
-                        </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate('/settings');
+                      setMoreDrawerOpen(false);
+                    }}
+                    className={`col-span-2 min-h-[48px] flex items-center justify-between gap-2 p-3.5 rounded-2xl border text-left active:scale-[0.98] cursor-pointer transition-transform ${
+                      location.pathname === '/settings'
+                        ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 font-bold'
+                        : 'glass-pill text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Settings className="w-4 h-4 shrink-0" />
+                      <span className="text-xs font-semibold">
+                        Ayarlar, Görünüm & Bildirim Tercihleri
                       </span>
-                      <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
-                    </button>
-                  )}
+                    </span>
+                    <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
+                  </button>
                 </div>
 
                 <div className="space-y-2 border-t border-[var(--border-glass)] pt-4">

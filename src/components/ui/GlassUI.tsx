@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, X } from 'lucide-react';
+import { EmptyIllustration } from '@/components/ui/VisualKit';
 
 // Module-level modal stack ensures nested modals lock/unlock body scroll safely
 // and pressing Escape only closes the top-most modal.
@@ -332,17 +333,138 @@ export const GlassConfirmModal: React.FC<{
   </GlassModal>
 );
 
-export const EmptyState: React.FC<{
+export const PageHeader: React.FC<{
   icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  badge?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}> = React.memo(({ icon, title, subtitle, badge, actions, className = '' }) => (
+  <div
+    className={`glass-panel rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 relative overflow-hidden ${className}`}
+  >
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-14 -right-14 w-44 h-44 rounded-full bg-[var(--accent-soft)] blur-2xl opacity-70"
+    />
+    <div className="flex items-start sm:items-center gap-3.5 min-w-0 relative z-10">
+      <div className="w-11 h-11 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-[var(--text-primary)] leading-snug">
+            {title}
+          </h2>
+          {badge}
+        </div>
+        <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+          {subtitle}
+        </p>
+      </div>
+    </div>
+    {actions && (
+      <div className="flex flex-wrap items-center gap-2 shrink-0 relative z-10">{actions}</div>
+    )}
+  </div>
+));
+PageHeader.displayName = 'PageHeader';
+
+export const StatCard: React.FC<{
+  label: string;
+  value: string | number;
+  hint?: string;
+  icon?: React.ReactNode;
+  tone?: 'default' | 'accent' | 'success' | 'warning' | 'danger' | 'info';
+  onClick?: () => void;
+  className?: string;
+}> = React.memo(({ label, value, hint, icon, tone = 'default', onClick, className = '' }) => {
+  const iconTone: Record<string, string> = {
+    default: 'bg-[var(--surface-hover)] text-[var(--text-primary)]',
+    accent: 'bg-[var(--accent-color)] text-[var(--accent-contrast)]',
+    success: 'bg-[var(--semantic-success-bg)] text-[var(--semantic-success)]',
+    warning: 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)]',
+    danger: 'bg-[var(--semantic-danger-bg)] text-[var(--semantic-danger)]',
+    info: 'bg-[var(--semantic-info-bg)] text-[var(--semantic-info)]',
+  };
+
+  return (
+    <GlassCard onClick={onClick} className={`!p-4 ${className}`}>
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">{label}</p>
+          <p className="text-2xl sm:text-[26px] font-black tracking-tight tabular-nums text-[var(--text-primary)] mt-1 leading-none">
+            {value}
+          </p>
+          {hint && (
+            <p className="text-[11px] text-[var(--text-muted)] mt-1.5 truncate">{hint}</p>
+          )}
+        </div>
+        {icon && (
+          <div
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${iconTone[tone]}`}
+          >
+            {icon}
+          </div>
+        )}
+      </div>
+    </GlassCard>
+  );
+});
+StatCard.displayName = 'StatCard';
+
+export const PageSkeleton: React.FC = () => (
+  <div className="space-y-4 py-1">
+    <div className="glass-panel rounded-3xl p-5 flex items-center gap-3.5">
+      <div className="w-11 h-11 rounded-2xl skeleton-box shrink-0" />
+      <div className="flex-1 space-y-2">
+        <div className="h-4 w-48 rounded-lg skeleton-box" />
+        <div className="h-3 w-72 max-w-full rounded-lg skeleton-box" />
+      </div>
+    </div>
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="glass-panel rounded-2xl p-4 space-y-2.5">
+          <div className="h-3 w-20 rounded-md skeleton-box" />
+          <div className="h-7 w-14 rounded-lg skeleton-box" />
+          <div className="h-2.5 w-24 rounded-md skeleton-box" />
+        </div>
+      ))}
+    </div>
+    <div className="glass-panel rounded-2xl p-5 space-y-3">
+      <div className="h-4 w-40 rounded-lg skeleton-box" />
+      <div className="h-20 w-full rounded-2xl skeleton-box" />
+      <div className="h-20 w-full rounded-2xl skeleton-box" />
+    </div>
+  </div>
+);
+
+export const EmptyState: React.FC<{
+  icon?: React.ReactNode;
+  illustration?:
+    | 'books'
+    | 'exams'
+    | 'calendar'
+    | 'campus'
+    | 'messages'
+    | 'shield'
+    | 'sparkles'
+    | 'students'
+    | 'documents';
   title: string;
   description: string;
   action?: React.ReactNode;
-}> = ({ icon, title, description, action }) => (
-  <div className="glass-panel rounded-2xl p-8 text-center flex flex-col items-center justify-center">
-    <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center text-[var(--text-secondary)] mb-3">
-      {icon}
-    </div>
-    <h4 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h4>
+}> = ({ icon, illustration, title, description, action }) => (
+  <div className="glass-panel rounded-3xl p-7 sm:p-8 text-center flex flex-col items-center justify-center">
+    {illustration ? (
+      <EmptyIllustration variant={illustration} className="w-24 h-24 mb-2" />
+    ) : (
+      <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center text-[var(--text-secondary)] mb-3">
+        {icon}
+      </div>
+    )}
+    <h4 className="text-sm font-bold text-[var(--text-primary)]">{title}</h4>
     <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-sm leading-relaxed">
       {description}
     </p>
@@ -359,3 +481,4 @@ export const inputClass =
 
 export const labelClass =
   'block text-xs font-semibold text-[var(--text-secondary)] mb-1.5';
+
