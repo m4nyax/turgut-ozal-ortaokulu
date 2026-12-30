@@ -1,17 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="1024" height="1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
   <defs>
-    <mask id="m">
-      <rect x="0" y="0" width="120" height="120" fill="white"/>
-      <path d="M36 62 C44 65, 52 66, 61 63 L61 70 C50 72, 42 70, 35 67 Z" fill="black"/>
-      <path d="M84 56 C76 53, 68 52, 59 55 L59 48 C70 46, 78 48, 85 51 Z" fill="black"/>
+    <linearGradient id="bg" x1="14" y1="8" x2="106" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17191E" />
+      <stop offset="55%" stop-color="#0D0E10" />
+      <stop offset="100%" stop-color="#08090B" />
+    </linearGradient>
+    <mask id="s-cut">
+      <rect x="0" y="0" width="120" height="120" fill="white" />
+      <path d="M36 62 C44 65, 52 66, 61 63 L61 70 C50 72, 42 70, 35 67 Z" fill="black" />
+      <path d="M84 56 C76 53, 68 52, 59 55 L59 48 C70 46, 78 48, 85 51 Z" fill="black" />
     </mask>
   </defs>
-  <rect x="0" y="0" width="120" height="120" rx="26" fill="#0A0B0D"/><rect x="1" y="1" width="118" height="118" rx="25" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>
-  <g transform="translate(9.600,9.600) scale(0.8400)">
-    <circle cx="60" cy="60" r="25.5" fill="#CCFF00" mask="url(#m)"/>
-    <circle cx="34.5" cy="52" r="7.2" fill="#FFFFFF"/>
-    <path d="M83 23 C63 12, 34 17, 23 38 C17 49, 16 64, 22 77 C27 89, 36 98, 46 102.5 C38.5 93, 38.5 81.5, 45.5 73 C49.5 68, 55 66, 61 65 L61 59 C52 61, 43.5 60, 36.5 57 C29.5 54, 25 47.5, 26 40.5 C27 32.5, 34.5 26, 45.5 23 C59 19.5, 72.5 21, 83 23 Z" fill="#FFFFFF"/>
-    <circle cx="85.5" cy="43.5" r="7.2" fill="#FFFFFF"/>
-    <path d="M37 97 C57 108, 86 103, 97 82 C103 71, 104 56, 98 42.5 C94.5 34, 90.5 28, 85.5 24 C92 34.5, 92 47, 84.5 53 C78.5 57, 70 57, 61 54 L61 60 C70 63, 78.5 67, 83.5 74 C89.5 82.5, 88.5 92, 78.5 97 C67 101.5, 51.5 100.5, 37 97 Z" fill="#FFFFFF"/>
+  <rect x="0" y="0" width="120" height="120" rx="28" fill="url(#bg)" />
+  <rect x="1" y="1" width="118" height="118" rx="27" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="2" />
+  <g transform="translate(60 60) scale(0.84) translate(-60 -60)">
+    <circle cx="60" cy="60" r="25.5" fill="#CCFF00" mask="url(#s-cut)" />
+    <circle cx="34.5" cy="52" r="7.2" fill="#FFFFFF" />
+    <path d="M83 23 C63 12, 34 17, 23 38 C17 49, 16 64, 22 77 C27 89, 36 98, 46 102.5 C38.5 93, 38.5 81.5, 45.5 73 C49.5 68, 55 66, 61 65 L61 59 C52 61, 43.5 60, 36.5 57 C29.5 54, 25 47.5, 26 40.5 C27 32.5, 34.5 26, 45.5 23 C59 19.5, 72.5 21, 83 23 Z" fill="#FFFFFF" />
+    <circle cx="85.5" cy="43.5" r="7.2" fill="#FFFFFF" />
+    <path d="M37 97 C57 108, 86 103, 97 82 C103 71, 104 56, 98 42.5 C94.5 34, 90.5 28, 85.5 24 C92 34.5, 92 47, 84.5 53 C78.5 57, 70 57, 61 54 L61 60 C70 63, 78.5 67, 83.5 74 C89.5 82.5, 88.5 92, 78.5 97 C67 101.5, 51.5 100.5, 37 97 Z" fill="#FFFFFF" />
   </g>
 </svg>

@@ -501,9 +501,10 @@ export const apiClient = {
       method: 'POST',
     }),
 
-  sendTyping: (channelId: string) =>
+  sendTyping: (channelId: string, isTyping = true) =>
     request<{ ok: boolean }>(`/api/channels/${channelId}/typing`, {
       method: 'POST',
+      body: JSON.stringify({ isTyping }),
     }),
 
   openDirectChannel: (targetUserId: string) =>

@@ -14,6 +14,7 @@ import {
   AppState,
   BellConfig,
   BellPeriod,
+  ChatMessage,
   ChatMessageReply,
   DayOfWeek,
   DutySlot,
@@ -47,6 +48,7 @@ export interface ToastItem {
   title: string;
   description?: string;
   variant?: 'info' | 'success' | 'warning' | 'danger';
+  url?: string;
 }
 
 export interface ConfirmDialogOptions {
@@ -322,7 +324,8 @@ interface AppContextValue {
     title: string,
     description?: string,
     soundKind?: 'normal' | 'urgent' | 'message',
-    variant?: ToastItem['variant']
+    variant?: ToastItem['variant'],
+    url?: string
   ) => void;
   dismissToast: (id: string) => void;
   loginWithCredentials: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -439,7 +442,7 @@ interface AppContextValue {
   ) => Promise<void>;
   deleteChannel: (channelId: string) => Promise<void>;
   markChannelRead: (channelId: string) => Promise<void>;
-  sendTyping: (channelId: string) => Promise<void>;
+  sendTyping: (channelId: string, isTyping?: boolean) => Promise<void>;
   sendMessage: (channelId: string, text: string, replyTo?: ChatMessageReply) => Promise<void>;
   editMessage: (channelId: string, msgId: string, text: string) => Promise<void>;
   deleteMessage: (channelId: string, msgId: string) => Promise<void>;
@@ -616,23 +619,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: string,
       description?: string,
       soundKind: 'normal' | 'urgent' | 'message' = 'normal',
-      variant: ToastItem['variant'] = 'info'
+      variant: ToastItem['variant'] = 'info',
+      url?: string
     ) => {
       // Never suppress critical errors or urgent alerts even if passive toast notifications are muted
       if (!prefsRef.current.notificationsEnabled && variant !== 'danger' && soundKind !== 'urgent') {
         return;
       }
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
+      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant, url }]);
       if (prefsRef.current.notificationSound || soundKind === 'urgent') {
         playAppNotificationSound(soundKind);
       }
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4000);
+      }, 4500);
     },
     []
   );
+
+  const pushSubscribedRef = useRef(pushSubscribed);
+  pushSubscribedRef.current = pushSubscribed;
+
+  // Auto-sync Web Push subscription to server whenever authenticated & permission is already granted
+  // Fixes silent notification loss after re-login, role switch, or server restart!
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    if (
+      typeof window === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window) ||
+      !('Notification' in window)
+    ) {
+      return;
+    }
+    if (Notification.permission !== 'granted') return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          const { publicKey } = await apiClient.getVapidPublicKey();
+          const appServerKey = urlBase64ToUint8Array(publicKey) as unknown as BufferSource;
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: appServerKey,
+          });
+        }
+        if (sub && !cancelled) {
+          await apiClient.subscribePush(sub.toJSON());
+          if (!cancelled) setPushSubscribed(true);
+        }
+      } catch {
+        // Non-fatal: user can manually re-enable from Settings
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
 
   const confirmAction = useCallback((opts: ConfirmDialogOptions): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -741,13 +789,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [refreshStateSilently]);
 
-  // Live SSE Real-Time Sync across all devices
+  // Live SSE Real-Time Sync across all devices (including <50ms chat deltas & typing)
   useEffect(() => {
     const token = getStoredToken();
     if (!token || !currentUser) {
       setSseConnected(false);
       return;
     }
+
+    const showLocalBgNotification = (title: string, body: string, url: string, urgent = false) => {
+      if (
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible' ||
+        !('Notification' in window) ||
+        Notification.permission !== 'granted' ||
+        pushSubscribedRef.current
+      ) {
+        return;
+      }
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready
+          .then((reg) =>
+            reg.showNotification(title, {
+              body,
+              icon: '/icons/icon-192.png?v=20261229',
+              badge: '/icons/badge-monochrome-96.png?v=20261229',
+              tag: urgent ? `too-urgent-${Date.now()}` : `too-local-${url}`,
+              data: { url },
+            })
+          )
+          .catch(() => {});
+      }
+    };
+
     const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
     let hadOpen = false;
     es.onopen = () => {
@@ -763,7 +837,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (msg.type === 'connected') {
           setSseConnected(true);
         } else if (msg.type === 'typing' && msg.channelId && msg.userId && msg.userId !== currentUser.id) {
-          const expiresAt = Date.now() + 3600;
+          if (msg.isTyping === false) {
+            setTypingUsersByChannel((prev) => {
+              const cur = prev[msg.channelId];
+              if (!cur) return prev;
+              const filtered = cur.filter((item) => item.userId !== msg.userId);
+              if (filtered.length === cur.length) return prev;
+              const next = { ...prev };
+              if (filtered.length > 0) next[msg.channelId] = filtered;
+              else delete next[msg.channelId];
+              return next;
+            });
+            return;
+          }
+          const expiresAt = Date.now() + 4500;
           setTypingUsersByChannel((prev) => {
             const existing = (prev[msg.channelId] || []).filter((item) => item.userId !== msg.userId);
             return {
@@ -774,6 +861,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ],
             };
           });
+        } else if (msg.type === 'chat_message' && msg.channelId && msg.message) {
+          const incoming = msg.message as ChatMessage;
+          setState((prev) => {
+            const rev = Math.max(prev.revision || 0, Number(msg.revision) || 0);
+            const hasChannel = prev.channels.some((c) => c.id === msg.channelId);
+            if (!hasChannel) {
+              // Brand new channel not yet in local list -> silently fetch full state
+              window.setTimeout(() => refreshStateSilently(), 10);
+              return prev;
+            }
+            return {
+              ...prev,
+              revision: rev,
+              channels: prev.channels.map((ch) => {
+                if (ch.id !== msg.channelId) return ch;
+                // Deduplicate real id or replace matching optimistic temp bubble
+                const alreadyExists = ch.messages.some((m) => m.id === incoming.id);
+                if (alreadyExists) return ch;
+                const cleaned = ch.messages.filter(
+                  (m) =>
+                    !(
+                      m.id.startsWith('temp-') &&
+                      m.senderId === incoming.senderId &&
+                      m.text === incoming.text
+                    )
+                );
+                return {
+                  ...ch,
+                  messages: [...cleaned, incoming],
+                  lastReadBy:
+                    msg.actorId === currentUser.id
+                      ? { ...(ch.lastReadBy || {}), [currentUser.id]: incoming.timestamp }
+                      : ch.lastReadBy,
+                };
+              }),
+            };
+          });
+
+          // Immediately clear sender's typing bubble
+          if (msg.actorId) {
+            setTypingUsersByChannel((prev) => {
+              const cur = prev[msg.channelId];
+              if (!cur) return prev;
+              const filtered = cur.filter((item) => item.userId !== msg.actorId);
+              if (filtered.length === cur.length) return prev;
+              const next = { ...prev };
+              if (filtered.length > 0) next[msg.channelId] = filtered;
+              else delete next[msg.channelId];
+              return next;
+            });
+          }
+
+          // Smart foreground/background alert for messages from OTHER users
+          if (msg.actorId !== currentUser.id && msg.event?.title) {
+            const isViewingSameChat =
+              typeof window !== 'undefined' &&
+              document.visibilityState === 'visible' &&
+              window.location.pathname === '/messages' &&
+              (new URLSearchParams(window.location.search).get('channel') === msg.channelId ||
+                (() => {
+                  try {
+                    return sessionStorage.getItem('too_active_chat_channel') === msg.channelId;
+                  } catch {
+                    return false;
+                  }
+                })());
+
+            if (isViewingSameChat) {
+              if (prefsRef.current.notificationSound) {
+                playAppNotificationSound('message');
+              }
+            } else {
+              const targetUrl = msg.event.url || `/messages?channel=${msg.channelId}`;
+              notify(msg.event.title, msg.event.body, 'message', 'info', targetUrl);
+              showLocalBgNotification(msg.event.title, msg.event.body || '', targetUrl, false);
+            }
+          }
+        } else if (msg.type === 'chat_message_edited' && msg.channelId && msg.message) {
+          const edited = msg.message as ChatMessage;
+          setState((prev) => ({
+            ...prev,
+            revision: Math.max(prev.revision || 0, Number(msg.revision) || 0),
+            channels: prev.channels.map((ch) =>
+              ch.id !== msg.channelId
+                ? ch
+                : { ...ch, messages: ch.messages.map((m) => (m.id === edited.id ? edited : m)) }
+            ),
+          }));
+        } else if (msg.type === 'chat_message_deleted' && msg.channelId && msg.msgId) {
+          setState((prev) => ({
+            ...prev,
+            revision: Math.max(prev.revision || 0, Number(msg.revision) || 0),
+            channels: prev.channels.map((ch) =>
+              ch.id !== msg.channelId
+                ? ch
+                : { ...ch, messages: ch.messages.filter((m) => m.id !== msg.msgId) }
+            ),
+          }));
         } else if (msg.type === 'sync' && msg.state) {
           applyIncomingStateMonotonic(msg.state);
           const updatedSelf = (msg.state.users as User[]).find((u) => u.id === currentUser.id);
@@ -816,7 +1001,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ? 'message'
                 : 'normal';
             const variant = msg.event.kind === 'urgent' ? 'danger' : 'info';
-            notify(msg.event.title, msg.event.body, soundKind, variant);
+            const targetUrl =
+              msg.event.url ||
+              (msg.event.kind === 'urgent' ? '/safety' : msg.event.kind === 'message' ? '/messages' : undefined);
+            notify(msg.event.title, msg.event.body, soundKind, variant, targetUrl);
+            showLocalBgNotification(
+              msg.event.title,
+              msg.event.body || '',
+              targetUrl || '/',
+              msg.event.kind === 'urgent'
+            );
           }
         }
       } catch {
@@ -1227,19 +1421,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // non-fatal
           }
         },
-        sendTyping: async (channelId) => {
+        sendTyping: async (channelId, isTyping = true) => {
           try {
-            await apiClient.sendTyping(channelId);
+            await apiClient.sendTyping(channelId, isTyping);
           } catch {
             // non-fatal
           }
         },
-        sendMessage: (chId, text, replyTo) =>
-          runMutation(() => apiClient.sendMessage(chId, text, replyTo).then(() => undefined)),
-        editMessage: (chId, msgId, text) =>
-          runMutation(() => apiClient.editMessage(chId, msgId, text).then(() => undefined)),
-        deleteMessage: (chId, msgId) =>
-          runMutation(() => apiClient.deleteMessage(chId, msgId).then(() => undefined)),
+        sendMessage: async (chId, text, replyTo) => {
+          const me = userRef.current;
+          const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const nowIso = new Date().toISOString();
+          if (me) {
+            const optimisticMsg: ChatMessage = {
+              id: tempId,
+              senderId: me.id,
+              senderName: me.name,
+              senderTitle: me.title,
+              text,
+              timestamp: nowIso,
+              replyTo,
+            };
+            setState((prev) => ({
+              ...prev,
+              channels: prev.channels.map((ch) =>
+                ch.id === chId
+                  ? {
+                      ...ch,
+                      messages: [...ch.messages, optimisticMsg],
+                      lastReadBy: { ...(ch.lastReadBy || {}), [me.id]: nowIso },
+                    }
+                  : ch
+              ),
+            }));
+          }
+          try {
+            const res = await apiClient.sendMessage(chId, text, replyTo);
+            setState((prev) => ({
+              ...prev,
+              channels: prev.channels.map((ch) => {
+                if (ch.id !== chId) return ch;
+                const existsReal = ch.messages.some((m) => m.id === res.message.id);
+                if (existsReal) {
+                  return { ...ch, messages: ch.messages.filter((m) => m.id !== tempId) };
+                }
+                const hasTemp = ch.messages.some((m) => m.id === tempId);
+                return {
+                  ...ch,
+                  messages: hasTemp
+                    ? ch.messages.map((m) => (m.id === tempId ? res.message : m))
+                    : [...ch.messages, res.message],
+                  lastReadBy: me
+                    ? { ...(ch.lastReadBy || {}), [me.id]: res.message.timestamp }
+                    : ch.lastReadBy,
+                };
+              }),
+            }));
+          } catch (err) {
+            // Roll back optimistic bubble on failure
+            setState((prev) => ({
+              ...prev,
+              channels: prev.channels.map((ch) =>
+                ch.id === chId ? { ...ch, messages: ch.messages.filter((m) => m.id !== tempId) } : ch
+              ),
+            }));
+            notify(
+              'Mesaj gönderilemedi',
+              err instanceof Error ? err.message : 'Bağlantınızı kontrol edip tekrar deneyin.',
+              'normal',
+              'danger'
+            );
+            throw err;
+          }
+        },
+        editMessage: async (chId, msgId, text) => {
+          const res = await runAction(() => apiClient.editMessage(chId, msgId, text));
+          setState((prev) => ({
+            ...prev,
+            channels: prev.channels.map((ch) =>
+              ch.id !== chId
+                ? ch
+                : { ...ch, messages: ch.messages.map((m) => (m.id === msgId ? res.message : m)) }
+            ),
+          }));
+        },
+        deleteMessage: async (chId, msgId) => {
+          await runAction(() => apiClient.deleteMessage(chId, msgId));
+          setState((prev) => ({
+            ...prev,
+            channels: prev.channels.map((ch) =>
+              ch.id !== chId ? ch : { ...ch, messages: ch.messages.filter((m) => m.id !== msgId) }
+            ),
+          }));
+        },
         openDirectChannel: (target) =>
           runMutation(() => apiClient.openDirectChannel(target.id).then((r) => r.channel.id)),
         upsertStudents: (students) => runMutation(() => apiClient.upsertStudents(students)),

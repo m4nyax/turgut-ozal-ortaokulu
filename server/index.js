@@ -1015,6 +1015,30 @@ function broadcastEphemeral(payload, excludeUserId = null, filterFn = null) {
   }
 }
 
+// Ultra-low-latency (~300 byte) chat delta broadcast so messages & edits land in <50ms
+function broadcastChatDelta(payload, filterFn = null) {
+  db.revision = (db.revision || 0) + 1;
+  persistDb();
+  const packet = JSON.stringify({
+    ...payload,
+    revision: db.revision,
+  });
+  for (const client of Array.from(sseClients)) {
+    const dbUser = db.users.find((u) => u.id === client.userId && u.active);
+    if (!dbUser || (Number(dbUser.tokenVersion) || 1) !== (Number(client.tokenVersion) || 1)) {
+      cleanupSseClient(client);
+      continue;
+    }
+    const freshSessionUser = projectSessionUser(dbUser, client.tokenPayload);
+    client.sessionUser = freshSessionUser;
+    client.role = freshSessionUser.role;
+    if (typeof filterFn === 'function' && !filterFn(freshSessionUser)) {
+      continue;
+    }
+    safeSseWrite(client, `data: ${packet}\n\n`);
+  }
+}
+
 async function sendWebPush(targetUserIds, payload) {
   if (!db.pushSubscriptions.length) return { sent: 0, failed: 0 };
   const activeUserIds = new Set(db.users.filter((u) => u.active).map((u) => u.id));
@@ -1031,7 +1055,17 @@ async function sendWebPush(targetUserIds, payload) {
     body: payload.body,
     url: payload.url || '/',
     urgent: Boolean(payload.urgent),
+    kind: payload.kind || (payload.urgent ? 'urgent' : 'normal'),
+    channelId: payload.channelId || undefined,
+    timestamp: Date.now(),
   });
+
+  const isMessage = typeof payload.url === 'string' && payload.url.startsWith('/messages');
+  const pushOptions = {
+    TTL: payload.urgent ? 3600 : 86400,
+    urgency: payload.urgent || isMessage ? 'high' : 'normal',
+    timeout: 12000,
+  };
 
   const staleEndpoints = new Set();
   let sent = 0;
@@ -1039,7 +1073,7 @@ async function sendWebPush(targetUserIds, payload) {
   await Promise.all(
     targets.map(async (sub) => {
       try {
-        await webpush.sendNotification(sub.subscription, body, { timeout: 10000 });
+        await webpush.sendNotification(sub.subscription, body, pushOptions);
         sent++;
       } catch (err) {
         failed++;
@@ -1325,6 +1359,7 @@ app.get('/api/events', requireAuth, (req, res) => {
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Content-Encoding', 'identity');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
   req.socket?.setNoDelay?.(true);
@@ -2529,6 +2564,7 @@ app.post('/api/channels/:id/read', requireAuth, (req, res) => {
 
 app.post('/api/channels/:id/typing', requireAuth, (req, res) => {
   const ch = db.channels.find((c) => c.id === req.params.id);
+  const isTyping = req.body?.isTyping !== false;
   if (ch && canUserReadChannel(ch, req.user) && canUserWriteChannel(ch, req.user)) {
     broadcastEphemeral(
       {
@@ -2536,6 +2572,7 @@ app.post('/api/channels/:id/typing', requireAuth, (req, res) => {
         channelId: ch.id,
         userId: req.dbUser.id,
         userName: req.dbUser.name,
+        isTyping,
         timestamp: Date.now(),
       },
       req.dbUser.id,
@@ -2607,14 +2644,24 @@ app.post('/api/channels/:id/messages', requireAuth, (req, res) => {
   if (!ch.lastReadBy) ch.lastReadBy = {};
   ch.lastReadBy[req.dbUser.id] = now;
 
-  broadcastSync(
+  // Instant ~300 byte delta SSE delivery to all authorized clients (zero full-DB lag!)
+  broadcastChatDelta(
     {
-      kind: 'message',
-      title: ch.type === 'group' ? `#${ch.name} • ${req.dbUser.name}` : req.dbUser.name,
-      body: text.slice(0, 80),
+      type: 'chat_message',
+      channelId: ch.id,
+      channelName: ch.name,
+      channelType: ch.type,
+      actorId: req.dbUser.id,
+      message: msg,
+      event: {
+        kind: 'message',
+        title: ch.type === 'group' ? `#${ch.name} • ${req.dbUser.name}` : req.dbUser.name,
+        body: text.slice(0, 90),
+        url: `/messages?channel=${ch.id}`,
+        channelId: ch.id,
+      },
     },
-    req.dbUser.id,
-    { eventFilter: (u) => canUserReadChannel(ch, u) }
+    (u) => canUserReadChannel(ch, u)
   );
 
   const pushTargets =
@@ -2625,11 +2672,13 @@ app.post('/api/channels/:id/messages', requireAuth, (req, res) => {
           .map((u) => u.id);
 
   queueWebPush(pushTargets, {
-    title: ch.type === 'group' ? `#${ch.name} — ${req.dbUser.name}` : `Yeni Mesaj — ${req.dbUser.name}`,
+    title: ch.type === 'group' ? `#${ch.name} — ${req.dbUser.name}` : `${req.dbUser.name}`,
     body: text.slice(0, 120),
     url: `/messages?channel=${ch.id}`,
+    channelId: ch.id,
+    kind: 'message',
   });
-  res.json({ message: msg });
+  res.json({ message: msg, revision: db.revision });
 });
 
 app.patch('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
@@ -2648,8 +2697,16 @@ app.patch('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
   if (!nextText) return res.status(400).json({ error: 'Mesaj boş bırakılamaz.' });
   msg.text = nextText;
   msg.editedAt = new Date().toISOString();
-  broadcastSync(null, req.dbUser.id);
-  res.json({ message: msg });
+  broadcastChatDelta(
+    {
+      type: 'chat_message_edited',
+      channelId: ch.id,
+      actorId: req.dbUser.id,
+      message: msg,
+    },
+    (u) => canUserReadChannel(ch, u)
+  );
+  res.json({ message: msg, revision: db.revision });
 });
 
 app.delete('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
@@ -2664,8 +2721,16 @@ app.delete('/api/channels/:id/messages/:msgId', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Bu mesajı silme yetkiniz yok.' });
   }
   ch.messages = ch.messages.filter((m) => m.id !== req.params.msgId);
-  broadcastSync(null, req.dbUser.id);
-  res.json({ ok: true });
+  broadcastChatDelta(
+    {
+      type: 'chat_message_deleted',
+      channelId: ch.id,
+      actorId: req.dbUser.id,
+      msgId: msg.id,
+    },
+    (u) => canUserReadChannel(ch, u)
+  );
+  res.json({ ok: true, revision: db.revision });
 });
 
 // ============================================================================

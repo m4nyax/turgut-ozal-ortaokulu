@@ -171,6 +171,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [collapsed, setCollapsed] = useState<boolean>(preferences.sidebarDefaultCollapsed);
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
   const [mobileMenuQuery, setMobileMenuQuery] = useState('');
+  const [mobileMenuCat, setMobileMenuCat] = useState<'all' | NavGroupId>('all');
   const [notifOpen, setNotifOpen] = useState(false);
   const [qrVerifyOpen, setQrVerifyOpen] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
@@ -198,18 +199,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     };
   }, []);
 
-  // Smart collapsible sidebar group states (role-aware defaults, persisted)
+  // Calm sidebar: Core 6 routes always visible at top; secondary folders start closed unless active
   const [openGroups, setOpenGroups] = useState<Record<NavGroupId, boolean>>(() => {
     try {
-      const saved = localStorage.getItem('turgutozal_nav_groups_v2');
+      const saved = localStorage.getItem('turgutozal_nav_groups_v3');
       if (saved) return JSON.parse(saved);
     } catch {
       // ignore storage errors
     }
     return {
-      'Günlük Akış': true,
-      'Eğitim & Öğrenci': true,
-      'Okul & Operasyon': true,
+      'Günlük Akış': false,
+      'Eğitim & Öğrenci': false,
+      'Okul & Operasyon': false,
       'Yönetim & Kurullar': false,
     };
   });
@@ -255,7 +256,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setOpenGroups((prev) => {
       const next = { ...prev, [group]: !prev[group] };
       try {
-        localStorage.setItem('turgutozal_nav_groups_v2', JSON.stringify(next));
+        localStorage.setItem('turgutozal_nav_groups_v3', JSON.stringify(next));
       } catch {
         // ignore
       }
@@ -693,26 +694,49 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     canStaffManage,
   ]);
 
-  // Automatically expand the group containing the current route
+  const corePaths = useMemo(
+    () =>
+      currentUser?.role === 'staff'
+        ? ['/', '/messages', '/announcements', '/tasks', '/safety']
+        : ['/', '/messages', '/announcements', '/exams', '/schedule', '/students'],
+    [currentUser?.role]
+  );
+
+  // Automatically expand a secondary folder ONLY if the active route lives inside it
   useEffect(() => {
+    if (corePaths.includes(location.pathname) || location.pathname === '/settings') return;
     const activeItem = navItems.find((i) => i.path === location.pathname);
     if (activeItem) {
       setOpenGroups((prev) => (prev[activeItem.group] ? prev : { ...prev, [activeItem.group]: true }));
     }
-  }, [location.pathname, navItems]);
+  }, [location.pathname, navItems, corePaths]);
 
   if (!currentUser) return null;
 
-  const groupedNav = NAV_GROUP_ORDER.map((group) => {
-    const items = navItems.filter((i) => i.group === group);
+  const coreNavItems = corePaths
+    .map((p) => navItems.find((i) => i.path === p))
+    .filter((i): i is NavItem => Boolean(i));
+
+  const secondaryGroupedNav = NAV_GROUP_ORDER.map((group) => {
+    const items = navItems.filter(
+      (i) => i.group === group && !corePaths.includes(i.path) && i.path !== '/settings'
+    );
     const totalBadge = items.reduce((acc, i) => acc + (i.badge || 0), 0);
     const hasDanger = items.some((i) => i.badge && i.badgeTone === 'danger');
-    return { group, items, totalBadge, hasDanger };
+    const folderLabel =
+      group === 'Günlük Akış'
+        ? 'Rehber'
+        : group === 'Eğitim & Öğrenci'
+        ? 'Eğitim & Destek'
+        : group === 'Okul & Operasyon'
+        ? 'Okul & Operasyon'
+        : 'İdare & Kurullar';
+    return { group, folderLabel, items, totalBadge, hasDanger };
   }).filter((g) => g.items.length > 0);
 
   const pinnedItems = pinnedPaths
     .map((p) => navItems.find((i) => i.path === p))
-    .filter((i): i is NavItem => Boolean(i));
+    .filter((i): i is NavItem => Boolean(i && !corePaths.includes(i.path) && i.path !== '/settings'));
 
   // Ergonomic 4 Primary Mobile Tabs + "Menü" Drawer
   const primaryMobileTabs = [
@@ -723,17 +747,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   ].filter(Boolean);
 
   const normalizedMenuQuery = mobileMenuQuery.trim().toLocaleLowerCase('tr-TR');
-  const mobileGroupedSections = NAV_GROUP_ORDER.map((group) => ({
-    group,
-    items: navItems.filter((item) => {
-      if (item.group !== group || item.path === '/settings') return false;
-      if (!normalizedMenuQuery) return true;
+  const mobileFilteredItems = navItems.filter((item) => {
+    if (item.path === '/settings') return false;
+    if (normalizedMenuQuery) {
       return (
         item.label.toLocaleLowerCase('tr-TR').includes(normalizedMenuQuery) ||
+        item.shortLabel.toLocaleLowerCase('tr-TR').includes(normalizedMenuQuery) ||
         item.subtitle.toLocaleLowerCase('tr-TR').includes(normalizedMenuQuery)
       );
-    }),
-  })).filter((section) => section.items.length > 0);
+    }
+    if (mobileMenuCat !== 'all' && item.group !== mobileMenuCat) return false;
+    return true;
+  });
 
   const pageTitle =
     location.pathname.startsWith('/qr/')
@@ -872,12 +897,58 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             ) : (
               <>
-                {/* Pinned Favorites Strip */}
+                {/* 1. Core Daily Navigation — Always visible, zero visual clutter */}
+                <div className="space-y-0.5">
+                  {coreNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = location.pathname === item.path;
+                    const badgeStyle =
+                      item.badgeTone === 'danger'
+                        ? 'bg-[var(--semantic-danger)] text-white'
+                        : item.badgeTone === 'warning'
+                        ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
+                        : isActive
+                        ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                        : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
+
+                    return (
+                      <NavLink
+                        key={item.path}
+                        to={item.path}
+                        onClick={() => hapticTap('light')}
+                        className={`group relative min-h-[40px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[13px] font-medium transition-colors duration-150 active:scale-[0.98] ${
+                          isActive
+                            ? 'text-[var(--accent-contrast)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="desktop-nav-pill"
+                            transition={{ type: 'spring', stiffness: 480, damping: 35, mass: 0.85 }}
+                            className="absolute inset-0 rounded-2xl bg-[var(--accent-color)] border border-black/15 shadow-[0_6px_18px_-4px_var(--accent-glow),inset_0_1px_0_rgba(255,255,255,0.3)]"
+                          />
+                        )}
+                        <Icon className="w-[17px] h-[17px] relative z-10 shrink-0" />
+                        <span className="relative z-10 truncate flex-1">{item.label}</span>
+                        {item.badge ? (
+                          <span
+                            className={`relative z-10 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full min-w-[20px] text-center ${badgeStyle}`}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+
+                {/* 2. Pinned Favorites Strip (only when user stars a secondary module) */}
                 {pinnedItems.length > 0 && (
-                  <div className="space-y-0.5 pb-1.5 border-b border-[var(--border-glass)]">
+                  <div className="space-y-0.5 pt-2.5 border-t border-[var(--border-glass)]">
                     <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-ink)] flex items-center gap-1.5">
                       <Star className="w-3 h-3 fill-current" />
-                      Sık Kullanılanlar
+                      Sabitlenenler
                     </p>
                     {pinnedItems.map((item) => {
                       const Icon = item.icon;
@@ -886,6 +957,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         <NavLink
                           key={`pin-${item.path}`}
                           to={item.path}
+                          onClick={() => hapticTap('light')}
                           className={`group relative min-h-[38px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[12.5px] font-medium transition-all duration-150 active:scale-[0.98] ${
                             isActive
                               ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-semibold shadow-[0_6px_18px_-4px_var(--accent-glow)]'
@@ -897,8 +969,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           <button
                             type="button"
                             onClick={(e) => togglePinPath(item.path, e)}
-                            title="Sık kullanılanlardan kaldır"
-                            className="opacity-60 hover:opacity-100 p-1 rounded-lg cursor-pointer"
+                            title="Sabitlemeyi kaldır"
+                            className="opacity-65 hover:opacity-100 p-1 rounded-lg cursor-pointer"
                           >
                             <Star className="w-3 h-3 fill-current" />
                           </button>
@@ -908,139 +980,155 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </div>
                 )}
 
-                {/* 4 Smart Collapsible Groups */}
-                {groupedNav.map(({ group, items, totalBadge, hasDanger }) => {
-                  const isOpen = openGroups[group] ?? true;
-                  return (
-                    <div key={group} className="space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleGroup(group)}
-                        className="w-full px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
-                      >
-                        <span className="truncate">{group}</span>
-                        <span className="flex items-center gap-1.5 shrink-0">
-                          {!isOpen && totalBadge > 0 && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
-                                hasDanger
-                                  ? 'bg-[var(--semantic-danger)] text-white'
-                                  : 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                              }`}
-                            >
-                              {totalBadge}
-                            </span>
-                          )}
-                          <ChevronDown
-                            className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                              isOpen ? 'rotate-0' : '-rotate-90'
-                            }`}
-                          />
-                        </span>
-                      </button>
-
-                      <AnimatePresence initial={false}>
-                        {isOpen && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                            className="overflow-hidden"
-                          >
-                            <div className="space-y-0.5 pt-0.5">
-                              {items.map((item) => {
-                                const Icon = item.icon;
-                                const isActive = location.pathname === item.path;
-                                const isPinned = pinnedPaths.includes(item.path);
-                                const badgeStyle =
-                                  item.badgeTone === 'danger'
+                {/* 3. Calm Collapsed-by-Default Secondary Folders */}
+                <div className="pt-2.5 border-t border-[var(--border-glass)] space-y-0.5">
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Diğer Modüller
+                  </p>
+                  {secondaryGroupedNav.map(({ group, folderLabel, items, totalBadge, hasDanger }) => {
+                    const isOpen = openGroups[group] ?? false;
+                    return (
+                      <div key={group} className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(group)}
+                          className="w-full min-h-[34px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+                        >
+                          <span className="truncate">{folderLabel}</span>
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            {!isOpen && totalBadge > 0 && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
+                                  hasDanger
                                     ? 'bg-[var(--semantic-danger)] text-white'
-                                    : item.badgeTone === 'warning'
-                                    ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
-                                    : isActive
-                                    ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
-                                    : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
+                                    : 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                                }`}
+                              >
+                                {totalBadge}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                              {items.length}
+                            </span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 ${
+                                isOpen ? 'rotate-0' : '-rotate-90'
+                              }`}
+                            />
+                          </span>
+                        </button>
 
-                                return (
-                                  <NavLink
-                                    key={item.path}
-                                    to={item.path}
-                                    onClick={() => hapticTap('light')}
-                                    className={`group relative min-h-[40px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[13px] font-medium transition-colors duration-150 active:scale-[0.98] ${
-                                      isActive
-                                        ? 'text-[var(--accent-contrast)] font-semibold'
-                                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                                    }`}
-                                  >
-                                    {isActive && (
-                                      <motion.span
-                                        layoutId="desktop-nav-pill"
-                                        transition={{ type: 'spring', stiffness: 480, damping: 35, mass: 0.85 }}
-                                        className="absolute inset-0 rounded-2xl bg-[var(--accent-color)] border border-black/15 shadow-[0_6px_18px_-4px_var(--accent-glow),inset_0_1px_0_rgba(255,255,255,0.3)]"
-                                      />
-                                    )}
-                                    <Icon className="w-[17px] h-[17px] relative z-10 shrink-0" />
-                                    <span className="relative z-10 truncate flex-1">{item.label}</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => togglePinPath(item.path, e)}
-                                      title={isPinned ? 'Sabitlemeyi kaldır' : 'Sık kullanılanlara ekle'}
-                                      aria-label={isPinned ? 'Sabitlemeyi kaldır' : 'Sık kullanılanlara ekle'}
-                                      className={`relative z-10 p-1 rounded-lg transition-opacity cursor-pointer ${
-                                        isPinned
-                                          ? 'opacity-85 hover:opacity-100'
-                                          : 'opacity-0 group-hover:opacity-65 hover:!opacity-100'
+                        <AnimatePresence initial={false}>
+                          {isOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                              className="overflow-hidden"
+                            >
+                              <div className="space-y-0.5 pl-1.5 pt-0.5 pb-1">
+                                {items.map((item) => {
+                                  const Icon = item.icon;
+                                  const isActive = location.pathname === item.path;
+                                  const isPinned = pinnedPaths.includes(item.path);
+                                  const badgeStyle =
+                                    item.badgeTone === 'danger'
+                                      ? 'bg-[var(--semantic-danger)] text-white'
+                                      : item.badgeTone === 'warning'
+                                      ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
+                                      : isActive
+                                      ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                                      : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
+
+                                  return (
+                                    <NavLink
+                                      key={item.path}
+                                      to={item.path}
+                                      onClick={() => hapticTap('light')}
+                                      className={`group relative min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-2xl text-[12.5px] font-medium transition-colors duration-150 active:scale-[0.98] ${
+                                        isActive
+                                          ? 'text-[var(--accent-contrast)] font-semibold'
+                                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                                       }`}
                                     >
-                                      <Star
-                                        className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`}
-                                      />
-                                    </button>
-                                    {item.badge ? (
-                                      <span
-                                        className={`relative z-10 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full min-w-[20px] text-center ${badgeStyle}`}
+                                      {isActive && (
+                                        <motion.span
+                                          layoutId="desktop-nav-pill"
+                                          transition={{ type: 'spring', stiffness: 480, damping: 35, mass: 0.85 }}
+                                          className="absolute inset-0 rounded-2xl bg-[var(--accent-color)] border border-black/15 shadow-[0_6px_18px_-4px_var(--accent-glow),inset_0_1px_0_rgba(255,255,255,0.3)]"
+                                        />
+                                      )}
+                                      <Icon className="w-4 h-4 relative z-10 shrink-0" />
+                                      <span className="relative z-10 truncate flex-1">{item.label}</span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => togglePinPath(item.path, e)}
+                                        title={isPinned ? 'Sabitlemeyi kaldır' : 'Sık kullanılanlara ekle'}
+                                        aria-label={isPinned ? 'Sabitlemeyi kaldır' : 'Sık kullanılanlara ekle'}
+                                        className={`relative z-10 p-1 rounded-lg transition-opacity cursor-pointer ${
+                                          isPinned
+                                            ? 'opacity-85 hover:opacity-100'
+                                            : 'opacity-0 group-hover:opacity-65 hover:!opacity-100'
+                                        }`}
                                       >
-                                        {item.badge}
-                                      </span>
-                                    ) : null}
-                                  </NavLink>
-                                );
-                              })}
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  );
-                })}
+                                        <Star
+                                          className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`}
+                                        />
+                                      </button>
+                                      {item.badge ? (
+                                        <span
+                                          className={`relative z-10 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full min-w-[20px] text-center ${badgeStyle}`}
+                                        >
+                                          {item.badge}
+                                        </span>
+                                      ) : null}
+                                    </NavLink>
+                                  );
+                                })}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })}
+                </div>
 
-                {/* Dedicated External Screens (Open cleanly in a new tab) */}
-                <div className="pt-2 border-t border-[var(--border-glass)] space-y-1">
-                  <p className="px-3 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Harici Ekranlar
-                  </p>
-                  <div className="grid grid-cols-2 gap-1.5 px-1">
-                    {EXTERNAL_SCREENS.map((ext) => {
-                      const ExtIcon = ext.icon;
-                      return (
-                        <a
-                          key={ext.href}
-                          href={ext.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={ext.subtitle}
-                          className="flex items-center justify-between gap-1 px-2.5 py-2 rounded-xl glass-pill text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] active:scale-[0.97] transition-all"
-                        >
-                          <span className="inline-flex items-center gap-1.5 truncate">
-                            <ExtIcon className="w-3.5 h-3.5 shrink-0 text-[var(--accent-ink)]" />
-                            <span className="truncate">{ext.label.replace('Canlı ', '')}</span>
-                          </span>
-                          <ExternalLink className="w-2.5 h-2.5 opacity-60 shrink-0" />
-                        </a>
-                      );
-                    })}
-                  </div>
+                {/* 4. Compact Utility Strip (TV Pano • Veli • Ayarlar) */}
+                <div className="pt-2.5 border-t border-[var(--border-glass)] grid grid-cols-3 gap-1.5 px-0.5">
+                  {EXTERNAL_SCREENS.map((ext) => {
+                    const ExtIcon = ext.icon;
+                    return (
+                      <a
+                        key={ext.href}
+                        href={ext.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`${ext.label} — ${ext.subtitle} (Yeni Sekme)`}
+                        className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl glass-pill text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] active:scale-[0.96] transition-all"
+                      >
+                        <ExtIcon className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                        <span className="truncate max-w-full">
+                          {ext.href.includes('tv') ? 'TV Pano' : 'Veli'}
+                        </span>
+                      </a>
+                    );
+                  })}
+                  <NavLink
+                    to="/settings"
+                    onClick={() => hapticTap('light')}
+                    className={({ isActive }) =>
+                      `flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-[10px] font-semibold active:scale-[0.96] transition-all ${
+                        isActive
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] shadow-sm'
+                          : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                      }`
+                    }
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Ayarlar</span>
+                  </NavLink>
                 </div>
               </>
             )}
@@ -1449,8 +1537,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
               </div>
 
-              <div className="px-5 pb-8 pt-2 overflow-y-auto overscroll-contain touch-pan-y space-y-5">
-                {/* Instant In-Sheet Module Filter */}
+              <div className="px-4 pb-7 pt-1.5 overflow-y-auto overscroll-contain touch-pan-y space-y-4">
+                {/* Instant In-Sheet Module Search */}
                 <div className="relative">
                   <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1458,7 +1546,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     value={mobileMenuQuery}
                     onChange={(e) => setMobileMenuQuery(e.target.value)}
                     placeholder="Modül veya ekran ara..."
-                    className="w-full min-h-[42px] pl-10 pr-9 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)]"
+                    className="w-full min-h-[40px] pl-10 pr-9 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                   {mobileMenuQuery && (
                     <button
@@ -1472,189 +1560,201 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   )}
                 </div>
 
-                {/* Categorized iOS App Library Sections */}
-                {mobileGroupedSections.length === 0 ? (
+                {/* Compact Category Filter Pills */}
+                {!normalizedMenuQuery && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+                    {(
+                      [
+                        { id: 'all', label: 'Tümü' },
+                        { id: 'Günlük Akış', label: 'Günlük' },
+                        { id: 'Eğitim & Öğrenci', label: 'Eğitim' },
+                        { id: 'Okul & Operasyon', label: 'Operasyon' },
+                        { id: 'Yönetim & Kurullar', label: 'İdare' },
+                      ] as const
+                    ).map((cat) => {
+                      const active = mobileMenuCat === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            hapticTap('light');
+                            setMobileMenuCat(cat.id);
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer active:scale-[0.96] ${
+                            active
+                              ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] shadow-sm'
+                              : 'bg-[var(--surface-subtle)] border border-[var(--border-glass)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Clean 3-Column iOS App-Library Grid */}
+                {mobileFilteredItems.length === 0 ? (
                   <div className="py-6 text-center text-xs text-[var(--text-secondary)]">
                     “{mobileMenuQuery}” ile eşleşen bir ekran bulunamadı.
                   </div>
                 ) : (
-                  mobileGroupedSections.map(({ group, items }) => (
-                    <div key={group} className="space-y-2">
-                      <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                        {group}
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        {items.map((item) => {
-                          const Icon = item.icon;
-                          const active = location.pathname === item.path;
-                          return (
-                            <button
-                              key={item.path}
-                              type="button"
-                              onClick={() => {
-                                navigate(item.path);
-                                setMoreDrawerOpen(false);
-                              }}
-                              className={`min-h-[64px] flex items-start gap-2.5 p-3 rounded-2xl border text-left active:scale-[0.97] cursor-pointer transition-transform ${
-                                active
-                                  ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10'
-                                  : 'glass-pill text-[var(--text-primary)]'
+                  <div className="grid grid-cols-3 gap-2">
+                    {mobileFilteredItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = location.pathname === item.path;
+                      return (
+                        <button
+                          key={item.path}
+                          type="button"
+                          onClick={() => {
+                            hapticTap('light');
+                            navigate(item.path);
+                            setMoreDrawerOpen(false);
+                          }}
+                          className={`relative flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl border text-center active:scale-[0.95] cursor-pointer transition-transform ${
+                            active
+                              ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 shadow-[0_6px_16px_-4px_var(--accent-glow)]'
+                              : 'glass-pill text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {item.badge ? (
+                            <span
+                              className={`absolute top-2 right-2 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums leading-none ${
+                                item.badgeTone === 'danger'
+                                  ? 'bg-[var(--semantic-danger)] text-white'
+                                  : active
+                                  ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                                  : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
                               }`}
                             >
-                              <span
-                                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                                  active
-                                    ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
-                                    : item.tintClass || 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
-                                }`}
-                              >
-                                <Icon className="w-4 h-4" />
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-center justify-between gap-1">
-                                  <span className="text-xs font-bold truncate">{item.shortLabel}</span>
-                                  {item.badge ? (
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums shrink-0 ${
-                                        item.badgeTone === 'danger'
-                                          ? 'bg-[var(--semantic-danger)] text-white'
-                                          : active
-                                          ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
-                                          : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
-                                      }`}
-                                    >
-                                      {item.badge}
-                                    </span>
-                                  ) : null}
-                                </span>
-                                <span
-                                  className={`block text-[10px] leading-snug line-clamp-1 mt-0.5 ${
-                                    active ? 'opacity-80' : 'text-[var(--text-secondary)]'
-                                  }`}
-                                >
-                                  {item.subtitle}
-                                </span>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))
-                )}
-
-                {/* External Screens Launch Strip */}
-                {!normalizedMenuQuery && (
-                  <div className="space-y-2">
-                    <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Harici Ekranlar (Yeni Sekme)
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {EXTERNAL_SCREENS.map((ext) => {
-                        const ExtIcon = ext.icon;
-                        return (
-                          <a
-                            key={ext.href}
-                            href={ext.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => setMoreDrawerOpen(false)}
-                            className="min-h-[56px] flex items-center justify-between gap-2 p-3 rounded-2xl border glass-pill text-[var(--text-primary)] active:scale-[0.97] transition-transform"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
-                                <ExtIcon className="w-4 h-4" />
-                              </span>
-                              <span className="min-w-0">
-                                <span className="block text-xs font-bold truncate">{ext.label}</span>
-                                <span className="block text-[10px] text-[var(--text-secondary)] truncate">
-                                  {ext.subtitle}
-                                </span>
-                              </span>
+                              {item.badge}
                             </span>
-                            <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                          </a>
-                        );
-                      })}
-                    </div>
+                          ) : null}
+                          <span
+                            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                              active
+                                ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                                : item.tintClass || 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
+                            }`}
+                          >
+                            <Icon className="w-5 h-5" />
+                          </span>
+                          <span className="text-[11px] font-bold leading-tight truncate max-w-full">
+                            {item.shortLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
-                {/* Settings + Guide */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreDrawerOpen(false);
-                      setOnboardingOpen(true);
-                    }}
-                    className="col-span-2 min-h-[46px] flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border glass-pill text-[var(--text-primary)] text-left active:scale-[0.98] cursor-pointer transition-transform"
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
+                {/* Compact External Screens Row */}
+                {!normalizedMenuQuery && (
+                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[var(--border-glass)]">
+                    {EXTERNAL_SCREENS.map((ext) => {
+                      const ExtIcon = ext.icon;
+                      return (
+                        <a
+                          key={ext.href}
+                          href={ext.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setMoreDrawerOpen(false)}
+                          className="min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border glass-pill text-[var(--text-primary)] active:scale-[0.97] transition-transform"
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <ExtIcon className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                            <span className="text-xs font-bold truncate">
+                              {ext.href.includes('tv') ? 'TV Pano' : 'Veli Portalı'}
+                            </span>
+                          </span>
+                          <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Sleek Utility Actions */}
+                <div className="space-y-2 pt-1 border-t border-[var(--border-glass)]">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        setMoreDrawerOpen(false);
+                        setQrVerifyOpen(true);
+                      }}
+                      className="min-h-[44px] flex items-center justify-center gap-2 px-3 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] font-bold text-xs active:scale-[0.97] cursor-pointer transition-transform shadow-sm"
+                    >
+                      <QrCode className="w-4 h-4 shrink-0" />
+                      <span>QR Okut</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        setMoreDrawerOpen(false);
+                        setOnboardingOpen(true);
+                      }}
+                      className="min-h-[44px] flex items-center justify-center gap-2 px-3 rounded-2xl border glass-pill text-[var(--text-primary)] font-semibold text-xs active:scale-[0.97] cursor-pointer transition-transform"
+                    >
                       <Sparkles className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
-                      <span className="text-xs font-semibold">Uygulama Kullanım Rehberi</span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigate('/settings');
-                      setMoreDrawerOpen(false);
-                    }}
-                    className={`col-span-2 min-h-[48px] flex items-center justify-between gap-2 p-3.5 rounded-2xl border text-left active:scale-[0.98] cursor-pointer transition-transform ${
-                      location.pathname === '/settings'
-                        ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 font-bold'
-                        : 'glass-pill text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Settings className="w-4 h-4 shrink-0" />
-                      <span className="text-xs font-semibold">
-                        Ayarlar, Görünüm & Bildirim Tercihleri
+                      <span>Rehber</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        navigate('/settings');
+                        setMoreDrawerOpen(false);
+                      }}
+                      className={`col-span-2 min-h-[44px] flex items-center justify-between gap-2 px-3.5 rounded-2xl border text-left active:scale-[0.98] cursor-pointer transition-transform ${
+                        location.pathname === '/settings'
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/10 font-bold'
+                          : 'glass-pill text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Settings className="w-4 h-4 shrink-0" />
+                        <span className="text-xs font-semibold">
+                          Ayarlar, Görünüm & Bildirimler
+                        </span>
                       </span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
-                  </button>
-                </div>
+                      <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
+                    </button>
+                  </div>
 
-                <div className="space-y-2 border-t border-[var(--border-glass)] pt-4">
-                  <GlassButton
-                    variant="primary"
-                    className="w-full"
-                    onClick={() => {
-                      setMoreDrawerOpen(false);
-                      setQrVerifyOpen(true);
-                    }}
-                  >
-                    <QrCode className="w-4 h-4" />
-                    QR Kod Okut / İşlem Onayla
-                  </GlassButton>
-                  {currentUser.isSuperAdmin && (
+                  <div className={`grid gap-2 ${currentUser.isSuperAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    {currentUser.isSuperAdmin && (
+                      <GlassButton
+                        variant="secondary"
+                        size="sm"
+                        className="w-full"
+                        onClick={() => {
+                          setMoreDrawerOpen(false);
+                          openAdminRoleSelector();
+                        }}
+                      >
+                        <UsersRound className="w-4 h-4" />
+                        Görev Değiştir
+                      </GlassButton>
+                    )}
                     <GlassButton
-                      variant="secondary"
+                      variant="danger"
+                      size="sm"
                       className="w-full"
                       onClick={() => {
                         setMoreDrawerOpen(false);
-                        openAdminRoleSelector();
+                        logout();
                       }}
                     >
-                      <UsersRound className="w-4 h-4" />
-                      Görev Görünümünü Değiştir
+                      <LogOut className="w-4 h-4" />
+                      Çıkış Yap
                     </GlassButton>
-                  )}
-                  <GlassButton
-                    variant="danger"
-                    className="w-full"
-                    onClick={() => {
-                      setMoreDrawerOpen(false);
-                      logout();
-                    }}
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Oturumu Kapat
-                  </GlassButton>
+                  </div>
                 </div>
               </div>
             </motion.div>
@@ -1826,7 +1926,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 48, scale: 0.94 }}
                 transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                className={`pointer-events-auto glass-panel-strong rounded-2xl px-3.5 py-3 border-l-4 ${tone.border} flex items-start justify-between gap-2.5 cursor-grab active:cursor-grabbing`}
+                onClick={() => {
+                  if (t.url) {
+                    hapticTap('light');
+                    navigate(t.url);
+                    dismissToast(t.id);
+                  }
+                }}
+                className={`pointer-events-auto glass-panel-strong rounded-2xl px-3.5 py-3 border-l-4 ${tone.border} flex items-start justify-between gap-2.5 ${
+                  t.url ? 'cursor-pointer hover:brightness-105' : 'cursor-grab active:cursor-grabbing'
+                }`}
               >
                 <div className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${tone.iconBg}`}>
                   <ToastIcon className="w-3.5 h-3.5" />
@@ -1834,14 +1943,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-[var(--text-primary)] leading-snug">{t.title}</p>
                   {t.description && (
-                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-snug line-clamp-2">
                       {t.description}
                     </p>
+                  )}
+                  {t.url && (
+                    <span className="inline-block mt-1 text-[10px] font-bold text-[var(--accent-ink)]">
+                      Açmak için dokun →
+                    </span>
                   )}
                 </div>
                 <button
                   type="button"
-                  onClick={() => dismissToast(t.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissToast(t.id);
+                  }}
                   aria-label="Bildirimi Kapat"
                   className="w-7 h-7 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer shrink-0 transition-colors"
                 >

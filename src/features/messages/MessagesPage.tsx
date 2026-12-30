@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowDown,
   ArrowLeft,
   Check,
+  CheckCheck,
+  Clock,
   Copy,
   CornerUpLeft,
   Edit3,
@@ -14,8 +17,10 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Search,
   Send,
   Settings2,
+  Sparkles,
   Trash2,
   UserPlus,
   X,
@@ -31,6 +36,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { ChatMessage, ChatMessageReply, MessageChannel, UserRole } from '@/types';
 import { formatMessageDayLabel, formatTimeClock, getDayKeyFromIso } from '@/utils/format';
+import { hapticTap } from '@/utils/haptics';
 import { getRoleLabel } from '@/utils/rbac';
 
 const ROLE_OPTIONS: { role: UserRole; label: string }[] = [
@@ -39,12 +45,14 @@ const ROLE_OPTIONS: { role: UserRole; label: string }[] = [
   { role: 'staff', label: 'Destek Personeli' },
 ];
 
+const QUICK_REPLIES = ['Tamam 👍', 'Anlaşıldı', 'İlgileniyorum', 'Teşekkürler', 'Müsaitim'];
 const EDIT_WINDOW_SEC = 30;
 
 export const MessagesPage: React.FC = () => {
   const {
     state,
     currentUser,
+    sseConnected,
     typingUsersByChannel,
     createChannel,
     updateChannel,
@@ -66,6 +74,10 @@ export const MessagesPage: React.FC = () => {
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [contextMsg, setContextMsg] = useState<ChatMessage | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [channelQuery, setChannelQuery] = useState('');
+  const [channelFilter, setChannelFilter] = useState<'all' | 'group' | 'direct'>('all');
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   // New Direct Chat picker modal
   const [directModalOpen, setDirectModalOpen] = useState(false);
@@ -84,6 +96,24 @@ export const MessagesPage: React.FC = () => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+  const typingStopTimerRef = useRef<number | null>(null);
+  const activeTypingChannelRef = useRef<string | null>(null);
+
+  const stopTypingNow = useCallback(
+    (chId?: string | null) => {
+      if (typingStopTimerRef.current) {
+        window.clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+      const targetId = chId || activeTypingChannelRef.current;
+      if (targetId && activeTypingChannelRef.current === targetId) {
+        activeTypingChannelRef.current = null;
+        lastTypingSentRef.current = 0;
+        void sendTyping(targetId, false);
+      }
+    },
+    [sendTyping]
+  );
 
   useEffect(() => {
     return () => {
@@ -91,8 +121,9 @@ export const MessagesPage: React.FC = () => {
         window.clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
       }
+      stopTypingNow();
     };
-  }, []);
+  }, [stopTypingNow]);
 
   const isPrincipal = Boolean(
     currentUser &&
@@ -116,7 +147,7 @@ export const MessagesPage: React.FC = () => {
 
   const visibleChannels = useMemo(() => {
     if (!currentUser) return [];
-    return state.channels.filter((c) => {
+    const allowed = state.channels.filter((c) => {
       if (c.type === 'direct') return c.participantIds.includes(currentUser.id);
       if (isPrincipal) return true;
       const readRoles =
@@ -124,6 +155,15 @@ export const MessagesPage: React.FC = () => {
           ? c.readRoles
           : (['principal', 'admin', 'teacher', 'staff'] as UserRole[]);
       return readRoles.includes(currentUser.role);
+    });
+    // Sort most recently active conversations to top (Telegram/WhatsApp order)
+    return [...allowed].sort((a, b) => {
+      const aLast = a.messages[a.messages.length - 1]?.timestamp;
+      const bLast = b.messages[b.messages.length - 1]?.timestamp;
+      if (aLast && bLast) return bLast.localeCompare(aLast);
+      if (aLast) return -1;
+      if (bLast) return 1;
+      return a.name.localeCompare(b.name, 'tr-TR');
     });
   }, [state.channels, currentUser, isPrincipal]);
 
@@ -136,7 +176,7 @@ export const MessagesPage: React.FC = () => {
     }
   }, [searchParams]);
 
-  // Live 1s ticker ONLY while context menu or inline edit is open (for 30-second edit countdown!)
+  // Live 500ms ticker ONLY while context menu or inline edit is open (for 30-second edit countdown!)
   useEffect(() => {
     if (!contextMsg && !editingMsg) return;
     setNowTick(Date.now());
@@ -156,34 +196,55 @@ export const MessagesPage: React.FC = () => {
   }, [activeChannel?.id, activeChannel?.messages.length, currentUser?.id, markChannelRead]);
 
   const messagesListRef = useRef<HTMLDivElement>(null);
+  const activeTyping = activeChannel ? typingUsersByChannel[activeChannel.id] || [] : [];
+
+  const scrollChatToBottom = useCallback((instant = false) => {
+    const el = messagesListRef.current;
+    if (el) {
+      if (instant) {
+        el.scrollTop = el.scrollHeight;
+      } else {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      }
+    } else {
+      bottomRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
+    }
+    setShowScrollBottom(false);
+  }, []);
 
   useEffect(() => {
-    const scrollToBottom = (instant: boolean) => {
-      const el = messagesListRef.current;
-      if (el) {
-        if (instant) {
-          el.scrollTop = el.scrollHeight;
-        } else {
-          el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-        }
-      } else {
-        bottomRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
-      }
-    };
-    const raf = window.requestAnimationFrame(() => scrollToBottom(true));
-    const timer = window.setTimeout(() => scrollToBottom(false), 80);
+    const raf = window.requestAnimationFrame(() => scrollChatToBottom(true));
+    const timer = window.setTimeout(() => scrollChatToBottom(false), 75);
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(timer);
     };
-  }, [activeChannel?.id, activeChannel?.messages.length, mobileShowChat]);
+  }, [activeChannel?.id, activeChannel?.messages.length, activeTyping.length, mobileShowChat, scrollChatToBottom]);
 
-  // Reset reply/edit when switching channels
+  // Reset reply/edit/typing when switching channels & publish active channel for smart toast suppression
   useEffect(() => {
+    stopTypingNow();
     setReplyTo(null);
     setEditingMsg(null);
     setContextMsg(null);
-  }, [activeChannel?.id]);
+    setShowQuickReplies(false);
+    try {
+      if (activeChannel?.id) {
+        sessionStorage.setItem('too_active_chat_channel', activeChannel.id);
+      } else {
+        sessionStorage.removeItem('too_active_chat_channel');
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return () => {
+      try {
+        sessionStorage.removeItem('too_active_chat_channel');
+      } catch {
+        // ignore
+      }
+    };
+  }, [activeChannel?.id, stopTypingNow]);
 
   if (!currentUser) return null;
 
@@ -206,6 +267,17 @@ export const MessagesPage: React.FC = () => {
     }
     return { title: ch.name, subtitle: ch.description, initials: 'K' };
   };
+
+  const filteredChannels = visibleChannels.filter((ch) => {
+    if (channelFilter !== 'all' && ch.type !== channelFilter) return false;
+    const q = channelQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return true;
+    const disp = getChannelDisplay(ch);
+    return (
+      disp.title.toLocaleLowerCase('tr-TR').includes(q) ||
+      disp.subtitle.toLocaleLowerCase('tr-TR').includes(q)
+    );
+  });
 
   const getUnreadCount = (ch: MessageChannel): number => {
     if (ch.messages.length === 0) return 0;
@@ -235,12 +307,21 @@ export const MessagesPage: React.FC = () => {
 
   const handleInputChange = (val: string) => {
     setText(val);
-    if (!activeChannel || !val.trim() || editingMsg) return;
-    const now = Date.now();
-    if (now - lastTypingSentRef.current > 2200) {
-      lastTypingSentRef.current = now;
-      void sendTyping(activeChannel.id);
+    if (!activeChannel || editingMsg) return;
+    if (!val.trim()) {
+      stopTypingNow(activeChannel.id);
+      return;
     }
+    const now = Date.now();
+    activeTypingChannelRef.current = activeChannel.id;
+    if (now - lastTypingSentRef.current > 1400) {
+      lastTypingSentRef.current = now;
+      void sendTyping(activeChannel.id, true);
+    }
+    if (typingStopTimerRef.current) window.clearTimeout(typingStopTimerRef.current);
+    typingStopTimerRef.current = window.setTimeout(() => {
+      stopTypingNow(activeChannel.id);
+    }, 2800);
   };
 
   const handleSendOrEdit = async (e: React.FormEvent) => {
@@ -256,8 +337,9 @@ export const MessagesPage: React.FC = () => {
         setText('');
         return;
       }
+      const nextText = text.trim();
       try {
-        await editMessage(activeChannel.id, editingMsg.id, text.trim());
+        await editMessage(activeChannel.id, editingMsg.id, nextText);
         setEditingMsg(null);
         setText('');
         notify('Mesaj düzeltildi', undefined, 'normal', 'success');
@@ -269,12 +351,30 @@ export const MessagesPage: React.FC = () => {
 
     const payloadText = text.trim();
     const payloadReply = replyTo || undefined;
+    stopTypingNow(activeChannel.id);
+    // 0ms instant composer reset (optimistic bubble appears immediately!)
+    setText('');
+    setReplyTo(null);
+    setShowQuickReplies(false);
+    hapticTap('light');
     try {
       await sendMessage(activeChannel.id, payloadText, payloadReply);
-      setText('');
+    } catch {
+      // Restore draft if offline/failed so user never loses typed text
+      setText(payloadText);
+      if (payloadReply) setReplyTo(payloadReply);
+    }
+  };
+
+  const handleQuickReplySend = async (phrase: string) => {
+    if (!activeChannel || !canWriteToChannel(activeChannel)) return;
+    setShowQuickReplies(false);
+    hapticTap('light');
+    try {
+      await sendMessage(activeChannel.id, phrase, replyTo || undefined);
       setReplyTo(null);
     } catch {
-      // preserve draft & replyTo so user can retry without losing typed message
+      // handled by context
     }
   };
 
@@ -393,7 +493,6 @@ export const MessagesPage: React.FC = () => {
     setSearchParams({}, { replace: true });
   };
 
-  const activeTyping = activeChannel ? typingUsersByChannel[activeChannel.id] || [] : [];
   const writable = canWriteToChannel(activeChannel);
 
   const contextRemainingSec = contextMsg
@@ -421,15 +520,32 @@ export const MessagesPage: React.FC = () => {
   return (
     <>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start lg:items-stretch">
-        {/* MODERN COMPACT CHANNEL LIST (Zero Giant Empty Whitespace on Mobile!) */}
+        {/* TELEGRAM-GRADE COMPACT CHANNEL LIST WITH INSTANT SEARCH & FILTER */}
         <GlassCard
           className={`lg:col-span-4 flex flex-col p-3 sm:p-4 lg:h-[calc(100dvh-9.5rem)] overflow-hidden ${
             mobileShowChat ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-[var(--border-glass)] shrink-0">
+          <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--border-glass)] shrink-0">
             <div className="min-w-0">
-              <h3 className="text-sm font-extrabold whitespace-nowrap">Mesaj Kanalları</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-extrabold whitespace-nowrap">Sohbetler</h3>
+                <span
+                  title={sseConnected ? 'Anlık mesajlaşma aktif' : 'Yeniden bağlanıyor...'}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                    sseConnected
+                      ? 'bg-emerald-500/15 text-emerald-500'
+                      : 'bg-amber-500/15 text-amber-500'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                    }`}
+                  />
+                  {sseConnected ? 'Canlı' : 'Bağlanıyor'}
+                </span>
+              </div>
               <p className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
                 {visibleChannels.length} aktif sohbet
               </p>
@@ -460,20 +576,71 @@ export const MessagesPage: React.FC = () => {
             </div>
           </div>
 
-          {visibleChannels.length === 0 ? (
+          {/* Search + Type Filter Pills */}
+          <div className="space-y-2 pb-2.5 shrink-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={channelQuery}
+                onChange={(e) => setChannelQuery(e.target.value)}
+                placeholder="Kanal veya kişi ara..."
+                className="w-full min-h-[38px] pl-9 pr-8 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)]"
+              />
+              {channelQuery && (
+                <button
+                  type="button"
+                  onClick={() => setChannelQuery('')}
+                  aria-label="Temizle"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-glass)]">
+              {(
+                [
+                  ['all', 'Tümü'],
+                  ['group', 'Kanallar'],
+                  ['direct', 'Kişiler'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    hapticTap('light');
+                    setChannelFilter(id);
+                  }}
+                  className={`min-h-[30px] rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    channelFilter === id
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredChannels.length === 0 ? (
             <div className="py-10 text-center space-y-3">
               <MessageSquare className="w-8 h-8 mx-auto text-[var(--text-muted)]" />
               <p className="text-xs text-[var(--text-secondary)]">
-                Henüz açık bir mesaj kanalınız bulunmuyor.
+                {channelQuery ? 'Aramanızla eşleşen sohbet bulunamadı.' : 'Henüz açık bir mesaj kanalınız bulunmuyor.'}
               </p>
-              <GlassButton size="sm" variant="primary" onClick={() => setDirectModalOpen(true)}>
-                <UserPlus className="w-3.5 h-3.5" />
-                Yeni Mesaj Başlat
-              </GlassButton>
+              {!channelQuery && (
+                <GlassButton size="sm" variant="primary" onClick={() => setDirectModalOpen(true)}>
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Yeni Mesaj Başlat
+                </GlassButton>
+              )}
             </div>
           ) : (
-            <div className="space-y-1.5 overflow-y-auto lg:flex-1">
-              {visibleChannels.map((ch) => {
+            <div className="space-y-1.5 overflow-y-auto lg:flex-1 pr-0.5">
+              {filteredChannels.map((ch) => {
                 const selected = activeChannel?.id === ch.id;
                 const lastMsg = ch.messages[ch.messages.length - 1];
                 const display = getChannelDisplay(ch);
@@ -486,10 +653,11 @@ export const MessagesPage: React.FC = () => {
                     key={ch.id}
                     type="button"
                     onClick={() => {
+                      hapticTap('light');
                       setSearchParams({ channel: ch.id });
                       setMobileShowChat(true);
                     }}
-                    className={`w-full text-left p-2.5 sm:p-3 rounded-2xl border transition-all active:scale-[0.99] cursor-pointer flex items-center gap-3 ${
+                    className={`w-full text-left p-2.5 sm:p-3 rounded-2xl border transition-all active:scale-[0.985] cursor-pointer flex items-center gap-3 ${
                       selected
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/20 dark:border-white/25 shadow-[0_6px_20px_-6px_var(--accent-glow)]'
                         : 'bg-[var(--surface-subtle)] border-[var(--border-glass)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]'
@@ -535,11 +703,16 @@ export const MessagesPage: React.FC = () => {
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         {chTyping.length > 0 ? (
                           <span
-                            className={`text-[11px] font-semibold truncate ${
-                              selected ? 'opacity-90' : 'text-[var(--accent-ink)]'
+                            className={`text-[11px] font-bold truncate inline-flex items-center gap-1 ${
+                              selected ? 'opacity-95' : 'text-[var(--accent-ink)]'
                             }`}
                           >
-                            {chTyping[0].userName.split(' ')[0]} yazıyor...
+                            <span>{chTyping[0].userName.split(' ')[0]} yazıyor</span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <span className="typing-dot" />
+                              <span className="typing-dot" />
+                              <span className="typing-dot" />
+                            </span>
                           </span>
                         ) : (
                           <p
@@ -580,16 +753,17 @@ export const MessagesPage: React.FC = () => {
         {/* ACTIVE CHAT CONVERSATION PANEL */}
         {activeChannel ? (
           <GlassCard
-            className={`lg:col-span-8 flex flex-col p-0 overflow-hidden h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-0 ${
+            className={`lg:col-span-8 relative flex flex-col !p-0 overflow-hidden h-[calc(100dvh-12.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-0 ${
               mobileShowChat ? 'flex' : 'hidden lg:flex'
             }`}
           >
             {/* Chat Header */}
-            <div className="px-3.5 sm:px-4 py-3 border-b border-[var(--border-glass)] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3.5 sm:px-4 py-3 border-b border-[var(--border-glass)] flex items-center justify-between gap-2 shrink-0 bg-[var(--surface-card)]">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => {
+                    hapticTap('light');
                     setMobileShowChat(false);
                     setSearchParams({}, { replace: true });
                   }}
@@ -615,7 +789,7 @@ export const MessagesPage: React.FC = () => {
                     )}
                   </div>
                   {activeTyping.length > 0 ? (
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent-ink)]">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-ink)]">
                       <span>
                         {activeTyping.map((t) => t.userName.split(' ')[0]).join(', ')} yazıyor
                       </span>
@@ -639,7 +813,7 @@ export const MessagesPage: React.FC = () => {
                     type="button"
                     onClick={() => openEditChannelModal(activeChannel)}
                     title="Kanal Okuma ve Yazma Yetkilerini Yönet"
-                    className="min-h-[40px] px-3 rounded-2xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold inline-flex items-center gap-1.5 active:scale-[0.97] cursor-pointer"
+                    className="elite-btn min-h-[40px] px-3 rounded-2xl glass-pill hover:bg-[var(--surface-hover)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Settings2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                     <span className="hidden sm:inline">Kanal Yetkileri</span>
@@ -648,158 +822,255 @@ export const MessagesPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Messages Stream with Date Separators & Reliable Auto-Scroll */}
+            {/* Messages Stream with Smart Clustering, Date Separators & Live In-Stream Typing Bubble */}
             <div
               ref={messagesListRef}
-              className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-4 space-y-2.5 overscroll-contain"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                setShowScrollBottom(distFromBottom > 180);
+              }}
+              className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-4 space-y-1.5 overscroll-contain relative"
             >
               {activeChannel.messages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center gap-2 px-4">
-                  <div className="w-12 h-12 rounded-full glass-pill flex items-center justify-center text-[var(--text-muted)]">
-                    <MessageSquare className="w-5 h-5" />
+                <div className="h-full flex flex-col items-center justify-center text-center gap-2.5 px-4">
+                  <div className="w-14 h-14 rounded-3xl bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-ink)]">
+                    <MessageSquare className="w-6 h-6" />
                   </div>
-                  <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  <p className="text-sm font-bold text-[var(--text-primary)]">
                     Bu kanalda henüz mesaj yok
                   </p>
-                  <p className="text-[11px] text-[var(--text-secondary)] max-w-xs">
+                  <p className="text-xs text-[var(--text-secondary)] max-w-xs leading-relaxed">
                     {writable
-                      ? 'İlk mesajı gönderin. Mesajlara basılı tutarak yanıtlayabilir veya 30 sn içinde düzeltebilirsiniz.'
+                      ? 'İlk mesajı gönderin. Mesajlara basılı tutarak yanıtlayabilir, kopyalayabilir veya 30 sn içinde düzeltebilirsiniz.'
                       : 'Bu kanal salt-okunur duyuru kanalı olarak yapılandırılmıştır.'}
                   </p>
                 </div>
               ) : (
                 activeChannel.messages.map((msg, idx) => {
                   const mine = msg.senderId === currentUser.id;
+                  const isPending = msg.id.startsWith('temp-');
                   const prevMsg = idx > 0 ? activeChannel.messages[idx - 1] : null;
+                  const nextMsg =
+                    idx < activeChannel.messages.length - 1 ? activeChannel.messages[idx + 1] : null;
                   const showDateSep =
                     !prevMsg ||
                     getDayKeyFromIso(prevMsg.timestamp) !== getDayKeyFromIso(msg.timestamp);
+                  const clusteredWithPrev =
+                    !showDateSep &&
+                    Boolean(prevMsg) &&
+                    prevMsg!.senderId === msg.senderId &&
+                    Math.abs(
+                      new Date(msg.timestamp).getTime() - new Date(prevMsg!.timestamp).getTime()
+                    ) < 180000;
+                  const clusteredWithNext =
+                    Boolean(nextMsg) &&
+                    getDayKeyFromIso(nextMsg!.timestamp) === getDayKeyFromIso(msg.timestamp) &&
+                    nextMsg!.senderId === msg.senderId &&
+                    Math.abs(
+                      new Date(nextMsg!.timestamp).getTime() - new Date(msg.timestamp).getTime()
+                    ) < 180000;
+
+                  const bubbleRadius = mine
+                    ? clusteredWithPrev && clusteredWithNext
+                      ? 'rounded-2xl rounded-r-md'
+                      : clusteredWithPrev
+                      ? 'rounded-2xl rounded-tr-md rounded-br-md'
+                      : clusteredWithNext
+                      ? 'rounded-2xl rounded-br-md'
+                      : 'rounded-2xl rounded-br-sm'
+                    : clusteredWithPrev && clusteredWithNext
+                    ? 'rounded-2xl rounded-l-md'
+                    : clusteredWithPrev
+                    ? 'rounded-2xl rounded-tl-md rounded-bl-md'
+                    : clusteredWithNext
+                    ? 'rounded-2xl rounded-bl-md'
+                    : 'rounded-2xl rounded-bl-sm';
+
                   return (
                     <React.Fragment key={msg.id}>
                       {showDateSep && (
-                        <div className="flex items-center justify-center my-2.5">
-                          <span className="px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-[var(--text-secondary)] shadow-xs">
+                        <div className="flex items-center justify-center my-3">
+                          <span className="px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-[var(--text-secondary)]">
                             {formatMessageDayLabel(msg.timestamp)}
                           </span>
                         </div>
                       )}
                       <motion.div
-                        initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                        initial={{ opacity: 0, y: 8, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        transition={{ duration: 0.18, ease: 'easeOut' }}
-                        className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                        className={`group flex flex-col ${mine ? 'items-end' : 'items-start'} ${
+                          clusteredWithPrev ? 'mt-0.5' : 'mt-2'
+                        }`}
                       >
-                      <div className="relative flex items-center gap-1.5 max-w-[88%] sm:max-w-[76%]">
-                        {mine && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNowTick(Date.now());
-                              setContextMsg(msg);
-                            }}
-                            aria-label="Mesaj seçenekleri"
-                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full glass-pill hidden sm:flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-opacity cursor-pointer shrink-0"
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-
-                        <div
-                          onPointerDown={(e) => startLongPress(msg, e)}
-                          onPointerMove={moveLongPress}
-                          onPointerUp={cancelLongPress}
-                          onPointerLeave={cancelLongPress}
-                          onPointerCancel={cancelLongPress}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            cancelLongPress();
-                            setNowTick(Date.now());
-                            setContextMsg(msg);
-                          }}
-                          className={`rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm select-none transition-transform active:scale-[0.985] cursor-pointer ${
-                            mine
-                              ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-medium rounded-br-md shadow-[0_4px_14px_-4px_var(--accent-glow)]'
-                              : 'glass-pill text-[var(--text-primary)] rounded-bl-md'
-                          }`}
-                        >
-                          {!mine && (
-                            <p className="text-[11px] font-bold mb-1 text-[var(--text-primary)]">
-                              {msg.senderName}{' '}
-                              <span className="font-normal text-[var(--text-secondary)]">
-                                • {msg.senderTitle}
-                              </span>
-                            </p>
-                          )}
-
-                          {msg.replyTo && (
-                            <div
-                              className={`mb-1.5 pl-2.5 pr-2 py-1 rounded-xl border-l-2 text-[11px] ${
-                                mine
-                                  ? 'bg-[var(--accent-contrast-muted)] border-current'
-                                  : 'bg-[var(--surface-hover)] border-[var(--accent-color)]'
-                              }`}
+                        <div className="relative flex items-center gap-1.5 max-w-[88%] sm:max-w-[76%]">
+                          {mine && !isPending && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNowTick(Date.now());
+                                setContextMsg(msg);
+                              }}
+                              aria-label="Mesaj seçenekleri"
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full glass-pill hidden sm:flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-opacity cursor-pointer shrink-0"
                             >
-                              <p className="font-bold truncate">{msg.replyTo.senderName}</p>
-                              <p className="truncate opacity-85">{msg.replyTo.text}</p>
-                            </div>
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
                           )}
-
-                          <p className="leading-relaxed whitespace-pre-wrap break-words sm:select-text">
-                            {msg.text}
-                          </p>
 
                           <div
-                            className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] tabular-nums ${
-                              mine ? 'opacity-75' : 'text-[var(--text-muted)]'
-                            }`}
-                          >
-                            {msg.editedAt && <span className="italic">düzeltildi</span>}
-                            <span>{formatTimeClock(msg.timestamp)}</span>
-                          </div>
-                        </div>
-
-                        {!mine && (
-                          <button
-                            type="button"
-                            onClick={() => {
+                            onPointerDown={(e) => !isPending && startLongPress(msg, e)}
+                            onPointerMove={moveLongPress}
+                            onPointerUp={cancelLongPress}
+                            onPointerLeave={cancelLongPress}
+                            onPointerCancel={cancelLongPress}
+                            onContextMenu={(e) => {
+                              if (isPending) return;
+                              e.preventDefault();
+                              cancelLongPress();
                               setNowTick(Date.now());
                               setContextMsg(msg);
                             }}
-                            aria-label="Mesaj seçenekleri"
-                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full glass-pill hidden sm:flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-opacity cursor-pointer shrink-0"
+                            className={`${bubbleRadius} px-3.5 py-2 text-xs sm:text-sm select-none transition-transform active:scale-[0.985] cursor-pointer ${
+                              mine
+                                ? `bg-[var(--accent-color)] text-[var(--accent-contrast)] font-medium shadow-[0_4px_14px_-4px_var(--accent-glow)] ${
+                                    isPending ? 'opacity-80' : ''
+                                  }`
+                                : 'glass-pill text-[var(--text-primary)]'
+                            }`}
                           >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </motion.div>
+                            {!mine && !clusteredWithPrev && (
+                              <p className="text-[11px] font-bold mb-1 text-[var(--text-primary)]">
+                                {msg.senderName}{' '}
+                                <span className="font-normal text-[var(--text-secondary)]">
+                                  • {msg.senderTitle}
+                                </span>
+                              </p>
+                            )}
+
+                            {msg.replyTo && (
+                              <div
+                                className={`mb-1.5 pl-2.5 pr-2 py-1 rounded-xl border-l-2 text-[11px] ${
+                                  mine
+                                    ? 'bg-[var(--accent-contrast-muted)] border-current'
+                                    : 'bg-[var(--surface-hover)] border-[var(--accent-color)]'
+                                }`}
+                              >
+                                <p className="font-bold truncate">{msg.replyTo.senderName}</p>
+                                <p className="truncate opacity-85">{msg.replyTo.text}</p>
+                              </div>
+                            )}
+
+                            <p className="leading-relaxed whitespace-pre-wrap break-words sm:select-text">
+                              {msg.text}
+                            </p>
+
+                            <div
+                              className={`mt-1 flex items-center justify-end gap-1 text-[10px] tabular-nums ${
+                                mine ? 'opacity-75' : 'text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {msg.editedAt && <span className="italic">düzeltildi</span>}
+                              <span>{formatTimeClock(msg.timestamp)}</span>
+                              {mine &&
+                                (isPending ? (
+                                  <Clock className="w-3 h-3 opacity-80" aria-label="Gönderiliyor" />
+                                ) : (
+                                  <CheckCheck className="w-3.5 h-3.5" aria-label="İletildi" />
+                                ))}
+                            </div>
+                          </div>
+
+                          {!mine && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNowTick(Date.now());
+                                setContextMsg(msg);
+                              }}
+                              aria-label="Mesaj seçenekleri"
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full glass-pill hidden sm:flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-opacity cursor-pointer shrink-0"
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </motion.div>
                     </React.Fragment>
                   );
                 })
               )}
+
+              {/* Telegram / iMessage Animated In-Stream Typing Bubble */}
+              <AnimatePresence>
+                {activeTyping.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.94 }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="flex items-start pt-2"
+                  >
+                    <div className="glass-pill rounded-2xl rounded-bl-sm px-3.5 py-2.5 inline-flex items-center gap-2.5">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="typing-dot" />
+                        <span className="typing-dot" />
+                        <span className="typing-dot" />
+                      </span>
+                      <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                        <strong className="text-[var(--text-primary)]">
+                          {activeTyping.map((t) => t.userName.split(' ')[0]).join(', ')}
+                        </strong>{' '}
+                        yazıyor...
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <div ref={bottomRef} />
             </div>
 
-            {/* Floating Typing Banner Above Composer */}
+            {/* Floating "En Alta İn" Button When Scrolled Up */}
             <AnimatePresence>
-              {activeTyping.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 6 }}
-                  className="px-4 py-1.5 border-t border-[var(--border-glass)] bg-[var(--surface-subtle)] flex items-center gap-2 text-[11px] font-medium text-[var(--text-secondary)]"
+              {showScrollBottom && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.9 }}
+                  onClick={() => scrollChatToBottom(false)}
+                  aria-label="En son mesaja in"
+                  className="elite-btn absolute right-4 bottom-20 z-20 w-10 h-10 rounded-full glass-panel-strong border border-[var(--border-strong)] flex items-center justify-center text-[var(--text-primary)] shadow-lg cursor-pointer"
                 >
-                  <span className="inline-flex items-center gap-1">
-                    <span className="typing-dot" />
-                    <span className="typing-dot" />
-                    <span className="typing-dot" />
-                  </span>
-                  <span>
-                    <strong className="text-[var(--text-primary)]">
-                      {activeTyping.map((t) => t.userName).join(', ')}
-                    </strong>{' '}
-                    yazıyor...
-                  </span>
+                  <ArrowDown className="w-4 h-4 text-[var(--accent-ink)]" />
+                </motion.button>
+              )}
+            </AnimatePresence>
+
+            {/* Quick Official Replies Tray */}
+            <AnimatePresence>
+              {showQuickReplies && writable && !editingMsg && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.16 }}
+                  className="overflow-hidden border-t border-[var(--border-glass)] bg-[var(--surface-subtle)]"
+                >
+                  <div className="px-3 py-2 flex items-center gap-1.5 overflow-x-auto pill-rail">
+                    {QUICK_REPLIES.map((phrase) => (
+                      <button
+                        key={phrase}
+                        type="button"
+                        onClick={() => handleQuickReplySend(phrase)}
+                        className="shrink-0 px-3 py-1.5 rounded-full glass-pill hover:bg-[var(--accent-soft)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--text-primary)] active:scale-[0.96] transition-all cursor-pointer"
+                      >
+                        {phrase}
+                      </button>
+                    ))}
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -859,11 +1130,30 @@ export const MessagesPage: React.FC = () => {
                 onSubmit={handleSendOrEdit}
                 className="p-2.5 sm:p-3 border-t border-[var(--border-glass)] flex items-center gap-2 shrink-0 bg-[var(--surface-card)]"
               >
+                {!editingMsg && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light');
+                      setShowQuickReplies((v) => !v);
+                    }}
+                    aria-label="Hızlı Yanıtlar"
+                    title="Hızlı Yanıtlar"
+                    className={`elite-btn w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 cursor-pointer ${
+                      showQuickReplies
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-ink)]'
+                        : 'glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4" />
+                  </button>
+                )}
                 <input
                   ref={inputRef}
                   type="text"
                   value={text}
                   onChange={(e) => handleInputChange(e.target.value)}
+                  onBlur={() => stopTypingNow(activeChannel.id)}
                   placeholder={editingMsg ? 'Düzeltilmiş mesajı yazın...' : 'Mesajınızı yazın...'}
                   className={inputClass}
                 />

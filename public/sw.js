@@ -1,15 +1,16 @@
-const CACHE_NAME = 'too-pwa-v10';
+const CACHE_NAME = 'too-pwa-v12';
+const ICON_VER = '20261229';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/favicon.svg',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-192.png',
-  '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png',
-  '/icons/badge-monochrome-96.png',
+  `/favicon.svg?v=${ICON_VER}`,
+  `/icons/icon-192.png?v=${ICON_VER}`,
+  `/icons/icon-512.png?v=${ICON_VER}`,
+  `/icons/icon-maskable-192.png?v=${ICON_VER}`,
+  `/icons/icon-maskable-512.png?v=${ICON_VER}`,
+  `/icons/apple-touch-icon.png?v=${ICON_VER}`,
+  `/icons/badge-monochrome-96.png?v=${ICON_VER}`,
 ];
 
 self.addEventListener('install', (event) => {
@@ -29,7 +30,6 @@ self.addEventListener('install', (event) => {
       )
       .catch(() => {})
   );
-  // Wait for user-triggered SKIP_WAITING message so update banner & reload stay synchronized
 });
 
 self.addEventListener('activate', (event) => {
@@ -49,13 +49,14 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Background VAPID Web Push listener (works even when app/tab is completely closed)
+// Background VAPID Web Push listener (works when app/tab is closed or backgrounded)
 self.addEventListener('push', (event) => {
   let data = {
     title: 'Turgut Özal Ortaokulu',
     body: 'Yeni bir okul bildiriminiz var.',
     url: '/',
     urgent: false,
+    channelId: '',
   };
   try {
     if (event.data) {
@@ -69,20 +70,47 @@ self.addEventListener('push', (event) => {
   const tag = data.urgent
     ? `too-urgent-${Date.now()}`
     : isMessage
-    ? `too-msg-${data.url}`
-    : 'too-general';
+    ? `too-msg-${data.channelId || data.url}`
+    : `too-general-${Date.now()}`;
 
   event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-monochrome-96.png',
-      tag,
-      renotify: true,
-      requireInteraction: Boolean(data.urgent),
-      vibrate: data.urgent ? [260, 100, 260, 100, 400] : isMessage ? [90, 50, 90] : [140, 70, 140],
-      data: { url: data.url || '/' },
-    })
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        // Suppress redundant OS push banner ONLY if user is actively looking at that exact chat channel
+        if (isMessage && !data.urgent && data.channelId) {
+          const viewingSameChannel = clients.some((c) => {
+            if (c.visibilityState !== 'visible' || !c.focused) return false;
+            try {
+              const parsed = new URL(c.url);
+              return (
+                parsed.origin === self.location.origin &&
+                parsed.pathname === '/messages' &&
+                parsed.searchParams.get('channel') === data.channelId
+              );
+            } catch {
+              return false;
+            }
+          });
+          if (viewingSameChannel) return;
+        }
+
+        return self.registration.showNotification(data.title, {
+          body: data.body,
+          icon: `/icons/icon-192.png?v=${ICON_VER}`,
+          badge: `/icons/badge-monochrome-96.png?v=${ICON_VER}`,
+          tag,
+          renotify: true,
+          silent: false,
+          requireInteraction: Boolean(data.urgent),
+          vibrate: data.urgent
+            ? [260, 100, 260, 100, 400]
+            : isMessage
+            ? [90, 50, 90]
+            : [140, 70, 140],
+          data: { url: data.url || '/' },
+        });
+      })
   );
 });
 
@@ -94,7 +122,6 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      // Prefer focusing an existing authenticated app window, never hijacking public /p/ schedule tabs
       const appClient = clients.find((c) => {
         try {
           const parsed = new URL(c.url);
