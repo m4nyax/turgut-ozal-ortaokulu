@@ -135,7 +135,7 @@ export const PublicParentPortalPage: React.FC = () => {
           />
           <div className="relative z-10 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-3">
             <div className="flex items-center gap-3.5">
-              <BrandLogo variant="tile" size="md" />
+              <BrandLogo variant="mark" size="md" className="text-white" />
               <div className="text-white">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#CCFF00]">
                   T.C. PURSAKLAR • KURUM KODU: 725531

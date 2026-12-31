@@ -129,7 +129,7 @@ export const PublicTvBoardPage: React.FC = () => {
       {/* TOP BROADCAST HEADER */}
       <header className="relative z-10 rounded-3xl bg-[#0D0E10]/85 backdrop-blur-xl border border-white/12 px-5 py-4 flex flex-wrap items-center justify-between gap-4 shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
         <div className="flex items-center gap-3.5">
-          <BrandLogo variant="tile" size="md" />
+          <BrandLogo variant="mark" size="md" className="text-white" />
           <div>
             <p className="text-[11px] font-bold tracking-[0.2em] uppercase text-[#C8FF00]">
               T.C. PURSAKLAR • KURUM KODU: {data?.schoolCode || '725531'}

@@ -7,18 +7,17 @@ interface BrandLogoProps {
 }
 
 const MARK_SIZES = {
-  sm: 30,
-  md: 42,
-  lg: 64,
+  sm: 34,
+  md: 44,
+  lg: 68,
   xl: 96,
 };
 
 /**
- * Turgut Özal Ortaokulu — Geometric Brand Mark & Stacked Wordmark
- * - Strict 1:1 aspect-square + object-contain with safe-zone viewBox padding (zero clipping).
- * - Central sphere dynamically adopts `var(--accent-color, #CCFF00)`.
- * - `variant="tile"` wraps the emblem in an obsidian/glass high-contrast badge so it stays
- *   razor-sharp in both True OLED Dark Mode and Daylight Light Mode.
+ * Turgut Özal Ortaokulu — Pure Frameless Geometric Emblem & Wordmark
+ * - Zero clunky box/border frame: the circular embracing emblem floats directly on the canvas.
+ * - Adapts seamlessly to both True OLED Dark Mode (crisp white figures) and Daylight Light Mode
+ *   (deep obsidian ink figures) via `currentColor`, while the central sphere adopts `var(--accent-color)`.
  */
 export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
   variant = 'full',
@@ -27,16 +26,18 @@ export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
 }) => {
   const px = MARK_SIZES[size];
   const maskId = React.useId().replace(/:/g, '');
+  const hasExplicitTextColor = /\btext-/.test(className);
+  const colorClass = hasExplicitTextColor ? '' : 'text-[var(--text-primary)]';
 
   const markSvg = (
     <svg
       width={px}
       height={px}
-      viewBox="6 6 108 108"
+      viewBox="12 12 96 96"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-label="Turgut Özal Ortaokulu Amblemi"
-      className="aspect-square object-contain shrink-0 block"
+      className="aspect-square object-contain shrink-0 block overflow-visible"
     >
       <defs>
         <mask id={`too-mask-${maskId}`}>
@@ -77,28 +78,16 @@ export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
     </svg>
   );
 
-  if (variant === 'tile') {
-    const boxSizes = {
-      sm: 'w-10 h-10 rounded-2xl p-1.5',
-      md: 'w-12 h-12 rounded-2xl p-2',
-      lg: 'w-16 h-16 rounded-3xl p-2.5',
-      xl: 'w-24 h-24 rounded-[28px] p-3.5',
-    };
+  if (variant === 'tile' || variant === 'mark') {
     return (
       <div
-        className={`aspect-square inline-flex items-center justify-center shrink-0 bg-[#0D0E10] text-white border border-white/15 shadow-[0_6px_18px_-4px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)] ${boxSizes[size]} ${className}`}
-      >
-        <div className="w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full">
-          {markSvg}
-        </div>
-      </div>
-    );
-  }
-
-  if (variant === 'mark') {
-    return (
-      <div
-        className={`aspect-square inline-flex items-center justify-center shrink-0 text-[var(--text-primary)] ${className}`}
+        className={`aspect-square inline-flex items-center justify-center shrink-0 select-none ${colorClass} ${className}`}
+        style={{
+          filter:
+            size === 'lg' || size === 'xl'
+              ? 'drop-shadow(0 8px 22px var(--accent-glow, rgba(204,255,0,0.22)))'
+              : 'drop-shadow(0 2px 8px rgba(0,0,0,0.18))',
+        }}
       >
         {markSvg}
       </div>
@@ -107,14 +96,19 @@ export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
 
   return (
     <div
-      className={`inline-flex flex-col items-center text-center select-none text-[var(--text-primary)] ${className}`}
+      className={`inline-flex flex-col items-center text-center select-none ${colorClass} ${className}`}
     >
-      <div className="aspect-square p-2.5 rounded-3xl bg-[#0D0E10] text-white border border-white/15 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center justify-center">
+      <div
+        className="aspect-square flex items-center justify-center"
+        style={{
+          filter: 'drop-shadow(0 10px 26px var(--accent-glow, rgba(204,255,0,0.26)))',
+        }}
+      >
         {markSvg}
       </div>
-      <div className="mt-3.5 flex flex-col items-center leading-none">
+      <div className="mt-4 flex flex-col items-center leading-none">
         <span
-          className={`font-extrabold tracking-[0.04em] uppercase ${
+          className={`font-extrabold tracking-[0.06em] uppercase ${
             size === 'xl'
               ? 'text-2xl sm:text-3xl'
               : size === 'lg'
@@ -127,7 +121,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
           TURGUT ÖZAL
         </span>
         <span
-          className={`mt-1 font-light tracking-[0.14em] uppercase ${
+          className={`mt-1.5 font-light tracking-[0.18em] uppercase pl-[0.18em] ${
             size === 'xl'
               ? 'text-lg sm:text-xl'
               : size === 'lg'
@@ -140,7 +134,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
           ORTAOKULU
         </span>
         <span
-          className={`mt-1.5 font-medium tracking-[0.22em] uppercase text-[var(--text-secondary)] ${
+          className={`mt-2 font-medium tracking-[0.22em] uppercase pl-[0.22em] text-[var(--text-secondary)] ${
             size === 'xl'
               ? 'text-[11px]'
               : size === 'lg'
