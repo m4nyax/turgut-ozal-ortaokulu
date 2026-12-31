@@ -187,8 +187,12 @@ export const PublicTvBoardPage: React.FC = () => {
       <div className="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* LEFT 7 COLS: LIVE LESSONS MATRIX + ANNOUNCEMENTS */}
         <div className="lg:col-span-7 flex flex-col gap-4">
-          <section className="rounded-3xl bg-[#0D0E10]/85 backdrop-blur-xl border border-white/12 p-5 flex-1">
-            <div className="flex items-center justify-between gap-2 mb-4">
+          <section
+            className={`rounded-3xl bg-[#0D0E10]/85 backdrop-blur-xl border border-white/12 p-5 ${
+              activePeriodLessons.length > 0 ? 'flex-1' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-3.5">
               <h2 className="text-base font-extrabold flex items-center gap-2">
                 <Tv className="w-5 h-5 text-[#C8FF00]" />
                 {liveStatus.period > 0
@@ -202,8 +206,23 @@ export const PublicTvBoardPage: React.FC = () => {
             </div>
 
             {activePeriodLessons.length === 0 ? (
-              <div className="py-10 text-center text-sm text-zinc-400">
-                Bu saat diliminde kayıtlı aktif ders bulunmuyor.
+              <div className="rounded-2xl bg-[#141619] border border-white/10 px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-[#C8FF00]/15 border border-[#C8FF00]/30 text-[#C8FF00] flex items-center justify-center shrink-0">
+                    <Clock className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white">
+                      {liveStatus.period > 0 ? 'Bu saat dilimi için ders kaydı girilmemiş' : liveStatus.label}
+                    </p>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Ders saati başladığında dersteki sınıflar ve öğretmenler burada otomatik görünür.
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-white/8 border border-white/12 text-[11px] font-bold text-zinc-300 tabular-nums">
+                  {liveClock}
+                </span>
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -233,16 +252,24 @@ export const PublicTvBoardPage: React.FC = () => {
             )}
           </section>
 
-          <section className="rounded-3xl bg-[#0D0E10] border border-white/10 p-5">
+          <section
+            className={`rounded-3xl bg-[#0D0E10]/85 backdrop-blur-xl border border-white/12 p-5 ${
+              activePeriodLessons.length === 0 ? 'flex-1 flex flex-col' : ''
+            }`}
+          >
             <h2 className="text-base font-extrabold flex items-center gap-2 mb-3">
               <Megaphone className="w-5 h-5 text-[#C8FF00]" />
               Okul Duyuruları
             </h2>
             {!data?.announcements.length ? (
-              <p className="text-xs text-zinc-400">Aktif genel duyuru bulunmuyor.</p>
+              <div className="flex-1 rounded-2xl bg-[#141619] border border-white/10 p-5 flex items-center justify-center text-center">
+                <p className="text-xs text-zinc-400">
+                  Okul idaresi yeni genel duyuru yayınladığında bu alanda anlık olarak gösterilir.
+                </p>
+              </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {data.announcements.slice(0, 4).map((a) => (
+                {data.announcements.slice(0, activePeriodLessons.length === 0 ? 6 : 4).map((a) => (
                   <div
                     key={a.id}
                     className={`p-3.5 rounded-2xl border ${

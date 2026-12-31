@@ -615,7 +615,7 @@ export const MessagesPage: React.FC = () => {
                   }}
                   className={`min-h-[30px] rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                     channelFilter === id
-                      ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] shadow-xs'
+                      ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-xs'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -657,17 +657,23 @@ export const MessagesPage: React.FC = () => {
                       setSearchParams({ channel: ch.id });
                       setMobileShowChat(true);
                     }}
-                    className={`w-full text-left p-2.5 sm:p-3 rounded-2xl border transition-all active:scale-[0.985] cursor-pointer flex items-center gap-3 ${
+                    className={`relative w-full text-left p-2.5 sm:p-3 rounded-2xl border transition-all active:scale-[0.985] cursor-pointer flex items-center gap-3 overflow-hidden ${
                       selected
-                        ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/20 dark:border-white/25 shadow-[0_6px_20px_-6px_var(--accent-glow)]'
+                        ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] border-[var(--accent-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                         : 'bg-[var(--surface-subtle)] border-[var(--border-glass)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]'
                     }`}
                   >
+                    {selected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-[var(--accent-color)]"
+                      />
+                    )}
                     {/* Circular # or Avatar Icon */}
                     <div
-                      className={`w-11 h-11 rounded-full flex items-center justify-center font-extrabold text-xs shrink-0 border ${
+                      className={`w-10 h-10 rounded-full flex items-center justify-center font-extrabold text-xs shrink-0 border ${
                         selected
-                          ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)] border-black/15'
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] border-black/15 shadow-sm'
                           : ch.type === 'group'
                           ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[var(--accent-border)]'
                           : 'bg-[var(--surface-hover)] text-[var(--text-primary)] border-[var(--border-strong)]'
@@ -692,7 +698,7 @@ export const MessagesPage: React.FC = () => {
                         {lastMsg && (
                           <span
                             className={`text-[10px] tabular-nums shrink-0 ${
-                              selected ? 'opacity-80' : 'text-[var(--text-muted)]'
+                              selected ? 'text-[var(--accent-ink)] font-semibold' : 'text-[var(--text-muted)]'
                             }`}
                           >
                             {formatTimeClock(lastMsg.timestamp)}
@@ -702,11 +708,7 @@ export const MessagesPage: React.FC = () => {
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         {chTyping.length > 0 ? (
-                          <span
-                            className={`text-[11px] font-bold truncate inline-flex items-center gap-1 ${
-                              selected ? 'opacity-95' : 'text-[var(--accent-ink)]'
-                            }`}
-                          >
+                          <span className="text-[11px] font-bold truncate inline-flex items-center gap-1 text-[var(--accent-ink)]">
                             <span>{chTyping[0].userName.split(' ')[0]} yazıyor</span>
                             <span className="inline-flex items-center gap-0.5">
                               <span className="typing-dot" />
@@ -717,7 +719,7 @@ export const MessagesPage: React.FC = () => {
                         ) : (
                           <p
                             className={`text-[11px] truncate ${
-                              selected ? 'opacity-85' : 'text-[var(--text-secondary)]'
+                              selected ? 'text-[var(--text-primary)]/80' : 'text-[var(--text-secondary)]'
                             }`}
                           >
                             {lastMsg
@@ -731,13 +733,7 @@ export const MessagesPage: React.FC = () => {
                         )}
 
                         {unread > 0 && (
-                          <span
-                            className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold tabular-nums flex items-center justify-center shrink-0 ${
-                              selected
-                                ? 'bg-[var(--accent-contrast)] text-[var(--accent-color)]'
-                                : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
-                            }`}
-                          >
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold tabular-nums flex items-center justify-center shrink-0 bg-[var(--accent-color)] text-[var(--accent-contrast)]">
                             {unread}
                           </span>
                         )}

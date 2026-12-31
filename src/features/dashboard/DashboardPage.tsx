@@ -183,17 +183,17 @@ export const DashboardPage: React.FC = () => {
     .sort((a, b) => (a.date !== b.date ? a.date.localeCompare(b.date) : a.time.localeCompare(b.time)));
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-3.5 sm:space-y-4">
       {/* HERO BENTO COMMAND CARD */}
-      <GlassCard className="relative overflow-hidden !p-4 sm:!p-5 space-y-4">
+      <GlassCard className="relative overflow-hidden !p-3.5 sm:!p-4.5 space-y-3">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full bg-[var(--accent-soft)] blur-3xl opacity-80"
+          className="pointer-events-none absolute -top-16 -right-16 w-52 h-52 rounded-full bg-[var(--accent-soft)] blur-3xl opacity-65"
         />
 
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
               <GlassBadge variant="lime">
                 {getRoleLabel(currentUser.role, currentUser.staffType)}
               </GlassBadge>
@@ -208,10 +208,10 @@ export const DashboardPage: React.FC = () => {
               ))}
               {currentUser.shift && <GlassBadge variant="default">Vardiya: {currentUser.shift}</GlassBadge>}
             </div>
-            <h2 className="text-lg sm:text-2xl font-black tracking-tight text-[var(--text-primary)] leading-tight">
+            <h2 className="text-[17px] sm:text-xl font-black tracking-tight text-[var(--text-primary)] leading-tight">
               Hoş geldiniz, {currentUser.name}
             </h2>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
+            <p className="text-[11.5px] sm:text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-1 sm:line-clamp-none">
               {mgmt
                 ? `${fullTrDate} • Turgut Özal Ortaokulu canlı operasyon, sınav ve yönetim özeti.`
                 : currentUser.role === 'teacher'
@@ -546,13 +546,23 @@ export const DashboardPage: React.FC = () => {
                 </button>
               </div>
               {weekend ? (
-                <p className="text-xs text-[var(--text-secondary)] py-3 leading-relaxed">
-                  Bugün hafta sonu ({actualDay}) olduğu için günlük nöbetçi çizelgesi uygulanmamaktadır. Haftalık çizelgeye “Tüm Çizelge” üzerinden ulaşabilirsiniz.
-                </p>
+                <div className="rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed flex-1 min-w-[200px]">
+                    Bugün hafta sonu ({actualDay}) olduğu için günlük nöbetçi çizelgesi uygulanmamaktadır.
+                  </p>
+                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
+                    Haftalık Çizelge
+                  </GlassButton>
+                </div>
               ) : todayDuties.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)] py-3">
-                  {actualDay} günü için tanımlı nöbetçi kaydı bulunmuyor.
-                </p>
+                <div className="rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {actualDay} günü için tanımlı nöbetçi kaydı bulunmuyor.
+                  </p>
+                  <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
+                    Nöbetçi Ekle
+                  </GlassButton>
+                </div>
               ) : (
                 <div className="space-y-2">
                   {todayDuties.map((duty) => {
@@ -634,9 +644,14 @@ export const DashboardPage: React.FC = () => {
                   </button>
                 </div>
                 {myFallbackLessons.length === 0 ? (
-                  <p className="text-xs text-[var(--text-secondary)] py-4">
-                    Henüz ders programınıza eklenmiş ders bulunmuyor.
-                  </p>
+                  <div className="rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-glass)] p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Henüz ders programınıza eklenmiş ders bulunmuyor.
+                    </p>
+                    <GlassButton size="sm" variant="secondary" onClick={() => navigate('/schedule')}>
+                      Programı Aç
+                    </GlassButton>
+                  </div>
                 ) : (
                   <div className="space-y-2">
                     {myFallbackLessons.map((lesson) => {
@@ -737,9 +752,15 @@ export const DashboardPage: React.FC = () => {
             </GlassCard>
           )}
 
-          {/* Temiz Sınıflar & Yaklaşan Belirli Gün Mini-Spotlight */}
+          {/* Temiz Sınıflar & Yaklaşan Belirli Gün Mini-Spotlight (Dynamic 1 or 2 cols — never orphan!) */}
           {(cleanestLeaders.morning || cleanestLeaders.afternoon || nextSpecialDay) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div
+              className={`grid grid-cols-1 gap-3.5 ${
+                (cleanestLeaders.morning || cleanestLeaders.afternoon) && nextSpecialDay
+                  ? 'sm:grid-cols-2'
+                  : ''
+              }`}
+            >
               {(cleanestLeaders.morning || cleanestLeaders.afternoon) && (
                 <GlassCard onClick={() => navigate('/campus')} className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -872,6 +893,14 @@ export const DashboardPage: React.FC = () => {
                 illustration="messages"
                 title="Henüz duyuru bulunmuyor"
                 description="Okul idaresi yeni duyuru yayınladığında anlık olarak burada görünür."
+                action={
+                  mgmt ? (
+                    <GlassButton size="sm" variant="primary" onClick={() => navigate('/announcements')}>
+                      <Megaphone className="w-3.5 h-3.5" />
+                      İlk Duyuruyu Yayınla
+                    </GlassButton>
+                  ) : undefined
+                }
               />
             ) : (
               <div className="space-y-2.5">

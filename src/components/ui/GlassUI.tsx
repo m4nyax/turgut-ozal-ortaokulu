@@ -202,10 +202,10 @@ export function SegmentedRail<T extends string>({
               onChange(item.id);
             }}
             className={`relative shrink-0 ${
-              size === 'sm' ? 'min-h-[34px] px-3 py-1 text-[11px]' : 'min-h-[38px] px-3.5 py-1.5 text-xs'
-            } rounded-[14px] font-semibold transition-colors duration-150 cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97] whitespace-nowrap elite-focus ${
+              size === 'sm' ? 'min-h-[32px] px-2.5 py-1 text-[11px]' : 'min-h-[34px] px-3 py-1 text-xs'
+            } rounded-[12px] font-semibold transition-colors duration-150 cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97] whitespace-nowrap elite-focus ${
               active
-                ? 'text-[var(--accent-contrast)] font-bold'
+                ? 'text-[var(--text-primary)] font-bold'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -213,7 +213,7 @@ export function SegmentedRail<T extends string>({
               <motion.span
                 layoutId={`segmented-pill-${railId}`}
                 transition={{ type: 'spring', stiffness: 520, damping: 36, mass: 0.85 }}
-                className="absolute inset-0 rounded-[14px] bg-[var(--accent-color)] border border-black/15 shadow-[0_4px_14px_-3px_var(--accent-glow),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--accent-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
               />
             )}
             <span className="relative z-10">{item.label}</span>
@@ -221,7 +221,7 @@ export function SegmentedRail<T extends string>({
               <span
                 className={`relative z-10 px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
                   active
-                    ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)]'
                     : 'bg-[var(--surface-hover)] text-[var(--text-primary)]'
                 }`}
               >
@@ -445,30 +445,30 @@ export const PageHeader: React.FC<{
   className?: string;
 }> = React.memo(({ icon, title, subtitle, badge, actions, className = '' }) => (
   <div
-    className={`glass-panel rounded-3xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5 relative overflow-hidden ${className}`}
+    className={`glass-panel rounded-2xl sm:rounded-3xl px-3.5 py-3 sm:px-4.5 sm:py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 relative overflow-hidden ${className}`}
   >
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute -top-16 -right-14 w-48 h-48 rounded-full bg-[var(--accent-soft)] blur-3xl opacity-65"
+      className="pointer-events-none absolute -top-16 -right-14 w-44 h-44 rounded-full bg-[var(--accent-soft)] blur-3xl opacity-55"
     />
-    <div className="flex items-start sm:items-center gap-3.5 min-w-0 relative z-10">
-      <div className="w-11 h-11 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
+    <div className="flex items-center gap-3 min-w-0 relative z-10">
+      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
         {icon}
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base sm:text-[18px] font-extrabold tracking-[-0.02em] text-[var(--text-primary)] leading-snug">
+          <h2 className="text-[15px] sm:text-[17px] font-extrabold tracking-[-0.02em] text-[var(--text-primary)] leading-tight">
             {title}
           </h2>
           {badge}
         </div>
-        <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+        <p className="text-[11.5px] sm:text-xs text-[var(--text-secondary)] mt-0.5 leading-snug line-clamp-2 sm:line-clamp-1">
           {subtitle}
         </p>
       </div>
     </div>
     {actions && (
-      <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end shrink-0 relative z-10">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full md:w-auto md:justify-end shrink-0 relative z-10">
         {actions}
       </div>
     )}

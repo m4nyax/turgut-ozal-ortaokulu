@@ -907,8 +907,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         ? 'bg-[var(--semantic-danger)] text-white'
                         : item.badgeTone === 'warning'
                         ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
-                        : isActive
-                        ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
                         : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
 
                     return (
@@ -916,9 +914,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         key={item.path}
                         to={item.path}
                         onClick={() => hapticTap('light')}
-                        className={`group relative min-h-[40px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[13px] font-medium transition-colors duration-150 active:scale-[0.98] ${
+                        className={`group relative min-h-[40px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[13px] font-medium transition-colors duration-150 active:scale-[0.98] overflow-hidden ${
                           isActive
-                            ? 'text-[var(--accent-contrast)] font-semibold'
+                            ? 'text-[var(--text-primary)] font-bold'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                         }`}
                       >
@@ -926,10 +924,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           <motion.span
                             layoutId="desktop-nav-pill"
                             transition={{ type: 'spring', stiffness: 480, damping: 35, mass: 0.85 }}
-                            className="absolute inset-0 rounded-2xl bg-[var(--accent-color)] border border-black/15 shadow-[0_6px_18px_-4px_var(--accent-glow),inset_0_1px_0_rgba(255,255,255,0.3)]"
-                          />
+                            className="absolute inset-0 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                          >
+                            <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-color)]" />
+                          </motion.span>
                         )}
-                        <Icon className="w-[17px] h-[17px] relative z-10 shrink-0" />
+                        <Icon
+                          className={`w-[17px] h-[17px] relative z-10 shrink-0 ${
+                            isActive ? 'text-[var(--accent-ink)]' : ''
+                          }`}
+                        />
                         <span className="relative z-10 truncate flex-1">{item.label}</span>
                         {item.badge ? (
                           <span
@@ -960,11 +964,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           onClick={() => hapticTap('light')}
                           className={`group relative min-h-[38px] flex items-center gap-2.5 px-3 py-1.5 rounded-2xl text-[12.5px] font-medium transition-all duration-150 active:scale-[0.98] ${
                             isActive
-                              ? 'bg-[var(--accent-color)] text-[var(--accent-contrast)] font-semibold shadow-[0_6px_18px_-4px_var(--accent-glow)]'
+                              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-bold border border-[var(--accent-border)]'
                               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                           }`}
                         >
-                          <Icon className="w-4 h-4 shrink-0" />
+                          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[var(--accent-ink)]' : ''}`} />
                           <span className="truncate flex-1">{item.label}</span>
                           <button
                             type="button"
@@ -1037,8 +1041,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                                       ? 'bg-[var(--semantic-danger)] text-white'
                                       : item.badgeTone === 'warning'
                                       ? 'bg-[var(--semantic-warning-bg)] text-[var(--semantic-warning)] border border-[var(--semantic-warning-border)]'
-                                      : isActive
-                                      ? 'bg-[var(--accent-contrast-muted)] text-[var(--accent-contrast)]'
                                       : 'bg-[var(--accent-color)] text-[var(--accent-contrast)]';
 
                                   return (
@@ -1046,9 +1048,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                                       key={item.path}
                                       to={item.path}
                                       onClick={() => hapticTap('light')}
-                                      className={`group relative min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-2xl text-[12.5px] font-medium transition-colors duration-150 active:scale-[0.98] ${
+                                      className={`group relative min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-2xl text-[12.5px] font-medium transition-colors duration-150 active:scale-[0.98] overflow-hidden ${
                                         isActive
-                                          ? 'text-[var(--accent-contrast)] font-semibold'
+                                          ? 'text-[var(--text-primary)] font-bold'
                                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                                       }`}
                                     >
@@ -1056,10 +1058,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                                         <motion.span
                                           layoutId="desktop-nav-pill"
                                           transition={{ type: 'spring', stiffness: 480, damping: 35, mass: 0.85 }}
-                                          className="absolute inset-0 rounded-2xl bg-[var(--accent-color)] border border-black/15 shadow-[0_6px_18px_-4px_var(--accent-glow),inset_0_1px_0_rgba(255,255,255,0.3)]"
-                                        />
+                                          className="absolute inset-0 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                                        >
+                                          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-color)]" />
+                                        </motion.span>
                                       )}
-                                      <Icon className="w-4 h-4 relative z-10 shrink-0" />
+                                      <Icon
+                                        className={`w-4 h-4 relative z-10 shrink-0 ${
+                                          isActive ? 'text-[var(--accent-ink)]' : ''
+                                        }`}
+                                      />
                                       <span className="relative z-10 truncate flex-1">{item.label}</span>
                                       <button
                                         type="button"
@@ -1110,7 +1118,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       >
                         <ExtIcon className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                         <span className="truncate max-w-full">
-                          {ext.href.includes('tv') ? 'TV Pano' : 'Veli'}
+                          {ext.href.includes('pano') || ext.href.includes('tv') ? 'TV Pano' : 'Veli'}
                         </span>
                       </a>
                     );
@@ -1364,34 +1372,33 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           )}
         </div>
 
-        {/* First-Visit Home Screen App Guide Banner (Plain Turkish, hidden if already running as installed PWA) */}
-        {!preferences.pwaGuideDismissed && !isStandalonePwa && (
-          <div className="no-print px-3 sm:px-6 pt-2.5">
-            <div className="glass-panel rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-2xl bg-[var(--accent-color)] text-[var(--accent-contrast)] flex items-center justify-center shrink-0">
-                  <Smartphone className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[var(--text-primary)]">
-                    Ana Ekrana Uygulama Olarak Ekleyin
-                  </p>
-                  <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                    Telefonunuzdan tam ekran açın, uygulama kapalıyken de bildirim alın.
-                  </p>
-                </div>
+        {/* First-Visit Home Screen App Guide Strip (Mobile browser only, Dashboard only, hidden once installed) */}
+        {!preferences.pwaGuideDismissed && !isStandalonePwa && location.pathname === '/' && (
+          <div className="no-print lg:hidden px-3 pt-2">
+            <div className="glass-panel rounded-2xl px-3 py-2 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
+                  <Smartphone className="w-3.5 h-3.5" />
+                </span>
+                <p className="text-[11.5px] font-semibold text-[var(--text-primary)] truncate">
+                  Ana ekrana ekleyip uygulama gibi açın
+                </p>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <GlassButton size="sm" variant="primary" onClick={() => setPwaModalOpen(true)}>
-                  Nasıl Eklenir?
-                </GlassButton>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPwaModalOpen(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-[var(--accent-color)] text-[var(--accent-contrast)] text-[11px] font-bold active:scale-[0.96] cursor-pointer"
+                >
+                  Nasıl?
+                </button>
                 <button
                   type="button"
                   onClick={() => updatePreferences({ pwaGuideDismissed: true })}
                   aria-label="Kapat"
-                  className="w-10 h-10 rounded-2xl flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -1667,7 +1674,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           <span className="flex items-center gap-2 min-w-0">
                             <ExtIcon className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                             <span className="text-xs font-bold truncate">
-                              {ext.href.includes('tv') ? 'TV Pano' : 'Veli Portalı'}
+                              {ext.href.includes('pano') || ext.href.includes('tv') ? 'TV Pano' : 'Veli Portalı'}
                             </span>
                           </span>
                           <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />

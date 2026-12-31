@@ -166,16 +166,18 @@
 /* Strengthen Elektro Limon & Matte Yellow borders/tints on light backgrounds for WCAG contrast */
 [data-theme="light"][data-accent="lime"],
 :root:not(.dark)[data-accent="lime"] {
-  --accent-soft: rgba(132, 184, 0, 0.17);
-  --accent-border: rgba(77, 108, 0, 0.44);
-  --accent-ink-light: #2F4200;
-  --accent-ink: #2F4200;
+  --accent-soft: rgba(124, 174, 0, 0.14);
+  --accent-border: rgba(66, 94, 0, 0.42);
+  --accent-glow: rgba(15, 23, 42, 0.12);
+  --accent-ink-light: #354A00;
+  --accent-ink: #354A00;
 }
 
 [data-theme="light"][data-accent="matte_yellow"],
 :root:not(.dark)[data-accent="matte_yellow"] {
-  --accent-soft: rgba(202, 138, 4, 0.16);
+  --accent-soft: rgba(202, 138, 4, 0.15);
   --accent-border: rgba(161, 98, 7, 0.44);
+  --accent-glow: rgba(15, 23, 42, 0.12);
 }
 
 .dark,
